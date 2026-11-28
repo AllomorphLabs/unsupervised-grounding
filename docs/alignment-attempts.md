@@ -3032,3 +3032,23 @@ step that sorts frame values and words into kinds, and the search that fixed the
   two pairs. Pair 1 is within about 3 points of its ceiling (89%); pair 2's main error is the
   stone (74%).
 
+**111. Training on exact object histories at a 0.1 summary weight fixes pair 2's stone: pair 2 83%, and the selection score keeps each pair's better fit.**
+- *Are the stone's errors fixable?* (`scripts/diagnostics/stone_apple.py`, pair 2's agent-edits fit
+  at `exact_objects_kappa` 0.1, 26% of sentences wrong): no stone-apple swaps; 13% decoded where
+  the apple is; 74% a lying stone decoded at another place; 12% while held. Mostly not the
+  near-twin confusion H3 predicts.
+- *Training on exact histories again* (`exact_objects_from` 16, 3 rounds, `exact_objects_kappa`
+  0.1, resumed from each pair's better fit, `configs/tuning/train-exact-*.yaml`):
+
+  | True matching | Pair 1 (`recent_change` fit) | Pair 2 (agent-only edits fit) |
+  |---|---|---|
+  | Exact objects at decoding only (entry 110) | **86.0%**, selection 53.19 | 61.6%, selection 52.52 |
+  | + 3 rounds training on exact histories | 82.9%, selection 52.27 | **83.2%**, selection 53.18 |
+
+  Pair 2 with training: B's hunger 97%, glass 96.5%, stone 99.4%, apple 99.5%. Pair 1 with
+  training: glass 95.6% (97.7% without). At the 0.1 weight the glass no longer falls as the stone
+  rises (it did at 0.5, entry 106).
+- *Meaning:* the selection score prefers the better fit on both pairs again, so fit variants with
+  and without the training rounds would keep 86.0% and 83.2% with no truth used. Both pairs are
+  within a few points of their ceilings (entry 101).
+
