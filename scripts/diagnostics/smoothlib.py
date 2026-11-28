@@ -1,6 +1,8 @@
 """Exact inference for each object and appearance, given a fit's decode (entry 106).
 Shared by object_smooth2.py-style decoding and smoothed_em.py. Call init(fit, D, cfg) first."""
 
+import os
+
 import numpy as np
 import torch
 
@@ -15,6 +17,8 @@ def init(fit_, D_, cfg_):
     dev, d, N = D.dev, D.d, cfg.particles
     units = D.units.units
     kappa = getattr(fit, "kappa_now", cfg.summary_power)
+    if os.environ.get("SMOOTH_KAPPA"):  # the summaries' weight inside exact inference (entry 108)
+        kappa = float(os.environ["SMOOTH_KAPPA"])
     focus = (fit.sig / fit.sig.sum()).tolist() if hasattr(fit, "sig") else None
     q = float(D.q)
     carriers = {}

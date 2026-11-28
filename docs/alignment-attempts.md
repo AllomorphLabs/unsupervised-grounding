@@ -20,7 +20,7 @@ taught us.
 
 ## Where we are now
 
-*(Updated as the work moves on. Last updated after experiment 107.)*
+*(Updated as the work moves on. Last updated after experiment 112.)*
 
 **Phase 3, grid video and state vectors with nothing hand-written (entries 56-106).**
 - Both observation formats find their structure from their own statistics, and the words'
@@ -55,18 +55,21 @@ taught us.
   from the truth, the fit reaches the method's best score (entry 96), but every blank start was
   trapped, and more particles didn't help (entry 98).
 
-**Grid video, current state (entries 99-106).** All numbers are under the true matching, on the
-tuning pairs, grid pairs 1 and 2 (lured world). Grid pair 3 is fresh (its facts copy and world model
-exist; a search was started and stopped unread), grid pair 4 too (its language model isn't
-trained).
+**Grid video, current state (entries 99-112).** All numbers are under the true matching, on the
+tuning pairs, grid pairs 1 and 2 (lured world): pair 1 **86.0%** and pair 2 **83.2%** of
+sentences exactly right, each with the fit its own selection score prefers (entries 110-111),
+against about 11.8% for pair 2 at the start of 28 November. The method is frozen as
+`configs/pilot-grid-facts-frozen.yaml` (entry 112) and runs once on fresh grid pair 3. [TBD]
 
 | Step | Pair 1 | Pair 2 | Entry |
 |---|---|---|---|
 | Original frames, best blank start | 25.3% | not run | 96 |
-| **Frames redrawn from their facts** (`units.canonical_frames`, `python -m grounding.data.facts`) | 44.3% | 11.8% | 99, 101 |
-| **+ narration fix** (`recent_change`) | 71.0-72.6% | 30.6% | 103 |
-| **+ exact inference per object at decoding** (`exact_objects`, `grounding.align.objects`) | **78.7%** | **43.9%** | 106 |
-| + `edit_proposals`, then rounds training on exact object histories (`exact_objects_from`) | not run | **47.7%** (3 rounds), **about 51%** (5-8 rounds) | 106 |
+| Frames redrawn from their facts (`python -m grounding.data.facts`) | 44.3% | 11.8% | 99, 101 |
+| + narration fix (`recent_change`) | 71.0-72.6% | 30.6% | 103 |
+| + exact inference per object at decoding (`exact_objects`) | 78.7% | 43.9% | 106 |
+| + summary weight 0.1 inside it (`exact_objects_kappa`) | **86.0%** | 47.6-61.6% | 108-110 |
+| + agent-only edit proposals (`edit_things: movers`) | 15.4% (not kept) | 58.6-61.6% | 109-110 |
+| + 3 rounds training on exact histories (`exact_objects_from`) | 82.9% (not kept) | **83.2%** | 111 |
 | Ceiling: model fitted to the true frames | about 89% | 79-87% | 101, 104 |
 
 - *What works and why:* (1) redrawing removes the random cell within a patch, so one world state
@@ -2995,4 +2998,75 @@ step that sorts frame values and words into kinds, and the search that fixed the
 - *Meaning:* the summaries are needed, but at full weight their wrong rows for an object overrule
   the words and the world model. 0.25 helps both pairs. Pair 2's remaining errors are agent B's
   hunger (75%) and the stone (78%).
+
+**109. Edit proposals for the agents only fix pair 2's hunger but break pair 1; the method's own score picks the better fit on each, so finalists are fitted both ways.**
+- *Why edit proposals broke pair 1* (resumes of pair 1 from iteration 12, before the split moves):
+  the `edit_proposals` fit continued without them still decodes 8.8%, so the damage was done by
+  iteration 12; the good `recent_change` fit continued with them falls from 71% to 40.4%, all in the
+  objects (glass 71%, stone 74%, apple 78%; places and hunger kept). Edits of objects (a thing
+  vanishing, the glass breaking) harm the objects.
+- *`edit_things: movers`* (new, default `all`): edit proposals only for things that change place on
+  their own (the agents, from the frame stream), with `exact_objects` at `exact_objects_kappa`
+  0.25, fresh fits under the true matching (`configs/tuning/grid-facts-agent-edits.yaml`):
+
+  | | Pair 1 | Pair 2 |
+  |---|---|---|
+  | `recent_change`, exact objects | **83.3%**, selection 53.19 | 48.1%, selection 51.79 |
+  | + agent-only edit proposals | 15.4% (both agents' hunger 72%), selection 51.28 | **58.6%** (B's hunger 97%, glass 94%, stone 70%), selection 52.52 |
+
+- *Meaning:* the change decides where a blank-start fit settles, which differs by pair, but on
+  both pairs the method's own selection score ranks the better fit higher. So `fit_variants`
+  (new, default empty) fits each finalist once per listed variant of the settings and keeps the
+  fit with the best selection score, recording the variant. On these pairs it would keep 83.3% and
+  58.6% with no truth used. Restarts within a pair, as the proposal allows.
+
+**110. The summaries' weight inside exact object inference peaks at about 0.1: pair 1 86%, pair 2 62%.**
+- Decoding only, each pair's better fit (pair 1 `recent_change`, pair 2 with agent-only edit
+  proposals), true matching:
+
+  | `exact_objects_kappa` | 0.25 | 0.15 | 0.1 | 0.075 | 0.05 | 0.025 | 0 (entry 108) |
+  |---|---|---|---|---|---|---|---|
+  | Pair 1 | 83.0% | 84.5% | 86.0% | 86.2% | 85.8% | 83.2% | 43.5% |
+  | Pair 2 | 58.6% | 60.3% | 61.6% | 62.1% | 59.1% | 51.3% | 12.2%* |
+
+  (*0 was measured on pair 2's `recent_change` fit.) At 0.1: pair 1 glass 98%, stone 99.5%,
+  apple 99.6%; pair 2 B's hunger 97%, glass 95%, stone 74%, apple 99%.
+- *Choice:* 0.1, the round value on the flat top (0.075-0.1), rather than the exact peak on these
+  two pairs. Pair 1 is within about 3 points of its ceiling (89%); pair 2's main error is the
+  stone (74%).
+
+**111. Training on exact object histories at a 0.1 summary weight fixes pair 2's stone: pair 2 83%, and the selection score keeps each pair's better fit.**
+- *Are the stone's errors fixable?* (`scripts/diagnostics/stone_apple.py`, pair 2's agent-edits fit
+  at `exact_objects_kappa` 0.1, 26% of sentences wrong): no stone-apple swaps; 13% decoded where
+  the apple is; 74% a lying stone decoded at another place; 12% while held. Mostly not the
+  near-twin confusion H3 predicts.
+- *Training on exact histories again* (`exact_objects_from` 16, 3 rounds, `exact_objects_kappa`
+  0.1, resumed from each pair's better fit, `configs/tuning/train-exact-*.yaml`):
+
+  | True matching | Pair 1 (`recent_change` fit) | Pair 2 (agent-only edits fit) |
+  |---|---|---|
+  | Exact objects at decoding only (entry 110) | **86.0%**, selection 53.19 | 61.6%, selection 52.52 |
+  | + 3 rounds training on exact histories | 82.9%, selection 52.27 | **83.2%**, selection 53.18 |
+
+  Pair 2 with training: B's hunger 97%, glass 96.5%, stone 99.4%, apple 99.5%. Pair 1 with
+  training: glass 95.6% (97.7% without). At the 0.1 weight the glass no longer falls as the stone
+  rises (it did at 0.5, entry 106).
+- *Meaning:* the selection score prefers the better fit on both pairs again, so fit variants with
+  and without the training rounds would keep 86.0% and 83.2% with no truth used. Both pairs are
+  within a few points of their ceilings (entry 101).
+
+**112. The grid method is frozen and runs once on fresh grid pair 3.**
+- *Frozen config:* `configs/pilot-grid-facts-frozen.yaml`, on a pair's facts copy: the grid
+  search (`configs/pilot-grid-decipher-split.yaml`) plus `recent_change`, `exact_objects` at
+  `exact_objects_kappa` 0.1, and four `fit_variants` per finalist, keeping the fit with the best
+  selection score: plain; agent-only edit proposals (`edit_proposals`, `edit_things: movers`);
+  3 rounds trained on exact object histories (`exact_objects_from` 16, `iterations` 19); both.
+  All four, not only the two that won on the tuning pairs, so the choice is the method's, made by
+  its own score.
+- *On the tuning pairs,* under the true matching, the selection score picks 86.0% (pair 1, plain)
+  and 83.2% (pair 2, both). Those pairs were tuned on and can't confirm the method.
+- *The test:* one full search, then scoring, on grid pair 3's facts copy (built and checked, its
+  language and facts world models trained, no search run or looked at). It has to find the true
+  reading itself, among the 24 screened and 6 finalist matchings, and decode it. Four fits per
+  finalist make it about 12-16 hours. [TBD]
 
