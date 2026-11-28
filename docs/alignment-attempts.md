@@ -20,7 +20,7 @@ taught us.
 
 ## Where we are now
 
-*(Updated as the work moves on. Last updated after experiment 107.)*
+*(Updated as the work moves on. Last updated after experiment 112.)*
 
 **Phase 3, grid video and state vectors with nothing hand-written (entries 56-106).**
 - Both observation formats find their structure from their own statistics, and the words'
@@ -55,18 +55,21 @@ taught us.
   from the truth, the fit reaches the method's best score (entry 96), but every blank start was
   trapped, and more particles didn't help (entry 98).
 
-**Grid video, current state (entries 99-106).** All numbers are under the true matching, on the
-tuning pairs, grid pairs 1 and 2 (lured world). Grid pair 3 is fresh (its facts copy and world model
-exist; a search was started and stopped unread), grid pair 4 too (its language model isn't
-trained).
+**Grid video, current state (entries 99-112).** All numbers are under the true matching, on the
+tuning pairs, grid pairs 1 and 2 (lured world): pair 1 **86.0%** and pair 2 **83.2%** of
+sentences exactly right, each with the fit its own selection score prefers (entries 110-111),
+against about 11.8% for pair 2 at the start of 28 November. The method is frozen as
+`configs/pilot-grid-facts-frozen.yaml` (entry 112) and runs once on fresh grid pair 3. [TBD]
 
 | Step | Pair 1 | Pair 2 | Entry |
 |---|---|---|---|
 | Original frames, best blank start | 25.3% | not run | 96 |
-| **Frames redrawn from their facts** (`units.canonical_frames`, `python -m grounding.data.facts`) | 44.3% | 11.8% | 99, 101 |
-| **+ narration fix** (`recent_change`) | 71.0-72.6% | 30.6% | 103 |
-| **+ exact inference per object at decoding** (`exact_objects`, `grounding.align.objects`) | **78.7%** | **43.9%** | 106 |
-| + `edit_proposals`, then rounds training on exact object histories (`exact_objects_from`) | not run | **47.7%** (3 rounds), **about 51%** (5-8 rounds) | 106 |
+| Frames redrawn from their facts (`python -m grounding.data.facts`) | 44.3% | 11.8% | 99, 101 |
+| + narration fix (`recent_change`) | 71.0-72.6% | 30.6% | 103 |
+| + exact inference per object at decoding (`exact_objects`) | 78.7% | 43.9% | 106 |
+| + summary weight 0.1 inside it (`exact_objects_kappa`) | **86.0%** | 47.6-61.6% | 108-110 |
+| + agent-only edit proposals (`edit_things: movers`) | 15.4% (not kept) | 58.6-61.6% | 109-110 |
+| + 3 rounds training on exact histories (`exact_objects_from`) | 82.9% (not kept) | **83.2%** | 111 |
 | Ceiling: model fitted to the true frames | about 89% | 79-87% | 101, 104 |
 
 - *What works and why:* (1) redrawing removes the random cell within a patch, so one world state
@@ -3051,4 +3054,19 @@ step that sorts frame values and words into kinds, and the search that fixed the
 - *Meaning:* the selection score prefers the better fit on both pairs again, so fit variants with
   and without the training rounds would keep 86.0% and 83.2% with no truth used. Both pairs are
   within a few points of their ceilings (entry 101).
+
+**112. The grid method is frozen and runs once on fresh grid pair 3.**
+- *Frozen config:* `configs/pilot-grid-facts-frozen.yaml`, on a pair's facts copy: the grid
+  search (`configs/pilot-grid-decipher-split.yaml`) plus `recent_change`, `exact_objects` at
+  `exact_objects_kappa` 0.1, and four `fit_variants` per finalist, keeping the fit with the best
+  selection score: plain; agent-only edit proposals (`edit_proposals`, `edit_things: movers`);
+  3 rounds trained on exact object histories (`exact_objects_from` 16, `iterations` 19); both.
+  All four, not only the two that won on the tuning pairs, so the choice is the method's, made by
+  its own score.
+- *On the tuning pairs,* under the true matching, the selection score picks 86.0% (pair 1, plain)
+  and 83.2% (pair 2, both). Those pairs were tuned on and can't confirm the method.
+- *The test:* one full search, then scoring, on grid pair 3's facts copy (built and checked, its
+  language and facts world models trained, no search run or looked at). It has to find the true
+  reading itself, among the 24 screened and 6 finalist matchings, and decode it. Four fits per
+  finalist make it about 12-16 hours. [TBD]
 
