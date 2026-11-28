@@ -36,7 +36,7 @@ import argparse
 import itertools
 import json
 import time
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -70,6 +70,13 @@ class DecipherConfig:
     # particle's frame, scored by the frame model: rare single changes such as an agent turning
     # hungry are then never missed for want of a sample (entry 94). Grid structure only.
     edit_proposals: bool = False
+    # Which things get edit proposals: "all", or "movers" (only things that change place on their
+    # own, the agents, found from the frame stream): edits of objects harm them (entry 109).
+    edit_things: str = "all"
+    # Fit each finalist several ways, each a dict of settings to change, and keep the fit with the
+    # best selection score. Which way suits a pair depends on where a blank-start fit settles, and
+    # the selection score picks the better fit (entry 109). Empty: one fit, as configured.
+    fit_variants: list = field(default_factory=list)
     # A sentence may report any change of the most recent move, not only a change since the last
     # sentence: the language tells one world step as several sentences ("A goes to the river. A is
     # hungry."), and every change of the step shows in the frame at once (entry 95).
@@ -1457,7 +1464,14 @@ class GridDecipherer(Decipherer):
         if getattr(self, "_edit_plan", None) is None:
             n_ch = self.units.shape[2]
             plan = []
+            skip: set[int] = set()
+            if self.cfg.edit_things == "movers":
+                from grounding.align.objects import objects
+
+                skip = set(objects(self))
             for k, vals in enumerate(self.units.things):
+                if k in skip:
+                    continue
                 chans = sorted({v % n_ch for v in vals})
                 member = torch.zeros(self.d, dtype=torch.bool, device=self.dev)
                 member[list(vals)] = True
@@ -1707,10 +1721,25 @@ def decipher_pair(
     )
     rows = []
     for i, m in enumerate(finalists):
-        log(f"finalist {i + 1}/{len(finalists)}: fitting")
-        f = make_fit(D, m)
-        f.fit(batches["fit"], log)
-        own = [f.run(batches["select"], seed=s)[1] for s in (11, 12)]
+        best = None
+        for j, v in enumerate(cfg.fit_variants or [{}]):
+            D.cfg = replace(cfg, **v)
+            D._edit_plan = None  # edit proposals depend on the settings
+            tag = f" (variant {j + 1}/{len(cfg.fit_variants)}: {v})" if cfg.fit_variants else ""
+            log(f"finalist {i + 1}/{len(finalists)}: fitting{tag}")
+            f = make_fit(D, m)
+            f.fit(batches["fit"], log)
+            own = [f.run(batches["select"], seed=s)[1] for s in (11, 12)]
+            if cfg.fit_variants:
+                log(f"  variant {j + 1}: selection score {np.mean(own):.4f}")
+            if best is None or np.mean(own) > np.mean(best[1]):
+                best = (f, own, v)
+            else:
+                del f
+                _free_gpu()
+        f, own, variant = best
+        D.cfg = replace(cfg, **variant)
+        D._edit_plan = None
         frames, positions = f.decode(batches["score"])
         torch.save(f.state(), out / f"finalist-{i}.pt")
         np.savez_compressed(out / f"finalist-{i}.npz", frames=frames, positions=positions)
@@ -1721,8 +1750,11 @@ def decipher_pair(
                 "count_mismatch": D.count_mismatch(m),
                 "score": float(np.mean(own)),
                 "score_seeds": own,
+                "variant": variant,
             }
         )
+        D.cfg = cfg
+        D._edit_plan = None
         del f
         _free_gpu()
         log(

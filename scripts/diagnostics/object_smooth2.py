@@ -17,6 +17,7 @@ weighs every state of the object at every sentence, and uses later sentences too
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -42,6 +43,8 @@ dev, d, N = D.dev, D.d, cfg.particles
 units = D.units.units
 group = automorphisms(world)
 kappa = getattr(fit, "kappa_now", cfg.summary_power)
+if os.environ.get("SMOOTH_KAPPA"):  # the summaries' weight inside exact inference (entry 108)
+    kappa = float(os.environ["SMOOTH_KAPPA"])
 focus = (fit.sig / fit.sig.sum()).tolist() if hasattr(fit, "sig") else None
 q = float(D.q)
 

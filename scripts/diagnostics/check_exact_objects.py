@@ -30,7 +30,7 @@ saved = torch.load(ck, map_location="cuda", weights_only=False)
 fit = make_fit(D, saved["state"]["m"])
 fit.__dict__.update(saved["state"])
 print(f"CHECK objects found from the frame stream: {objects(D)}", flush=True)
-for on, kap in ((False, -1.0), (True, -1.0), (True, 0.25), (True, 0.0)):
+for on, kap in ((True, 0.075), (True, 0.05), (True, 0.025)):
     D.cfg = replace(D.cfg, exact_objects=on, exact_objects_kappa=kap)
     frames, positions = fit.decode(S["batches"]["score"])
     pred = np.stack([state_to_array(decode(world, x, key)) for x in frames])

@@ -2996,3 +2996,39 @@ step that sorts frame values and words into kinds, and the search that fixed the
   the words and the world model. 0.25 helps both pairs. Pair 2's remaining errors are agent B's
   hunger (75%) and the stone (78%).
 
+**109. Edit proposals for the agents only fix pair 2's hunger but break pair 1; the method's own score picks the better fit on each, so finalists are fitted both ways.**
+- *Why edit proposals broke pair 1* (resumes of pair 1 from iteration 12, before the split moves):
+  the `edit_proposals` fit continued without them still decodes 8.8%, so the damage was done by
+  iteration 12; the good `recent_change` fit continued with them falls from 71% to 40.4%, all in the
+  objects (glass 71%, stone 74%, apple 78%; places and hunger kept). Edits of objects (a thing
+  vanishing, the glass breaking) harm the objects.
+- *`edit_things: movers`* (new, default `all`): edit proposals only for things that change place on
+  their own (the agents, from the frame stream), with `exact_objects` at `exact_objects_kappa`
+  0.25, fresh fits under the true matching (`configs/tuning/grid-facts-agent-edits.yaml`):
+
+  | | Pair 1 | Pair 2 |
+  |---|---|---|
+  | `recent_change`, exact objects | **83.3%**, selection 53.19 | 48.1%, selection 51.79 |
+  | + agent-only edit proposals | 15.4% (both agents' hunger 72%), selection 51.28 | **58.6%** (B's hunger 97%, glass 94%, stone 70%), selection 52.52 |
+
+- *Meaning:* the change decides where a blank-start fit settles, which differs by pair, but on
+  both pairs the method's own selection score ranks the better fit higher. So `fit_variants`
+  (new, default empty) fits each finalist once per listed variant of the settings and keeps the
+  fit with the best selection score, recording the variant. On these pairs it would keep 83.3% and
+  58.6% with no truth used. Restarts within a pair, as the proposal allows.
+
+**110. The summaries' weight inside exact object inference peaks at about 0.1: pair 1 86%, pair 2 62%.**
+- Decoding only, each pair's better fit (pair 1 `recent_change`, pair 2 with agent-only edit
+  proposals), true matching:
+
+  | `exact_objects_kappa` | 0.25 | 0.15 | 0.1 | 0.075 | 0.05 | 0.025 | 0 (entry 108) |
+  |---|---|---|---|---|---|---|---|
+  | Pair 1 | 83.0% | 84.5% | 86.0% | 86.2% | 85.8% | 83.2% | 43.5% |
+  | Pair 2 | 58.6% | 60.3% | 61.6% | 62.1% | 59.1% | 51.3% | 12.2%* |
+
+  (*0 was measured on pair 2's `recent_change` fit.) At 0.1: pair 1 glass 98%, stone 99.5%,
+  apple 99.6%; pair 2 B's hunger 97%, glass 95%, stone 74%, apple 99%.
+- *Choice:* 0.1, the round value on the flat top (0.075-0.1), rather than the exact peak on these
+  two pairs. Pair 1 is within about 3 points of its ceiling (89%); pair 2's main error is the
+  stone (74%).
+

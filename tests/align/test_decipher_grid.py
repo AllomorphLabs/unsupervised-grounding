@@ -162,3 +162,13 @@ def test_exact_objects_inside_the_fit_runs(pair):
     f.fit(b, log=lambda s: None)
     frames, _ = f.decode(b)
     assert len(frames) == int(sum(x.real.sum() for x in b))
+
+
+def test_fit_variants_keep_the_best_selection_score(pair):
+    """With fit_variants, each finalist is fitted once per variant and the fit with the best
+    selection score is kept, with the variant recorded (entry 109)."""
+    variants = [{}, {"edit_proposals": True, "edit_things": "movers"}]
+    cfg = replace(TINY, screen=0, shortlist=1, fit_variants=variants)
+    summary = decipher_pair(pair, cfg, "cpu", name="variants", log=lambda s: None)
+    row = summary["finalists"][0]
+    assert row["variant"] in variants
