@@ -303,22 +303,31 @@ class Gauss:
 
 
 COUNTS = "counts"  # frame_model value: counted transitions instead of a trained frame model
+NO_LM = "none"  # lang_model value: no language model, so no summaries
 
 
 class CountedFrames:
     """A frame "model" with no neural network, for the no-neural-model baseline: next frames are
     drawn from the frame stream's own counted transitions out of the current frame. A frame never
     seen as a source borrows the change from the nearest one that was (fewest values different).
-    It has the two calls the particle filter makes of a trained frame model; its "context" is just
-    the current frame, so it sees no further back than one frame."""
+    It has the calls the particle filter makes of a trained frame model; its "context" is just
+    the current frame, so it sees no further back than one frame.
+
+    Frames are looked up by a code. Up to 62 values the code is the frame's bits, as first built
+    for state vectors; longer frames, such as grid video's, get a random 64-bit hash instead (a
+    collision would need two of the stream's frames to agree on it by chance)."""
 
     joint = True
+    floor = 1e-6  # log_prob_next's probability for a change never counted from that frame
 
     def __init__(self, obs, device: str, chunk: int = 4096):
         f0, f1, w = _transitions(obs, ~obs.held_out)
         d = f0.shape[1]
         self.dev, self.chunk = device, chunk
-        self.bits = 2 ** torch.arange(d, device=device, dtype=torch.int64)
+        gen = torch.Generator().manual_seed(0)
+        mix = torch.randint(-(2**62), 2**62, (d,), generator=gen, dtype=torch.int64).to(device)
+        self.bits = 2 ** torch.arange(d, device=device, dtype=torch.int64) if d <= 62 else mix
+        self.mix = mix  # codes changes (values -1, 0, 1), which bits can't tell apart
         code0 = (torch.tensor(f0, device=device).long() * self.bits).sum(1)
         order = torch.argsort(code0)
         self.f0 = torch.tensor(f0, dtype=torch.float32, device=device)[order]
@@ -333,9 +342,37 @@ class CountedFrames:
         self.row_start = torch.cat([torch.zeros(1, device=device), self.row_end[:-1]])
         starts = np.append(obs.episode_start, len(obs.frames))
         self.ctx = int(np.diff(starts).max())
+        # For log_prob_next: each source frame's counted weight for each change it makes.
+        key = self._key(first, self._change(self.f1 - self.f0))
+        key, order2 = torch.sort(key)
+        self.keys, inv = torch.unique_consecutive(key, return_inverse=True)
+        wt = torch.tensor(w[order.cpu().numpy()], device=device, dtype=self.cw.dtype)[order2]
+        self.key_w = torch.zeros(len(self.keys), device=device, dtype=wt.dtype).index_add_(
+            0, inv, wt
+        )
+
+    def _change(self, delta: torch.Tensor) -> torch.Tensor:
+        return (delta.long() * self.mix).sum(1)
+
+    @staticmethod
+    def _key(src: torch.Tensor, change: torch.Tensor) -> torch.Tensor:
+        return change * 1_000_003 + src
 
     def context(self, frames: torch.Tensor) -> torch.Tensor:
         return frames
+
+    @torch.no_grad()
+    def log_prob_next(self, h: torch.Tensor, nxt: torch.Tensor) -> torch.Tensor:
+        """Log probability that the next frame is ``nxt``: the counted share of the source
+        frame's transitions that make the change from h to nxt (a frame never seen as a source
+        borrows its nearest one's changes, as in sample_next). Changes never counted from that
+        source get ``floor``, so no frame is impossible outright."""
+        idx = self._source(h)
+        k = self._key(idx, self._change(nxt - h))
+        pos = torch.searchsorted(self.keys, k).clamp(max=len(self.keys) - 1)
+        w = torch.where(self.keys[pos] == k, self.key_w[pos], torch.zeros_like(self.key_w[pos]))
+        p = w / (self.row_end[idx] - self.row_start[idx])
+        return torch.log(p.clamp(min=self.floor)).float()
 
     def _source(self, h: torch.Tensor) -> torch.Tensor:
         code = (h.long() * self.bits).sum(1)
@@ -1302,12 +1339,14 @@ class GridDecipherer(Decipherer):
         self.V, self.d, self.J = len(self.lang.words), self.units.size, cfg.sentence_tokens
         self.U, self.own_classes = self.units.n, (0, 2)
         if cfg.frame_model == COUNTS:
-            raise ValueError("the counted-transitions control isn't implemented for grid video yet")
-        self.fm = load_model(self.pair / "models" / cfg.frame_model, device)
-        self.fm.use_graph = cfg.sampler_graph
-        for p in self.fm.parameters():
-            p.requires_grad_(False)
-        self.ctx = self.fm.backbone.cfg.context
+            self.fm = CountedFrames(obs, device)  # the lookup-table control
+            self.ctx = self.fm.ctx
+        else:
+            self.fm = load_model(self.pair / "models" / cfg.frame_model, device)
+            self.fm.use_graph = cfg.sampler_graph
+            for p in self.fm.parameters():
+                p.requires_grad_(False)
+            self.ctx = self.fm.backbone.cfg.context
         stop = self.lang.words.index(STOP)
         frames_per_ep = len(obs.frames) / len(obs.episode_start)
         sents_per_ep = (self.lang.tokens == stop).sum() / len(self.lang.episode_start)
@@ -1682,7 +1721,8 @@ def decipher_pair(
         )
     root = read_record(pair / "data").seed
     eps = sample(D.lang, root, cfg)
-    lm = load_model(pair / "models" / cfg.lang_model, dev)
+    # lang_model "none": no language model and so no summaries (the no-neural-model control).
+    lm = None if cfg.lang_model == NO_LM else load_model(pair / "models" / cfg.lang_model, dev)
     batches = {k: make_batches(D.lang, v, cfg, lm, dev) for k, v in eps.items()}
     mu, sd = standardise(batches["fit"])
     standardise(batches["select"], mu, sd)
