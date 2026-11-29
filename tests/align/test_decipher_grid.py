@@ -172,3 +172,54 @@ def test_fit_variants_keep_the_best_selection_score(pair):
     summary = decipher_pair(pair, cfg, "cpu", name="variants", log=lambda s: None)
     row = summary["finalists"][0]
     assert row["variant"] in variants
+
+
+def test_counted_frames_on_grid_video(pair):
+    """The lookup-table control on grid frames (longer than 62 values, so hashed): samples are
+    counted transitions, and log_prob_next gives each counted change its share."""
+    import numpy as np
+    import torch
+
+    from grounding.align.decipher import CountedFrames
+    from grounding.align.structure import _transitions
+    from grounding.data.load import load_obs
+
+    obs = load_obs(pair / "data")
+    cf = CountedFrames(obs, "cpu")
+    f0, f1, w = _transitions(obs, ~obs.held_out)
+    assert f0.shape[1] > 62
+    h = torch.tensor(f0[:40], dtype=torch.float32)
+    nxt = torch.tensor(f1[:40], dtype=torch.float32)
+    lp = cf.log_prob_next(h, nxt)
+    assert (lp > np.log(cf.floor)).all()
+    # The shares out of one source frame sum to one over its counted next frames.
+    src = f0[0]
+    rows = np.flatnonzero((f0 == src).all(1))
+    outs = np.unique(f1[rows], axis=0)
+    hs = torch.tensor(np.repeat(src[None], len(outs), 0), dtype=torch.float32)
+    total = cf.log_prob_next(hs, torch.tensor(outs, dtype=torch.float32)).exp().sum()
+    assert abs(float(total) - 1.0) < 1e-5
+    # Sampled next frames are counted transitions out of the same frame.
+    seen = {(a.tobytes(), b.tobytes()) for a, b in zip(f0, f1, strict=True)}
+    s = cf.sample_next(h.repeat(3, 1), torch.Generator().manual_seed(0))
+    for a, b in zip(
+        h.repeat(3, 1).numpy().astype(f0.dtype), s.numpy().astype(f0.dtype), strict=True
+    ):
+        assert (a.tobytes(), b.tobytes()) in seen
+    # A change never counted gets the floor.
+    odd = h.clone()
+    odd[:, 0] = 1 - odd[:, 0]
+    odd[:, -1] = 1 - odd[:, -1]
+    assert torch.allclose(cf.log_prob_next(h, odd), torch.full((40,), float(np.log(cf.floor))))
+
+
+def test_grid_controls_run_end_to_end(pair):
+    """Both controls run through the frozen method's settings: counted transitions for the frame
+    model (lookup table), and with no language model as well (no neural model at all)."""
+    variants = [{}, {"edit_proposals": True, "edit_things": "movers", "exact_objects_from": 1}]
+    base = replace(
+        TINY, frame_model="counts", shortlist=1, exact_objects=True, fit_variants=variants
+    )
+    for name, cfg in (("lookup", base), ("nonn", replace(base, lang_model="none"))):
+        summary = decipher_pair(pair, cfg, "cpu", name=name, log=lambda s: None)
+        assert summary["finalists"][0]["variant"] in variants

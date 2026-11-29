@@ -1,0 +1,49 @@
+# CONTROL, not the method: the co-occurrence alignment, with no neural model. The frozen grid method
+# (configs/pilot-grid-facts-frozen.yaml) with counted transitions for the frame model and no language model,
+# so raw words are matched against raw frame statistics. With no summaries, the split moves don't run.
+#
+# Grid video, frozen for the confirmation search on fresh grid pair 3 (experiment log, entries 99-112).
+# As configs/pilot-grid-decipher-split.yaml, run on a pair's facts copy (python -m grounding.data.facts),
+# with the narration fix (recent_change, entry 103), exact object inference at a 0.1 summary weight
+# (entries 106-110), and four fit variants per finalist, the fit with the best selection score kept
+# (entries 109-111): plain; agent-only edit proposals; 3 rounds trained on exact object histories; both.
+#
+lang_model: none  # no language model, so no summaries (control)
+frame_model: counts  # counted transitions; no frame model (control)
+train_episodes: 256
+select_episodes: 128
+score_episodes: 300
+batch: 64
+max_sentences: 100
+sentence_tokens: 6
+particles: 32
+candidates: 4
+iterations: 16
+own_prior: 20.0
+smooth: 0.01
+summary_power: 0.5
+summary_features: linear
+emission: sentence
+summary_from: 5
+freeze_mixture: 8
+update_paths: 8
+shortlist: 6
+screen: 24
+screen_episodes: 128
+screen_iterations: 4
+word_kinds: classes
+grid_units: split
+valid_only: true
+split_at: 12
+split_weakest: 4
+split_rounds: 2
+split_together: true
+split_orders: 3
+recent_change: true
+exact_objects: true
+exact_objects_kappa: 0.1
+fit_variants:
+  - {}
+  - {edit_proposals: true, edit_things: movers}
+  - {exact_objects_from: 16, iterations: 19}
+  - {edit_proposals: true, edit_things: movers, exact_objects_from: 16, iterations: 19}
