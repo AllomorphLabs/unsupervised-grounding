@@ -31,6 +31,9 @@ while true; do
       echo "$(date +%H:%M) STALL? $j log silent for $age min; last: $(tail -1 "$j.log")"; warned="$warned$j:$slot "
     fi
   done
+  # GPU memory spill and temperature: these run Windows programs, which flash a console window
+  # each time, so they are off unless WATCH_GPU=1.
+  if [ "${WATCH_GPU:-0}" = 1 ]; then
   s=$(powershell -NoProfile -Command "[math]::Round(((Get-Counter '\GPU Adapter Memory(*)\Shared Usage').CounterSamples | Measure-Object CookedValue -Maximum).Maximum/1GB,2)" 2>/dev/null | tr -d '\r')
   if [ -n "$s" ]; then
     big=$(awk "BEGIN{print ($s>0.6)?1:0}")
@@ -40,6 +43,7 @@ while true; do
   if [ -n "$t" ]; then
     h=$(awk "BEGIN{print ($t>=90)?1:0}")
     [ "$h" != "$hot" ] && echo "$(date +%H:%M) GPU temperature ${t} C" && hot=$h
+  fi
   fi
   sleep 60
 done
