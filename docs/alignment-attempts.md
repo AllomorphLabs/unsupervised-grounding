@@ -59,7 +59,9 @@ taught us.
 tuning pairs, grid pairs 1 and 2 (lured world): pair 1 **86.0%** and pair 2 **83.2%** of
 sentences exactly right, each with the fit its own selection score prefers (entries 110-111),
 against about 11.8% for pair 2 at the start of 28 November. The method is frozen as
-`configs/pilot-grid-facts-frozen.yaml` (entry 112) and runs once on fresh grid pair 3. [TBD]
+`configs/pilot-grid-facts-frozen.yaml` (entry 112). **On fresh grid pair 3 the frozen search
+chose the true reading up to the twins' order and decodes 80.5% exactly up to that symmetry**
+(entry 112). Next: once on fresh grid pair 4.
 
 | Step | Pair 1 | Pair 2 | Entry |
 |---|---|---|---|
@@ -3068,5 +3070,27 @@ step that sorts frame values and words into kinds, and the search that fixed the
 - *The test:* one full search, then scoring, on grid pair 3's facts copy (built and checked, its
   language and facts world models trained, no search run or looked at). It has to find the true
   reading itself, among the 24 screened and 6 finalist matchings, and decode it. Four fits per
-  finalist make it about 12-16 hours. [TBD]
+  finalist make it about 12-16 hours.
+- *Result* (13.2 hours; `runs/pilot-grid-facts/pair-003/analysis/score-decipher-split.json`):
+
+  | Pair 3 finalist | Variant kept | Selection | Exact | Exact, twins swapped |
+  |---|---|---|---|---|
+  | 1 | agent-only edits | 52.36 | 8.3% | 1.2% |
+  | 2 | plain | 52.46 | 0.0% | 0.0% |
+  | 3 | training rounds | 52.02 | 0.0% | 0.0% |
+  | **4 (selected)** | **agent-only edits** | **53.39** | 7.7% | **80.5%** |
+  | 5 | agent-only edits | 51.76 | 0.0% | 0.1% |
+  | 6 | agent-only edits | 52.14 | 0.0% | 0.0% |
+
+- *Meaning:*
+  - The frozen search chose the true reading up to the twins' order, the world's automorphism,
+    by a margin of 0.93 in selection score, and decodes **80.5%** of sentences exactly up to that
+    symmetry, on a pair it never saw. The tuning pairs gave 86.0% and 83.2% under the true matching.
+  - Its one error is the predicted one: the twins, which nothing in either stream tells apart,
+    are named the other way round (raw 7.7%). One pair can't test the swap rate H3 predicts (50%).
+  - Grid video now beats state vectors on a fresh pair (63-68%, entry 87).
+  - Each finalist kept a different variant (agent-only edits for four, plain and training rounds
+    for one each): the choice is made per pair by the method's own score.
+  - The lured world counts as the pilot world (decision 28), so this confirms the method, not the
+    hypotheses. Next: the same frozen search once on fresh grid pair 4.
 
