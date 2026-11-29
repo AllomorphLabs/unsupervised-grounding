@@ -3057,6 +3057,12 @@ step that sorts frame values and words into kinds, and the search that fixed the
   and without the training rounds would keep 86.0% and 83.2% with no truth used. Both pairs are
   within a few points of their ceilings (entry 101).
 
+### Session 8: the frozen grid method on fresh pairs
+
+The method developed in sessions 6-7 is frozen and run once, unchanged, on grid pairs it has never
+seen: independent corpus pairs of the lured world, each with its own episodes and its own two
+trained models, none tuned on or looked at.
+
 **112. The grid method is frozen and runs once on fresh grid pair 3.**
 - *Frozen config:* `configs/pilot-grid-facts-frozen.yaml`, on a pair's facts copy: the grid
   search (`configs/pilot-grid-decipher-split.yaml`) plus `recent_change`, `exact_objects` at
@@ -3093,4 +3099,15 @@ step that sorts frame values and words into kinds, and the search that fixed the
     for one each): the choice is made per pair by the method's own score.
   - The lured world counts as the pilot world (decision 28), so this confirms the method, not the
     hypotheses. Next: the same frozen search once on fresh grid pair 4.
+- *Each fact, with the twins' names swapped back:* agent A's place 96.0%, agent B's place 95.9%,
+  A's hunger 97.2%, B's hunger 97.1%, glass 92.4%, stone 99.5%, apple 99.5%. No fact is weak; the
+  whole-frame errors are small ones spread over the seven facts, mostly the glass and the places.
+
+**113. The same frozen search on fresh grid pair 4.**
+- *Why:* results differ a lot between pairs (about 16 points in the pilot), so one fresh pair can't
+  show that pair 3's result repeats.
+- *How:* grid pair 4's facts copy (built and checked: 144,705 distinct frames in the first 200,000
+  become 20,973), its own language model (trained 29 November) and facts world model, and the
+  frozen search of entry 112, unchanged (`configs/pilot-grid-facts-frozen.yaml`), then scoring.
+- *Result:* [TBD]
 

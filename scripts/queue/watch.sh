@@ -5,6 +5,10 @@
 # for STALL minutes (repeats every STALL minutes); GPU shared-memory spill above 0.6 GB or
 # back below it; GPU temperature crossing 90 C; the queue idle (no job running).
 cd "$(dirname "$0")/../../runs/queue"
+# Only one watcher at a time: a session's monitor that expires leaves its loop running, so a new
+# watcher stops the one before it.
+if [ -f watch.pid ]; then kill "$(cat watch.pid)" 2>/dev/null; fi
+echo $$ > watch.pid
 STALL=${STALL:-40}
 seen=$(ls *.done 2>/dev/null | sort); errs=""; res=""; spill=0; hot=0; idle=0; warned=""
 while true; do
