@@ -188,9 +188,14 @@ def generate_pair(cfg: CorpusConfig, root: int, out: Path) -> Path:
         raise FileExistsError(f"{out} is not empty; refusing to overwrite a corpus")
     (out / HIDDEN).mkdir(parents=True, exist_ok=True)
     world = make_world(cfg.world, **cfg.world_args)
+    # The overlap sweep (H4) draws the observation stream from a world that differs.
+    differs = cfg.obs_world is not None or cfg.obs_world_args is not None
+    obs_world = (
+        make_world(cfg.obs_world or cfg.world, **(cfg.obs_world_args or {})) if differs else world
+    )
 
     lang, tokens, lang_key = build_lang(world, cfg, root)
-    obs, obs_key = build_obs(world, cfg, root)
+    obs, obs_key = build_obs(obs_world, cfg, root)
 
     np.savez_compressed(out / "lang.npz", **lang.public)
     (out / "lang_tokens.json").write_text(json.dumps(list(tokens.words)), encoding="utf-8")
@@ -201,6 +206,12 @@ def generate_pair(cfg: CorpusConfig, root: int, out: Path) -> Path:
         "world": {"agents": world.agents, "objects": world.objects, "places": world.places},
         "lang": lang_key,
     }
+    if differs:
+        key["obs_world"] = {
+            "agents": obs_world.agents,
+            "objects": obs_world.objects,
+            "places": obs_world.places,
+        }
     key |= obs_key if "grid" in obs_key else {"obs_slots": obs_key}
     (out / HIDDEN / "key.json").write_text(json.dumps(key, indent=2), encoding="utf-8")
     write_record(out, make_record(cfg.as_dict(), root))

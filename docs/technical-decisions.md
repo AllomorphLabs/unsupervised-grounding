@@ -39,6 +39,7 @@ Status is **Decided** (code follows it), **Proposed** (current plan, not yet con
 | 31 | Exact-symmetry test on state vectors, with a pooled grid swap rate | Decided |
 | 32 | A cheaper grid search before the method is re-frozen | Proposed |
 | 33 | The main worlds: one new base world with switchable symmetries | Decided |
+| 34 | Pre-registration on OSF, with outside feedback sought separately | Decided |
 
 ## 1. Python 3.15, PyTorch, uv
 
@@ -387,4 +388,10 @@ Almost all of a grid search's time is the split step (20-27 minutes per fit), ti
 Design note: `docs/world-design.md`. The proposal requires new worlds, not pilot variants, with symmetries that can be switched one at a time and computed in advance.
 
 **Decided (Shane):** one new base world, built from scratch: two interchangeable agents, four places on a ring with one feeding place (leaving one exact mirror), and four objects (one breakable, one edible, two with identical roles). Its automorphism group has exactly 8 elements: the agent swap, the place mirror and the object swap, in every combination; 129,024 states. Every main condition is made from it by one switch (the near-symmetry ladder, the interventions, the noise floor, the overlap sweep), and a second, separately built calibration world checks the frozen method. The pilot's kinds of event are kept. The overlap sweep mixes kinds of difference: missing objects, missing events and an extra place.
+
+## 34. Pre-registration on OSF, with outside feedback sought separately
+
+The proposal requires the predictions, thresholds and tests to be published before the main conditions run (phase 3 gate). A peer-reviewed route (a registered report) would add outside review but hold the main runs for weeks to months; a public registry fixes the timestamp at once.
+
+**Decided (Shane):** the pre-registration is published on OSF as soon as it is written, timestamped and public, and mirrored on the website's pre-registration page with the code commit it names tagged in the repos. Outside feedback is sought separately from researchers in the area (for example the authors of directly related work), without holding up phase 4.
 

@@ -79,6 +79,9 @@ class World:
     # How readily agents take each object, relative to 1 (empty: all alike). Used to tell objects
     # apart by their rules in the symmetry-free world (decision 26); exact fractions.
     takes: tuple[Fraction, ...] = ()
+    # How readily a carrier drops each object, relative to 1 (empty: all alike); sets how long each
+    # is carried, so it tells objects apart far more often than taking does (decision 26).
+    drops: tuple[Fraction, ...] = ()
 
     @cached_property
     def neighbours(self) -> tuple[tuple[int, ...], ...]:
@@ -128,7 +131,8 @@ def actions(world: World, state: State, agent: int) -> list[tuple[Event, Fractio
                     (Event("take", agent, obj=obj), world.takes[obj] if world.takes else one)
                 )
     else:
-        acts.append((Event("drop", agent, obj=held, place=here), one))
+        weight = world.drops[held] if world.drops else one
+        acts.append((Event("drop", agent, obj=held, place=here), weight))
     if state.hungry[agent]:
         if here in world.feeding:
             acts.append((Event("eat", agent, place=here), one))

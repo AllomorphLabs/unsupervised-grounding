@@ -45,7 +45,7 @@ from grounding.render.state.vector import decode as read_frame
 from grounding.runs.conditions import check_can_analyse
 from grounding.runs.record import read_record
 from grounding.sim.symmetry import Relabel, automorphisms
-from grounding.sim.world import World, state_from_array, state_to_array
+from grounding.sim.world import AT, BROKEN, HELD, World, state_from_array, state_to_array
 from grounding.sim.worlds import make_world
 
 
@@ -89,16 +89,65 @@ def components(world: World) -> dict[str, list[int]]:
     return out
 
 
+def shared_facts(lang_world: World, obs_world: World):
+    """For the overlap sweep (H4; decision 33): a projection of either world's state arrays onto the
+    facts both worlds share, and the shared entities. Entities are matched by name. A place only
+    one world has becomes -1, so a prediction that puts something there counts as wrong."""
+    agents = [a for a in lang_world.agents if a in obs_world.agents]
+    objects = [o for o in lang_world.objects if o in obs_world.objects]
+    places = [p for p in lang_world.places if p in obs_world.places]
+    if agents != list(lang_world.agents) or agents != list(obs_world.agents):
+        raise ValueError("the overlap sweep keeps the agents the same in both worlds")
+
+    def project(world: World, states: np.ndarray) -> np.ndarray:
+        n = len(world.agents)
+        place = np.array([places.index(p) if p in places else -1 for p in world.places])
+        cols = [place[states[:, i]] for i in range(n)]  # agent places
+        cols += [states[:, n + i] for i in range(n)]  # hunger
+        for o in objects:
+            i = world.objects.index(o)
+            kind, idx = states[:, 2 * n + 2 * i], states[:, 2 * n + 2 * i + 1]
+            on_place = (kind == AT) | (kind == BROKEN)
+            where = np.where(kind == HELD, idx, -1)
+            cols += [kind, np.where(on_place, place[np.clip(idx, 0, None)], where)]
+        return np.stack(cols, axis=1)
+
+    shared = {"agents": agents, "objects": objects, "places": places}
+    return project, shared
+
+
+def shared_components(shared: dict) -> dict[str, list[int]]:
+    """Columns of a projected state array belonging to each shared part of the state."""
+    n = len(shared["agents"])
+    out = {f"{a} place": [i] for i, a in enumerate(shared["agents"])}
+    out |= {f"{a} hungry": [n + i] for i, a in enumerate(shared["agents"])}
+    out |= {
+        f"{o} location": [2 * n + 2 * i, 2 * n + 2 * i + 1] for i, o in enumerate(shared["objects"])
+    }
+    return out
+
+
 def score_predictions(
-    world: World, group: list[Relabel], predicted: np.ndarray, truth: np.ndarray
+    world: World,
+    group: list[Relabel],
+    predicted: np.ndarray,
+    truth: np.ndarray,
+    project=None,
+    parts_of: dict[str, list[int]] | None = None,
 ) -> dict:
-    exact = np.all(predicted == truth, axis=1)
+    """``project`` (from ``shared_facts``) maps ``truth`` and its relabelled images onto the facts
+    shared with the observation world, when the two streams come from different worlds;
+    ``predicted`` must then already be projected, and ``parts_of`` gives the shared components."""
     images = {r.describe(world): relabel_states(world, r, truth) for r in group}
+    if project is not None:
+        truth = project(world, truth)
+        images = {k: project(world, v) for k, v in images.items()}
+    exact = np.all(predicted == truth, axis=1)
     by_symmetry = {k: float(np.all(predicted == v, axis=1).mean()) for k, v in images.items()}
     modulo = np.any([np.all(predicted == v, axis=1) for v in images.values()], axis=0)
     parts = {
         name: float(np.all(predicted[:, cols] == truth[:, cols], axis=1).mean())
-        for name, cols in components(world).items()
+        for name, cols in (parts_of or components(world)).items()
     }
     return {
         "exact": float(exact.mean()),
@@ -120,6 +169,11 @@ def score_pair(
     world = make_world(**_world_spec(pair))
     if list(world.agents) != key["world"]["agents"]:
         raise ValueError("world in the run record doesn't match the pair's key")
+    if "obs_world" in key:
+        raise NotImplementedError(
+            "the streams come from different worlds (overlap sweep); scoring on the facts both "
+            "worlds share isn't built yet (docs/world-design.md)"
+        )
     group = automorphisms(world)
 
     lang, obs = points(pair, kind, cfg, dev, sample_episodes(pair, cfg)["score"])
@@ -172,17 +226,22 @@ def score_decipher(pair: Path, name: str = "decipher") -> dict:
     world = make_world(**_world_spec(pair))
     if list(world.agents) != key["world"]["agents"]:
         raise ValueError("world in the run record doesn't match the pair's key")
+    obs_world, project, shared = world, None, None
+    if "obs_world" in key:
+        # Overlap sweep: frames are read in the observation world, and scored on shared facts.
+        obs_world = make_world(**_obs_world_spec(pair))
+        project, shared = shared_facts(world, obs_world)
     if "grid" in key:
         gkey = GridKey.from_dict(key["grid"])
 
         def read(f):
-            return read_grid(world, f, gkey)
+            return read_grid(obs_world, f, gkey)
     else:
         slots = key["obs_slots"]
         shuffle = Relabel(tuple(slots["agents"]), tuple(slots["objects"]), tuple(slots["places"]))
 
         def read(f):
-            return read_frame(world, f, shuffle)
+            return read_frame(obs_world, f, shuffle)
 
     group = automorphisms(world)
     folder = pair / "align" / name
@@ -194,10 +253,13 @@ def score_decipher(pair: Path, name: str = "decipher") -> dict:
             frames, positions = z["frames"], z["positions"]
         truth = lang_truth(data, positions)
         predicted = np.stack([state_to_array(read(f)) for f in frames])
+        parts = None
+        if project is not None:
+            predicted, parts = project(obs_world, predicted), shared_components(shared)
         out = {"finalist": row["finalist"], "score": row["score"]}
-        out |= score_predictions(world, group, predicted, truth)
+        out |= score_predictions(world, group, predicted, truth, project, parts)
         out["chance"] = score_predictions(
-            world, group, predicted[rng.permutation(len(predicted))], truth
+            world, group, predicted[rng.permutation(len(predicted))], truth, project, parts
         )
         results.append(out)
     report = {
@@ -206,6 +268,7 @@ def score_decipher(pair: Path, name: str = "decipher") -> dict:
         "selected": summary["selected"],
         "symmetries": [r.describe(world) for r in group],
         "sentences": len(truth),
+        "shared_facts": shared,
         "result": results[summary["selected"]],
         "finalists": results,
     }
@@ -218,6 +281,14 @@ def score_decipher(pair: Path, name: str = "decipher") -> dict:
 def _world_spec(pair: Path) -> dict:
     config = read_record(pair / "data").config
     return {"name": config["world"], **config.get("world_args", {})}
+
+
+def _obs_world_spec(pair: Path) -> dict:
+    """The observation stream's world, when it differs (overlap sweep)."""
+    config = read_record(pair / "data").config
+    name = config.get("obs_world") or config["world"]
+    args = config.get("obs_world_args")
+    return {"name": name, **(config.get("world_args", {}) if args is None else args)}
 
 
 def main() -> None:
