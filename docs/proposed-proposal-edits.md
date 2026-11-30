@@ -272,3 +272,29 @@ Koller's main claim and You et al. (2026) are supported as written and need no c
    relations fixed, it determines referents only up to isomorphism".
 
 The Word version would need the same changes.
+
+## 15. The exact-symmetry conditions need about twice the pairs
+
+**Proposed (30 November).**
+
+**Evidence:** the equivalence-testing notes (`literature/methods/`), with three independent exact
+calculations that agree. The proposal's *Analysis plan* says: "showing a swap rate within roughly
+35–65% of the expected 50% takes about 30–50 independent pairs per condition." For an exact
+binomial equivalence test (two one-sided tests at α = 0.05, the test the proposal already names),
+with the true rate at 50%, a 35-65% margin needs **100 pairs for 80% power** (126 for 90%). At 30
+pairs the test can't declare equivalence at all; at 50 its power is about 33%. A 30-70% margin needs
+57 pairs for 80% power. The 30-50 figure matches a ±15% confidence interval, which is a different
+target.
+
+**Edit** (Shane to choose the option):
+- *Analysis plan*, sample size: "showing a swap rate within roughly 35–65% of the expected 50% takes
+  about 30–50 independent pairs per condition" becomes either
+  - **(a)** "showing a swap rate within 35–65% of the expected 50% takes about 100 independent pairs
+    per condition, for 80% power with exact binomial tests"; or
+  - **(b)** "showing a swap rate within 30–70% of the expected 50% takes about 60 independent pairs
+    per condition, for 80% power with exact binomial tests".
+- The next sentence ("These conditions use small, cheap worlds to keep the added compute modest")
+  stays; the compute section may need its estimate for these conditions revisited.
+
+The exact numbers, the margin's justification and any correction across symmetries are fixed in the
+pre-registration. The Word version would need the same change.
