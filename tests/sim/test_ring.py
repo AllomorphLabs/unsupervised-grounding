@@ -50,6 +50,7 @@ def test_overlap_switches():
         and no_jar.edible == {0}
     )
     assert ring(feeding=False).feeding == frozenset()
+    assert ring(breaking=False).fragile == frozenset()
     cairn = ring(extra_place=True)
     assert cairn.places[-1] == "cairn" and cairn.neighbours[4] == (FORD,)
     with pytest.raises(ValueError):

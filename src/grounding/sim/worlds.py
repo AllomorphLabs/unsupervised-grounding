@@ -94,6 +94,7 @@ def ring(
     hunger: Fraction | int | str = Fraction(1, 5),
     drop: tuple[str, ...] = (),
     feeding: bool = True,
+    breaking: bool = True,
     extra_place: bool = False,
 ) -> World:
     """The main conditions' base world (technical decision 33), built new, not from the pilot.
@@ -124,6 +125,7 @@ def ring(
     - ``drop``: objects left out of this world, by name (e.g. ``("pin",)``).
     - ``feeding=False``: no feeding at the well, so no "eat at the well" events. Without it the ring
       has all its rotations and reflections as symmetries of the places.
+    - ``breaking=False``: the jar no longer breaks when dropped, so no "breaks" events.
     - ``extra_place``: a fifth place, the cairn, reached only from the ford (on the mirror's axis,
       so the mirror is kept).
     """
@@ -146,7 +148,7 @@ def ring(
         places=places,
         edges=edges,
         objects=tuple(names[i] for i in keep),
-        fragile=frozenset(j for j, i in enumerate(keep) if i == JAR),
+        fragile=frozenset(j for j, i in enumerate(keep) if i == JAR and breaking),
         edible=frozenset(j for j, i in enumerate(keep) if i == PEAR),
         feeding=frozenset({WELL}) if feeding else frozenset(),
         habits=tuple(habits),

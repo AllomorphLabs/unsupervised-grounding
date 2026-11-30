@@ -153,8 +153,9 @@ automorphism check), and each pair's random colour key is equally likely under a
    observer never sees.
 3. Two-sided, missing objects: (ring without the bead, ring without the pin). Each stream has an
    object the other lacks.
-4. Two-sided, mixed: (ring without feeding, ring with the cairn). The language lacks the "eat at the
-   well" events; the observer has a place the language never mentions.
+4. Two-sided, mixed: (ring without feeding, ring without breaking). The language lacks the "eat at
+   the well" events; the observer lacks the "breaks when dropped" events. Chosen over the cairn world
+   (30 November), which is three times the size.
 
 The cairn world is three times the base world's size, which makes its grid pairs dearer; a cheaper
 alternative for level 4 is a fifth place nobody can enter from the language side's events, or a

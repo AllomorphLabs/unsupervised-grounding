@@ -1,6 +1,6 @@
 # Pre-registration: Predicting the Limits of Unsupervised Grounding
 
-**Status: draft skeleton (30 November).** Not yet registered. To be published on OSF before any main
+**Status: draft (30 November); design decisions settled, the frozen method still to come.** Not yet registered. To be published on OSF before any main
 condition runs (technical decision 34), with the code commit it names tagged in the repository.
 Places marked [TBD] wait on a decision (listed at the end) or on the re-frozen method.
 
@@ -49,14 +49,19 @@ cost in brackets). Each switch breaks only its own symmetry; the others stay exa
 | Intervention 2 | agent 2 | agent swap | 7.1% (0.0245) |
 | Intervention 3 | agent 5 | agent swap | 16.7% (0.1341) |
 
-[TBD: confirm these levels (decision D-levels below).]
+Levels confirmed (30 November). The registered threshold for the interventions is a violation rate of 10%: intervention 1 is below it, 2 and 3 above.
 
 **Noise-floor world:** `ring(agent=3, mirror=3, takes=(1, 3, 9, 27), drops=(27, 9, 3, 1))`; every
 relabelling at least 7.8% from a symmetry.
 
-**Overlap sweep worlds** (language world, observation world): identical; one-sided (observer lacks an
-object); two-sided objects (each lacks a different object); two-sided mixed (language lacks the
-feeding events, observer has an extra place). [TBD: the cheaper option for level 4.]
+**Overlap sweep worlds** (language world, observation world):
+
+1. Identical: (`ring()`, `ring()`).
+2. One-sided: (`ring()`, `ring(drop=("pin",))`); the observer never sees an object the language
+   describes.
+3. Two-sided, objects: (`ring(drop=("bead",))`, `ring(drop=("pin",))`).
+4. Two-sided, mixed: (`ring(feeding=False)`, `ring(breaking=False)`); the language lacks the "eat at
+   the well" events, the observer lacks the "breaks when dropped" events. Same size as the base world.
 
 **Calibration world** (`calibration()`): a separately built Y-shaped world, used only to check the
 frozen method before the main conditions.
@@ -68,27 +73,30 @@ test_ring_renderer_checks.py`): word forms of one length, random colours per pai
 
 | Condition | Format | World(s) | Pairs | Tests |
 |---|---|---|---|---|
-| Exact symmetries | state vectors | base | 100 | H2; H3 exact (swap rate) |
-| Near-symmetry ladder | grid | ladder 1-4 | [TBD] per level | H2; H3 graded |
-| Interventions | grid | intervention 1-3 | [TBD] per level | H3 interventions |
-| Noise floor | grid | noise-floor world | [TBD] | H3 noise floor |
-| Overlap sweep | grid | 4 levels | [TBD] per level | H4 |
+| Exact symmetries | state vectors | base | 132 | H2; H3 exact (swap rate) |
+| Near-symmetry ladder | grid | ladder 1-4 | 20 per level | H2; H3 graded |
+| Interventions | grid | intervention 1-3 | 10 per level | H3 interventions |
+| Noise floor | grid | noise-floor world | 10 | H3 noise floor |
+| Overlap sweep | grid | 4 levels | 10 per level | H4 |
 | Calibration | grid | calibration world | 3-5 | method check only, not a test |
-| H1 checks | language models of the base world and of the controls | base, scrambled, grammar-only | [TBD] | H1 |
+| H1 checks | language models of the base world and of the controls | base, scrambled, grammar-only | 10 each | H1 |
 
 **Controls** (proposal, Controls): co-occurrence alignment on every condition; lookup-table world
 model beside every H2 result; scrambled world; grammar only; symmetry-free world (the noise floor);
-cipher of a language stream; identical worlds (overlap level 1). [TBD: which conditions get the
-lookup-table control, given its cost.]
+cipher of a language stream; identical worlds (overlap level 1). The lookup-table control runs on 5
+pairs of the ladder and 5 of the exact-symmetry condition, enough to report what the learned world
+model adds (it is not part of any test).
 
 ## 4. Sample sizes
 
 The unit of analysis is an independent pair: one independently sampled corpus pair, one trained
 model pair and its alignment. Restarts within a pair are summarised, never counted.
 
-**Exact symmetries:** 100 pairs. Exact binomial two one-sided tests at α = 0.05 per side, bounds 35% and
-65%: 80% power if the true swap rate is 50%; power first reaches 80% at 96 pairs and stays above it
-from 100 (`literature/methods/equivalence-power-multiplicity.md`).
+**Exact symmetries:** 132 pairs. The base world has three exact symmetries, each tested for a 50% swap
+rate on the same pairs, with Holm correction across the three. Exact binomial two one-sided tests,
+bounds 35% and 65%: at the strictest Holm level (α = 0.05/3 per side) power stays at or above 80% from
+132 pairs if the true rate is 50% (uncorrected, 100 pairs would suffice;
+`literature/methods/equivalence-power-multiplicity.md`).
 
 **H2:** not a constraint. Between-pair standard deviation of accuracy was about 14 points on state
 vectors (3 pilot pairs) and about 2 on grid video (2 fresh pairs). Simulated one-sided permutation
@@ -105,8 +113,9 @@ roughly this power, for assumed confusion rates (not measured; scenarios only):
 | weak: 25%, 18%, 12%, 8% | 0.30 | 0.37 | 0.48 | 0.63 |
 
 The within-pair confusion rate (share of a pair's sentences decoded to the relabelled state) is
-measured too and adds power, so these are lower bounds. [TBD: the minimum effect size the design is
-powered for, and so the pairs per level (decision D-power).]
+measured too and adds power, so these are lower bounds. **The design is powered for the moderate
+scenario: 20 pairs per ladder level (power 0.86 on the across-pair measure alone).** Every other grid
+condition has 10 pairs.
 
 ## 5. The frozen method
 
@@ -120,21 +129,29 @@ previous frozen config); its result on the calibration world. Nothing is tuned a
 - **H1.** State probes against the grammar-only control; causal-consequence probes against the
   scrambled-world control. The continuation test (adapted from Vafa et al., 2024) measures how often
   the language model's continuations tell apart world states that differ, and fail to tell apart
-  states that are the same, against both controls. [TBD: the test and threshold for each comparison.]
+  states that are the same, against both controls. For each fact, probe accuracy for the base world's
+  language model is compared with the grammar-only model's by a one-sided permutation test across
+  pairs, with a minimum difference of 10 points; the continuation test's rate must exceed the
+  scrambled-world control's by at least 10 points, tested the same way.
 - **H2.** Accuracy up to symmetry on held-out sentences exceeds both the co-occurrence baseline and
   the scrambled-world control: one-sided permutation test across independent pairs, minimum effect
-  size [TBD], Holm correction across conditions. The lookup-table control is reported beside each
+  size 20 points of accuracy above the stronger of the two controls, Holm correction across
+  conditions. The lookup-table control is reported beside each
   result as what the learned world model adds; it is not part of the test.
 - **H3, exact symmetries.** Swap rate across pairs tested for equivalence to 50% with two one-sided
-  exact binomial tests, bounds 35% and 65% [TBD: the written reason for the bounds], α = 0.05 per side
-  [TBD: corrected or not across symmetries, decision D2]; equivalently the 90% Clopper-Pearson
-  interval inside the bounds. If neither this test nor a two-sided test of 50% is significant, the
+  exact binomial tests, bounds 35% and 65%, α = 0.05 per side with Holm correction across the
+  base world's three exact symmetries; equivalently the Clopper-Pearson interval of matching level
+  inside the bounds. **Why these bounds:** a swap rate outside 35-65% means one naming is chosen
+  nearly twice as often as the other (65:35), which would show that the data or the method
+  systematically favours one assignment; within them, a preference that small is treated as no
+  preference. The width is also what 132 pairs can resolve at 80% power, and is stated as such. If neither this test nor a two-sided test of 50% is significant, the
   result is inconclusive. **Within each pair**, partial confusion is checked by the share of held-out
-  episodes decoded with one naming of the symmetric entities, judged with episodes as the unit
-  [TBD: the threshold and minimum episodes, decision D3].
+  episodes decoded with one naming of the symmetric entities, with episodes as the unit: each
+  held-out episode takes the naming that decodes more of its sentences correctly, and a pair passes
+  if at least 95% of its 300 scored episodes take the same naming.
 - **H3, pooled grid swap rate.** Over the grid pairs of every condition where the agent swap is
-  exact (ladder, overlap), after a test that the swap rate does not differ between those worlds
-  [TBD: the homogeneity test]: the same equivalence test if the pooled count reaches the required
+  exact (ladder, overlap), after an exact Fisher-Freeman-Halton test that the swap counts don't
+  differ between those worlds (α = 0.05; pooled only if it doesn't reject): the same equivalence test if the pooled count reaches the required
   power, otherwise reported as supporting evidence.
 - **H3, near-symmetries.** The rank correlation between violation rate and confusion rate is tested
   against the pre-registered negative direction, with confusion measured within pairs and as the
@@ -144,17 +161,23 @@ previous frozen config); its result on the calibration world. Nothing is tuned a
   world) are predicted by the computed symmetries and near-symmetries: agreement between predicted
   and observed confusion matrices against a permutation null.
 - **H3, interventions.** Above its registered violation rate, each intervention removes its
-  predicted confusion and leaves the others unchanged within equivalence bounds [TBD: bounds and the
-  registered threshold]. Below it, its confusion is tested as a near-symmetry.
+  predicted confusion and leaves the others unchanged. The registered threshold is a violation rate of
+  10%. Above it, the agent swap rate must fall below 10% (one-sided exact binomial test), and the
+  mirror and object confusion rates must stay within ±15 points of the base world's (two one-sided
+  tests). Below it, its confusion is tested as a near-symmetry.
 - **H4.** Accuracy on shared facts as a curve against world overlap, with uncertainty across pairs;
-  no single threshold. "Collapses at small divergence" is defined as [TBD].
-- **Bayesian report** [TBD, decision D4]: HDI within a region of practical equivalence with the same
-  bounds, as a secondary description.
+  no single threshold. "Collapses at small divergence" means accuracy on shared facts at overlap
+  level 2 below half the identical-world accuracy (one-sided permutation test across pairs).
+- **No Bayesian report.** Once error rates are matched it has nearly the same power as the two
+  one-sided tests (literature/methods/equivalence-within-pair-bayesian.md), so it would add length,
+  not evidence.
 
 ## 7. Rules
 
-- **Failed runs.** [TBD: what counts as a failed run (for example a model that doesn't train, or H1
-  failing for a pair) and how it is replaced.] If H1 fails overall, phase 4 scales up the model or the
+- **Failed runs.** A run fails only if training breaks down: non-finite values, or a model whose
+  validation loss never beats a unigram baseline. A failed pair is replaced by one with a fresh seed,
+  at most 20% of a condition's pairs, and every replacement is reported. No pair is excluded for a
+  poor alignment or for failing H1. If H1 fails overall, phase 4 scales up the model or the
   world rather than stopping (proposal, work plan).
 - **Deviations.** Any deviation from this document is reported with its reason, and analyses under
   the registered plan are reported alongside.
@@ -164,14 +187,13 @@ previous frozen config); its result on the calibration world. Nothing is tuned a
 - **Data and code.** Released with the results: simulator, renderers, corpora seeds, trained models,
   alignment outputs and analysis scripts.
 
-## 8. Decisions still open before registration
+## 8. Still to do before registration
 
-1. **The reason for the 35-65% bounds** (the bounds and 100 pairs are decided).
-2. **D2:** Holm correction across exact symmetries, or each a separate claim.
-3. **D3:** the within-pair threshold and minimum episodes per pair.
-4. **D4:** whether to add the Bayesian report.
-5. **D-levels:** confirm the ladder, intervention and overlap levels.
-6. **D-power:** the minimum effect size for H2 and H3 graded, and so the pairs per condition.
-7. **The re-frozen method** (speed-ups; unmatched observed entities), its calibration-world check.
-8. **H1's tests and thresholds; H4's definition of collapse; the interventions' equivalence bounds;
-   the homogeneity test; the failed-run rules.**
+The design decisions were settled on 30 November (Shane accepted every recommendation): the bounds'
+reason, Holm across exact symmetries (132 pairs), the within-pair threshold, no Bayesian report, the
+levels, power for a moderate graded effect, H2's minimum effect, H1's tests, H4's collapse, the
+interventions' threshold and bounds, the homogeneity test, the failed-run rules and the lookup-table
+control's coverage.
+
+Still to come: **the re-frozen method** (speed-ups, technical decision 32; unmatched observed
+entities for the overlap sweep), its calibration-world check, and section 5 filled in from it.

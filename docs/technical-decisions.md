@@ -375,7 +375,7 @@ Experiment log, entry 106. The particle filter reads an episode forwards and wei
 
 The swap-rate equivalence test needs about 100 independent pairs per exact-symmetry condition (proposal edit 15). A grid-video pair currently costs about 13.5 GPU-hours (about 1.4 to train both models, about 12 to search); a state-vector pair about 1.6. So 100 grid pairs would take about 1,350 GPU-hours, half the budget.
 
-**Decided (Shane):** the decisive, fully powered swap-rate test runs on state vectors, in one small world built for it (about 100 pairs, about 160 GPU-hours). The cross-modal test of the same prediction is a pooled swap rate over the grid pairs of the other main conditions, in every world where the symmetry is verified to hold in both renderings, with a pre-registered check that the rate doesn't differ between worlds. If enough grid pairs result, the pooled rate gets the same equivalence test; otherwise it is reported as supporting evidence. Proposal edit 18.
+**Decided (Shane):** the decisive, fully powered swap-rate test runs on state vectors, in one small world built for it (132 pairs, about 210 GPU-hours: the base world's three exact symmetries are tested with Holm correction; uncorrected, 100 would suffice). The cross-modal test of the same prediction is a pooled swap rate over the grid pairs of the other main conditions, in every world where the symmetry is verified to hold in both renderings, with a pre-registered check that the rate doesn't differ between worlds. If enough grid pairs result, the pooled rate gets the same equivalence test; otherwise it is reported as supporting evidence. Proposal edit 18.
 
 ## 32. A cheaper grid search before the method is re-frozen
 
