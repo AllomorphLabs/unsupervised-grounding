@@ -1,6 +1,6 @@
 # Source 25: Blind vision-language matching as a quadratic assignment problem (Schnaus et al., CVPR 2025)
 
-- **Read:** arXiv HTML version (arxiv.org/html/2503.24129), main text and appendices A-G, as raw text converted from the downloaded page. Quotes were verified verbatim against that raw text (no summarising reader). Figures were not viewed; figure values are not available.
+- **Read:** arXiv HTML version (arxiv.org/html/2503.24129), main text and appendices A-G, as raw text converted from the downloaded page. Quotes were verified verbatim against that raw text. Figures were not viewed; figure values are not available.
 - **Version:** arXiv 2503.24129 (version and date not stated in the HTML text); CVPR 2025.
 
 ## What it does

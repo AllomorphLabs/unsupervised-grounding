@@ -259,3 +259,27 @@ def test_overlap_pair_runs_end_to_end(tmp_path):
     report = score_decipher(root, "overlap")
     assert report["shared_facts"]["objects"] == ["jar", "pear", "bead"]
     assert 0.0 <= report["result"]["exact"] <= 1.0
+
+
+def test_fork_variants_gives_exactly_the_same_search(pair):
+    """Decision 32: a variant that only adds exact objects after an earlier variant's last iteration
+    continues from that variant's state; the search's scores are exactly the same (CPU)."""
+    variants = [
+        {},
+        {"edit_proposals": True, "edit_things": "movers"},
+        {"exact_objects_from": 2, "iterations": 3},
+        {"edit_proposals": True, "edit_things": "movers", "exact_objects_from": 2, "iterations": 3},
+    ]
+    base = replace(TINY, screen=0, shortlist=1, exact_objects=True, fit_variants=variants)
+    logs, logs0 = [], []
+    plain = decipher_pair(pair, base, "cpu", name="nofork", log=logs0.append)
+    forked = decipher_pair(
+        pair, replace(base, fork_variants=True), "cpu", name="fork", log=logs.append
+    )
+    assert sum("starting from an earlier variant" in s for s in logs) == 2
+    # Every variant's selection score is exactly the same, not only the selected one's.
+    scores0 = [s for s in logs0 if s.startswith("  variant")]
+    scores = [s for s in logs if s.startswith("  variant")]
+    assert len(scores) == 4 and scores == scores0
+    a, b = plain["finalists"][0], forked["finalists"][0]
+    assert a["score_seeds"] == b["score_seeds"] and a["variant"] == b["variant"]

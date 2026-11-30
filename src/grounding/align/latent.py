@@ -20,6 +20,8 @@ the words and the dynamics then settle.
 """
 
 import itertools
+import json
+import os
 from dataclasses import dataclass
 
 import numpy as np
@@ -39,6 +41,11 @@ def unit_prior(units: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """Distinct unit views among ``units`` (frames x units) and the share of each."""
     views, counts = torch.unique(units.round(), dim=0, return_counts=True)
     return views, counts.float() / counts.sum()
+
+
+# Diagnostic switch while the speed-up is tested (decision 32): reuse the normaliser at
+# temperature 1.
+_REUSE = os.environ.get("LATENT_REUSE") == "1"
 
 
 def _loglik(
@@ -66,9 +73,14 @@ def _loglik(
         lp = logp[None] - 0.5 * d2 + g.norm
         ll = torch.logsumexp(lp, 1)
         total = total + ll.sum().double()
-        # Annealing: responsibilities from a flattened likelihood while temp > 1.
-        lpt = logp[None] - 0.5 * d2 / temp
-        r = torch.exp(lpt - torch.logsumexp(lpt, 1, keepdim=True))
+        if temp == 1.0 and _REUSE:
+            # At temperature 1 the responsibilities are the normalised likelihood itself, so reuse
+            # its normaliser rather than computing a second one (equal up to rounding).
+            r = torch.exp(lp - ll[:, None])
+        else:
+            # Annealing: responsibilities from a flattened likelihood while temp > 1.
+            lpt = logp[None] - 0.5 * d2 / temp
+            r = torch.exp(lpt - torch.logsumexp(lpt, 1, keepdim=True))
         R_sum += r.sum(0)
         RZ += r.T @ zc
     return float(total) / len(z), R_sum, RZ
@@ -88,6 +100,7 @@ def fit_latent(
     anneal: float = 0.9,
     init: Gauss | None = None,
     jitter: float = 0.05,
+    trace: list | None = None,
 ) -> LatentFit:
     """Fit z ~ sum_k prior_k N(W phi(view_k) + b, Sigma) by EM; best of ``restarts`` starts.
 
@@ -121,6 +134,8 @@ def fit_latent(
         it = 0
         for it in range(iterations):  # noqa: B007
             ll_new, R, RZ = _loglik(z, views, logp, g, chunk, temp)
+            if trace is not None:
+                trace.append((ll_new, temp))
             # M-step: weighted ridge regression of z on phi(view), with weights R per view.
             XtX = P.T @ (P * R[:, None])
             XtY = P.T @ RZ
@@ -278,6 +293,8 @@ def _try(z, views, prior, best: LatentFit, moves, iterations, judge=None) -> Lat
         Wb[j] = w
         # While the fact had no effect, the bias absorbed its average contribution.
         Wb[-1] = Wb[-1] - (prior @ views[:, j]) * w
+    path = os.environ.get("LATENT_TRACE")  # diagnostic only: record each trial's trajectory
+    trace = [] if path else None
     trial = fit_latent(
         z,
         views,
@@ -286,13 +303,25 @@ def _try(z, views, prior, best: LatentFit, moves, iterations, judge=None) -> Lat
         restarts=1,
         init=Gauss(Wb, best.gauss.A, best.gauss.pairs),
         jitter=0.0,
+        trace=trace,
     )
     ok = np.isfinite(trial.loglik) and bool(
         torch.isfinite(trial.gauss.Wb).all() and torch.isfinite(trial.gauss.A).all()
     )
     if ok and judge is not None:
         trial = LatentFit(trial.gauss, judge(trial.gauss), trial.iterations)
-    return trial if ok and trial.loglik > best.loglik + 1e-4 else None
+    accepted = ok and trial.loglik > best.loglik + 1e-4
+    if path:
+        with open(path, "a", encoding="utf-8") as f:
+            row = {
+                "facts": [int(j) for j in moves],
+                "best": best.loglik,
+                "final": trial.loglik,
+                "accepted": bool(accepted),
+                "trajectory": trace,
+            }
+            f.write(json.dumps(row) + "\n")
+    return trial if accepted else None
 
 
 def _split_round(

@@ -1,6 +1,6 @@
 # Source 10: Schnaus et al. (2026), GeoWarP, cross-modal alignment without paired data
 
-- **Read:** arXiv HTML text, main paper and appendices A-E. All quotes were verified verbatim against the raw arXiv HTML text (downloaded directly and converted to plain text), not a summarising reader.
+- **Read:** arXiv HTML text, main paper and appendices A-E. All quotes were verified verbatim against the raw arXiv HTML text (downloaded directly and converted to plain text).
 - **Version:** arXiv:2610.09411v3, 3 Nov 2026.
 
 ## What it does

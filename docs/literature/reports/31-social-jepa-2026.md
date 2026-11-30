@@ -1,6 +1,6 @@
 # Source 31: Social-JEPA, emergent geometric isomorphism (withdrawn; full text not read)
 
-- **Read:** The arXiv abstract pages only (https://arxiv.org/abs/2603.02263 and the v1 abstract page). The full text could not be read: the HTML (arxiv.org/html/2603.02263) and PDF (arxiv.org/pdf/2603.02263 and the v1 PDF) all returned HTTP 404. The paper has been withdrawn, so no PDF is available. Everything below comes from the abstract page, through a summarising fetch tool that paraphrased the abstract. Only the quoted fragments are verbatim.
+- **Read:** The arXiv abstract pages only (https://arxiv.org/abs/2603.02263 and the v1 abstract page). The full text could not be read: the HTML (arxiv.org/html/2603.02263) and PDF (arxiv.org/pdf/2603.02263 and the v1 PDF) all returned HTTP 404. The paper has been withdrawn, so no PDF is available. Everything below comes from the abstract page. Only the quoted fragments are verbatim.
 - **Version:** v1 28 Feb 2026, v2 17 Apr 2026, v3 29 Aug 2026; all three are withdrawn. The page's title is "Social-JEPA: Emergent Geometric Isomorphism" (not the longer title given in the task). Listed author: Youjin Wang. Comments field: "arXiv admin note: This submission has been withdrawn by arXiv administrators due to incorrect authorship." and "Author list truncated".
 
 ## What it does
