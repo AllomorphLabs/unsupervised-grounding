@@ -160,11 +160,12 @@ The cairn world is three times the base world's size, which makes its grid pairs
 alternative for level 4 is a fifth place nobody can enter from the language side's events, or a
 different change of layout at four places. To decide when the overlap pipeline is built.
 
-**Pipeline work needed for the overlap sweep:** the corpus generator uses one world for both
-streams. It needs a separate observation-stream world (`obs_world`, `obs_world_args` in the corpus
-config), and scoring must compare only the facts both worlds share; the alignment already allows an
-entity that no word names (experiment log, entry 66), but not yet one per stream. This is code to
-write and test before the sweep runs.
+**Pipeline for the overlap sweep:** pair generation now takes a separate observation-stream world
+(`obs_world`, `obs_world_args` in the corpus config), recorded in the pair's hidden key (tested).
+Still to build: scoring on the facts both worlds share, and an alignment that allows an entity no
+word names on either side (it allows one on the language side; experiment log, entry 66). Until
+then, scoring refuses a pair whose streams come from different worlds, rather than give a wrong
+number.
 
 ## The noise-floor world (in progress)
 
@@ -186,5 +187,5 @@ The aim, as in the pilot's noise-floor work, is no relabelling closer than about
 ## Still to do
 
 1. Settle the noise-floor world's take weights (above).
-2. Build the overlap pipeline (separate observation-stream world; scoring on shared facts).
+2. Finish the overlap pipeline: scoring on shared facts, and unmatched entities on either side.
 3. Confirm the ladder and intervention levels, and the overlap levels, for the pre-registration.

@@ -17,6 +17,9 @@ class CorpusConfig:
     episodes kept back for scoring. ``recap`` is the chance of a past-tense
     recap after each step of the language stream. ``observation`` is how the
     observation stream is drawn: ``state`` (state vectors) or ``grid`` (grid video).
+    ``obs_world`` and ``obs_world_args``, for the overlap sweep (H4; decision 33), draw the
+    observation stream from a different world than the language stream; by default both use
+    ``world`` and ``world_args``.
     """
 
     world: str
@@ -28,6 +31,8 @@ class CorpusConfig:
     observation: str = "state"
     grid_actor: bool = False  # grid video only: mark the cell of the agent that acted
     world_args: dict[str, Any] = field(default_factory=dict)
+    obs_world: str | None = None
+    obs_world_args: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         if self.episodes < 1:

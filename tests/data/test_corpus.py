@@ -189,3 +189,20 @@ def test_pilot_config_loads():
 def test_bad_configs_are_rejected(bad):
     with pytest.raises(ValueError):
         CorpusConfig(world="tiny", **{"episodes": 1, **bad})
+
+
+def test_overlap_pair_draws_the_observation_stream_from_its_own_world(tmp_path):
+    # Overlap sweep (H4; decision 33): the observation stream comes from a world that differs,
+    # recorded in the hidden key. Its frames are those of the smaller world.
+    same = CorpusConfig(world="ring", episodes=20, min_len=5, max_len=8)
+    differ = CorpusConfig(
+        world="ring", episodes=20, min_len=5, max_len=8, obs_world_args={"drop": ["pin"]}
+    )
+    a = generate_pair(same, 0, tmp_path / "same")
+    b = generate_pair(differ, 0, tmp_path / "differ")
+    assert "obs_world" not in load_key(a)
+    key = load_key(b)
+    assert key["world"]["objects"] == ["jar", "pear", "bead", "pin"]
+    assert key["obs_world"]["objects"] == ["jar", "pear", "bead"]
+    assert load_obs(b).frames.shape[1] < load_obs(a).frames.shape[1]
+    assert np.array_equal(load_lang(a).tokens, load_lang(b).tokens)  # language stream unchanged

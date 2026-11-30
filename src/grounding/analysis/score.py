@@ -120,6 +120,11 @@ def score_pair(
     world = make_world(**_world_spec(pair))
     if list(world.agents) != key["world"]["agents"]:
         raise ValueError("world in the run record doesn't match the pair's key")
+    if "obs_world" in key:
+        raise NotImplementedError(
+            "the streams come from different worlds (overlap sweep); scoring on the facts both "
+            "worlds share isn't built yet (docs/world-design.md)"
+        )
     group = automorphisms(world)
 
     lang, obs = points(pair, kind, cfg, dev, sample_episodes(pair, cfg)["score"])
@@ -172,6 +177,11 @@ def score_decipher(pair: Path, name: str = "decipher") -> dict:
     world = make_world(**_world_spec(pair))
     if list(world.agents) != key["world"]["agents"]:
         raise ValueError("world in the run record doesn't match the pair's key")
+    if "obs_world" in key:
+        raise NotImplementedError(
+            "the streams come from different worlds (overlap sweep); scoring on the facts both "
+            "worlds share isn't built yet (docs/world-design.md)"
+        )
     if "grid" in key:
         gkey = GridKey.from_dict(key["grid"])
 
