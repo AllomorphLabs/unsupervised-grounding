@@ -26,7 +26,7 @@ We then decode the reader's language using what the watcher knows: which word me
 3. **Breaking a tie removes its mix-up, and nothing else.** Give Tofem a habit Bikop doesn't have, and that confusion should disappear while everything else stays the same.
 4. **Partly different worlds degrade gradually.** When the language describes things the recordings never show, or the other way round, decoding should get steadily worse, not collapse.
 
-**What's new.** In 2026, researchers proved that the first prediction holds when two AIs learn from the same kind of data, such as two models of the same photographs. Our reader and watcher learn from different kinds of data, words and recordings, which share a world but nothing else, so the proof doesn't cover them. As far as we know, nobody has tested the second or fourth prediction.
+**What's new.** In 2026, researchers proved that the first prediction holds when two AIs learn from the same kind of data, such as two models of the same photographs. Our reader and watcher learn from different kinds of data, words and recordings, which share a world but nothing else, so the proof doesn't cover them. A second 2026 result does cover different kinds of data, but only for a different kind of AI and a looser kind of match, so it doesn't cover ours either. As far as we know, nobody has tested the second or fourth prediction.
 
 **Why it matters.** It gives a precise answer to an old question: how much of what words mean can be recovered from patterns alone, and what can never be pinned down. It's also a rehearsal for decoding a communication system nobody has a dictionary for, such as whale song. There, knowing in advance which mistakes are unavoidable would tell us which translations to trust.
 
