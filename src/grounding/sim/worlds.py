@@ -81,7 +81,46 @@ def tiny(habit: Fraction | int | str | None = None) -> World:
     )
 
 
-WORLDS = {"pilot": pilot, "lured": lured, "tiny": tiny}
+RING_PLACES = ("well", "meadow", "ford", "tower")
+WELL, MEADOW, FORD, TOWER = range(4)
+JAR, PEAR, BEAD, PIN = range(4)
+
+
+def ring(mirror: Fraction | int | str = 1, agent: Fraction | int | str = 1) -> World:
+    """The main conditions' base world (technical decision 33), built new, not from the pilot.
+
+    Four places on a ring, well - meadow - ford - tower - well, with feeding at the well. The
+    ring's only remaining symmetry is the mirror through the well and the ford, which swaps the
+    meadow and the tower. Four objects: the jar breaks when dropped, the pear can be eaten, and
+    the bead and the pin have identical roles. Two interchangeable agents. Its automorphism group
+    has 8 elements: the agent swap, the place mirror and the object swap, in every combination.
+
+    Switches, each breaking one symmetry and keeping the others (pass a ``Fraction`` or a string
+    such as ``"5/4"``; 1 keeps the symmetry exact):
+
+    - ``mirror``: both agents prefer moving to the meadow by this weight, breaking the mirror; the
+      same preference for both keeps the agent swap.
+    - ``agent``: agent A prefers moving to the ford by this weight, breaking the agent swap; the
+      ford lies on the mirror's axis, so the mirror is kept.
+    """
+    habits = []
+    if Fraction(mirror) != 1:
+        habits += [Habit(agent=a, place=MEADOW, weight=Fraction(mirror)) for a in (0, 1)]
+    if Fraction(agent) != 1:
+        habits.append(Habit(agent=0, place=FORD, weight=Fraction(agent)))
+    return World(
+        agents=("A", "B"),
+        places=RING_PLACES,
+        edges=((WELL, MEADOW), (MEADOW, FORD), (FORD, TOWER), (TOWER, WELL)),
+        objects=("jar", "pear", "bead", "pin"),
+        fragile=frozenset({JAR}),
+        edible=frozenset({PEAR}),
+        feeding=frozenset({WELL}),
+        habits=tuple(habits),
+    )
+
+
+WORLDS = {"pilot": pilot, "lured": lured, "tiny": tiny, "ring": ring}
 
 
 def make_world(name: str, **args) -> World:

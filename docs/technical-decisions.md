@@ -38,6 +38,7 @@ Status is **Decided** (code follows it), **Proposed** (current plan, not yet con
 | 30 | Exact inference for each object, given the rest of the frame | Decided |
 | 31 | Exact-symmetry test on state vectors, with a pooled grid swap rate | Decided |
 | 32 | A cheaper grid search before the method is re-frozen | Proposed |
+| 33 | The main worlds: one new base world with switchable symmetries | Decided |
 
 ## 1. Python 3.15, PyTorch, uv
 
@@ -380,4 +381,10 @@ The swap-rate equivalence test needs about 100 independent pairs per exact-symme
 Almost all of a grid search's time is the split step (20-27 minutes per fit), times four fit variants, times six finalists; the lookup-table control, which has the same split steps without the trained world model, took nearly as long. Two candidate speed-ups: fewer fit variants (a method change, to be checked on the tuning pairs and the calibration world), and exact speed-ups of the split step (bit-identical, measured first, per CLAUDE.md).
 
 **Proposed:** test both before the method is frozen for the main conditions. A 2-3x cheaper search would bring the grid conditions from about 1,700 to about 800 GPU-hours.
+
+## 33. The main worlds: one new base world with switchable symmetries
+
+Design note: `docs/world-design.md`. The proposal requires new worlds, not pilot variants, with symmetries that can be switched one at a time and computed in advance.
+
+**Decided (Shane):** one new base world, built from scratch: two interchangeable agents, four places on a ring with one feeding place (leaving one exact mirror), and four objects (one breakable, one edible, two with identical roles). Its automorphism group has exactly 8 elements: the agent swap, the place mirror and the object swap, in every combination; 129,024 states. Every main condition is made from it by one switch (the near-symmetry ladder, the interventions, the noise floor, the overlap sweep), and a second, separately built calibration world checks the frozen method. The pilot's kinds of event are kept. The overlap sweep mixes kinds of difference: missing objects, missing events and an extra place.
 

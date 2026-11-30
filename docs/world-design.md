@@ -1,8 +1,8 @@
 # Main worlds: design note
 
-**Status: draft for review (30 November).** Nothing here is decided. Once agreed, the choices go into
-`docs/technical-decisions.md`, and the computed symmetries and violation rates into the
-pre-registration.
+**Status (30 November):** the structure is decided (technical decision 33): one new base world with
+switches, four objects, a separately built calibration world, and an overlap sweep mixing kinds of
+difference. The computed symmetries and violation rates go into the pre-registration.
 
 ## What the worlds must do
 
@@ -79,7 +79,14 @@ For the base world and every switched version:
 All of it is deterministic and runs on the CPU in minutes, so the full table can go into the
 pre-registration.
 
-## Open questions for Shane
+## Questions settled (30 November)
+
+1. One base world with switches, plus the calibration world as a second, unrelated world.
+2. Four objects (129,024 states).
+3. The pilot's kinds of event, in a new layout with new entities and a new symmetry structure. The calibration world tests transfer.
+4. The overlap sweep mixes kinds of difference: missing objects, missing events and an extra place.
+
+## Original questions
 
 1. **One base world, or several unrelated worlds?** The note proposes one base with switches, for
    comparability. Several unrelated worlds would show generality but confound each comparison with
