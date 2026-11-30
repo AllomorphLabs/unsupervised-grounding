@@ -45,16 +45,19 @@ For example, at 0.35-0.65 power is 0.8157 at n = 96, 0.7771 at n = 97 and 0.8067
 import numpy as np
 from scipy.stats import binom
 
+
 def reject_set(n, lo, hi, a=0.05):
     # exact TOST: reject H0a (p <= lo) if X >= c; reject H0b (p >= hi) if X <= c'
     xs = np.arange(n + 1)
-    p_lo = binom.sf(xs - 1, n, lo)   # P(X >= x | p = lo)
-    p_hi = binom.cdf(xs, n, hi)      # P(X <= x | p = hi)
+    p_lo = binom.sf(xs - 1, n, lo)  # P(X >= x | p = lo)
+    p_hi = binom.cdf(xs, n, hi)  # P(X <= x | p = hi)
     return xs[(p_lo <= a) & (p_hi <= a)]
+
 
 def power(n, lo, hi, p=0.5, a=0.05):
     r = reject_set(n, lo, hi, a)
     return binom.pmf(r, n, p).sum() if len(r) else 0.0
+
 
 for lo, hi in [(0.35, 0.65), (0.40, 0.60), (0.30, 0.70)]:
     for tgt in (0.8, 0.9):
