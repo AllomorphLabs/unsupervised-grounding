@@ -76,6 +76,9 @@ class World:
     feeding: frozenset[int] = frozenset()  # places
     hunger: Fraction = Fraction(1, 5)
     habits: tuple[Habit, ...] = ()
+    # How readily agents take each object, relative to 1 (empty: all alike). Used to tell objects
+    # apart by their rules in the symmetry-free world (decision 26); exact fractions.
+    takes: tuple[Fraction, ...] = ()
 
     @cached_property
     def neighbours(self) -> tuple[tuple[int, ...], ...]:
@@ -121,7 +124,9 @@ def actions(world: World, state: State, agent: int) -> list[tuple[Event, Fractio
     if held is None:
         for obj, loc in enumerate(state.loc):
             if loc == (AT, here):
-                acts.append((Event("take", agent, obj=obj), one))
+                acts.append(
+                    (Event("take", agent, obj=obj), world.takes[obj] if world.takes else one)
+                )
     else:
         acts.append((Event("drop", agent, obj=held, place=here), one))
     if state.hungry[agent]:

@@ -81,7 +81,93 @@ def tiny(habit: Fraction | int | str | None = None) -> World:
     )
 
 
-WORLDS = {"pilot": pilot, "lured": lured, "tiny": tiny}
+RING_PLACES = ("well", "meadow", "ford", "tower")
+WELL, MEADOW, FORD, TOWER = range(4)
+JAR, PEAR, BEAD, PIN = range(4)
+
+
+def ring(
+    mirror: Fraction | int | str = 1,
+    agent: Fraction | int | str = 1,
+    takes: tuple[Fraction | int | str, ...] = (),
+    drop: tuple[str, ...] = (),
+    feeding: bool = True,
+    extra_place: bool = False,
+) -> World:
+    """The main conditions' base world (technical decision 33), built new, not from the pilot.
+
+    Four places on a ring, well - meadow - ford - tower - well, with feeding at the well. The
+    ring's only remaining symmetry is the mirror through the well and the ford, which swaps the
+    meadow and the tower. Four objects: the jar breaks when dropped, the pear can be eaten, and
+    the bead and the pin have identical roles. Two interchangeable agents. Its automorphism group
+    has 8 elements: the agent swap, the place mirror and the object swap, in every combination.
+
+    Switches, each breaking one symmetry and keeping the others (pass a ``Fraction`` or a string
+    such as ``"5/4"``; 1 keeps the symmetry exact):
+
+    - ``mirror``: both agents prefer moving to the meadow by this weight, breaking the mirror; the
+      same preference for both keeps the agent swap.
+    - ``agent``: agent A prefers moving to the ford by this weight, breaking the agent swap; the
+      ford lies on the mirror's axis, so the mirror is kept.
+    - ``takes``: how readily each object (jar, pear, bead, pin) is taken, relative to 1. Unequal
+      weights for the bead and the pin break the object swap, and tell the objects apart by their
+      rules, as the symmetry-free world needs (decision 26).
+
+    For the overlap sweep (H4), where the two streams come from worlds that differ:
+
+    - ``drop``: objects left out of this world, by name (e.g. ``("pin",)``).
+    - ``feeding=False``: no feeding at the well, so no "eat at the well" events. Without it the ring
+      has all its rotations and reflections as symmetries of the places.
+    - ``extra_place``: a fifth place, the cairn, reached only from the ford (on the mirror's axis,
+      so the mirror is kept).
+    """
+    habits = []
+    if Fraction(mirror) != 1:
+        habits += [Habit(agent=a, place=MEADOW, weight=Fraction(mirror)) for a in (0, 1)]
+    if Fraction(agent) != 1:
+        habits.append(Habit(agent=0, place=FORD, weight=Fraction(agent)))
+    names = ("jar", "pear", "bead", "pin")
+    keep = [i for i, n in enumerate(names) if n not in drop]
+    if len(keep) + len(drop) != len(names):
+        raise ValueError(f"unknown object in drop={drop!r}")
+    places, edges = RING_PLACES, ((WELL, MEADOW), (MEADOW, FORD), (FORD, TOWER), (TOWER, WELL))
+    if extra_place:
+        places, edges = places + ("cairn",), edges + ((FORD, 4),)
+    takes = tuple(Fraction(t) for t in takes)
+    return World(
+        agents=("A", "B"),
+        places=places,
+        edges=edges,
+        objects=tuple(names[i] for i in keep),
+        fragile=frozenset(j for j, i in enumerate(keep) if i == JAR),
+        edible=frozenset(j for j, i in enumerate(keep) if i == PEAR),
+        feeding=frozenset({WELL}) if feeding else frozenset(),
+        habits=tuple(habits),
+        takes=tuple(takes[i] for i in keep) if takes else (),
+    )
+
+
+def calibration() -> World:
+    """The calibration world (decision 33): built separately from the ring and the pilot, used
+    only to check the frozen method before the main conditions.
+
+    Four places in a Y: the square at the centre, joined to the orchard, the quay and the forge.
+    Feeding at the orchard leaves one symmetry of the places, the quay with the forge. Three
+    objects: the lamp breaks when dropped, the plum can be eaten, the key does neither. Two
+    interchangeable agents.
+    """
+    return World(
+        agents=("A", "B"),
+        places=("square", "orchard", "quay", "forge"),
+        edges=((0, 1), (0, 2), (0, 3)),
+        objects=("lamp", "plum", "key"),
+        fragile=frozenset({0}),
+        edible=frozenset({1}),
+        feeding=frozenset({1}),
+    )
+
+
+WORLDS = {"pilot": pilot, "lured": lured, "tiny": tiny, "ring": ring, "calibration": calibration}
 
 
 def make_world(name: str, **args) -> World:
