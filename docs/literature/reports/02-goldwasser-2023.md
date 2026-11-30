@@ -1,6 +1,6 @@
 # Source 2: Goldwasser et al. (2023), a theory of unsupervised translation
 
-- **Read:** Full arXiv HTML text, downloaded raw and converted to text locally (no summarising reader). Read in full: abstract-level introduction and 1.1, sections 2, 3.1, 3.2 and 4. From the appendices only the definition of plausible ambiguities (A.1), one line of the proof sketch for Theorem 3.5, and the related-work passage on source/target asymmetry. Appendices B-E, G-J not read beyond that.
+- **Read:** Full arXiv HTML text, downloaded raw and converted to text locally. Read in full: abstract-level introduction and 1.1, sections 2, 3.1, 3.2 and 4. From the appendices only the definition of plausible ambiguities (A.1), one line of the proof sketch for Theorem 3.5, and the related-work passage on source/target asymmetry. Appendices B-E, G-J not read beyond that.
 - **Version:** arXiv 2211.11081v2 [cs.CL], 3 Nov 2023 (NeurIPS 2023).
 
 ## What it does

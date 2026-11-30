@@ -1,6 +1,6 @@
 # Source 28: vec2vec, unsupervised translation between text-embedding spaces
 
-- **Read:** arXiv HTML full text including appendices A-H. Every quote was verified verbatim against the raw arXiv HTML text (downloaded directly, not through a summarising reader); see "Verification" at the end.
+- **Read:** arXiv HTML full text including appendices A-H. Every quote was verified verbatim against the raw arXiv HTML text; see "Verification" at the end.
 - **Version:** arXiv 2505.12540v4, 26 Jan 2026. The page states no venue (the brief gives NeurIPS 2025).
 
 ## What it does
