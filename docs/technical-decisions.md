@@ -36,6 +36,8 @@ Status is **Decided** (code follows it), **Proposed** (current plan, not yet con
 | 28 | Worlds derived from the pilot world count as the pilot world | Decided |
 | 29 | Grid video's world model and filter work on frames redrawn from their facts | Decided |
 | 30 | Exact inference for each object, given the rest of the frame | Decided |
+| 31 | Exact-symmetry test on state vectors, with a pooled grid swap rate | Decided |
+| 32 | A cheaper grid search before the method is re-frozen | Proposed |
 
 ## 1. Python 3.15, PyTorch, uv
 
@@ -366,4 +368,16 @@ Experiment log, entries 99-100. A grid frame also says which cell of its patch e
 Experiment log, entry 106. The particle filter reads an episode forwards and weighs only the frames the world model samples; at a drop it often hands an object to the other agent. Given the fit's decode, each object's whole history (things two others can carry, from the parse) is re-inferred exactly by forward-backward over its states, weighing the word tables, the learned world model's probability of each change, the stay probability, the summary model and validity. Under the true matching: grid pair 1 72.6% to 78.7% exact, pair 2 30.6% to 43.9%; training on those histories lifts pair 2 further (47.7% after 3 rounds).
 
 **Decided (Shane):** part of the method; proposal edit 12 is applied. Its world-model step uses the learned frame model, not transitions counted from the frame stream, which are the lookup-table control. It lives in `grounding.align.objects` (settings `exact_objects` and `exact_objects_from`); the diagnostic scripts that first tested it are in `scripts/diagnostics/`.
+
+## 31. Exact-symmetry test on state vectors, with a pooled grid swap rate
+
+The swap-rate equivalence test needs about 100 independent pairs per exact-symmetry condition (proposal edit 15). A grid-video pair currently costs about 13.5 GPU-hours (about 1.4 to train both models, about 12 to search); a state-vector pair about 1.6. So 100 grid pairs would take about 1,350 GPU-hours, half the budget.
+
+**Decided (Shane):** the decisive, fully powered swap-rate test runs on state vectors, in one small world built for it (about 100 pairs, about 160 GPU-hours). The cross-modal test of the same prediction is a pooled swap rate over the grid pairs of the other main conditions, in every world where the symmetry is verified to hold in both renderings, with a pre-registered check that the rate doesn't differ between worlds. If enough grid pairs result, the pooled rate gets the same equivalence test; otherwise it is reported as supporting evidence. Proposal edit 18.
+
+## 32. A cheaper grid search before the method is re-frozen
+
+Almost all of a grid search's time is the split step (20-27 minutes per fit), times four fit variants, times six finalists; the lookup-table control, which has the same split steps without the trained world model, took nearly as long. Two candidate speed-ups: fewer fit variants (a method change, to be checked on the tuning pairs and the calibration world), and exact speed-ups of the split step (bit-identical, measured first, per CLAUDE.md).
+
+**Proposed:** test both before the method is frozen for the main conditions. A 2-3x cheaper search would bring the grid conditions from about 1,700 to about 800 GPU-hours.
 

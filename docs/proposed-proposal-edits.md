@@ -359,3 +359,12 @@ LeCun (2026) (`literature/reports/34-balestriero-lecun-2026.md`, quotes verbatim
 
 CLAUDE.md ("The question in one paragraph"), the README and the website use the same "for two
 models of the same data" framing and would need the same qualification; so would the Word version.
+
+## 18. Where the exact-symmetry test runs
+
+**Applied (30 November):** accepted by Shane (technical decision 31).
+
+**Evidence:** a grid-video pair costs about 13.5 GPU-hours, a state-vector pair about 1.6; 100 grid pairs would take about half the compute budget.
+
+**Edit:** *Analysis plan*, sample size: "These conditions use small, cheap worlds to keep the added compute modest" becomes "This test runs on state vectors in a small world built for it, to keep the added compute modest. Across words and pictures, the same prediction is tested by pooling the swap rate over the grid-video pairs of the other conditions, in every world where the symmetry holds in both renderings, after checking that the rate doesn't differ between those worlds."
+
