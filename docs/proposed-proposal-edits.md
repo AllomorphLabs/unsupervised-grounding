@@ -191,3 +191,29 @@ object's history is then inferred exactly, given the rest of each decoded moment
 learned world model's probability of each change. The lookup-table control is unaffected: the
 exact inference uses the learned world model, not counted transitions.
 
+
+## 13. Credit the continuation test to Vafa et al. (2024)
+
+**Proposed (30 November).**
+
+**Evidence:** the literature review's tier 2 reading of Vafa et al. (2024) (source 13, report in
+`literature/reports/13-vafa-2024.md`, quotes verbatim). Their *compression* metric checks that two
+prefixes reaching the same true state accept the same continuations; their *distinction* metric
+checks that two different states differ on the continuations that truly tell them apart. That is
+the proposal's continuation test: "how often the language model's predicted continuations tell
+apart world states that differ, and fail to tell apart states that are the same". The proposal
+cites the paper only for probes that mislead (*Threats*), and presents the continuation test as its
+own addition (*Analysis plan*, *Relation to prior work*). Their metrics need a deterministic world
+whose states and language can be queried ("Our primary limitation is the focus on DFAs") and
+accept or reject continuations at a probability threshold.
+
+**Edit:**
+- *Analysis plan*, the H1 bullet: after "The continuation test measures how often … states that
+  are the same", add: "It adapts the compression and distinction metrics of Vafa et al. (2024),
+  which assume a deterministic world, to a world with random dynamics, scored as rates rather than
+  at a threshold."
+- *Relation to prior work*, the world-representations row: "checks H1 with a continuation test"
+  becomes "checks H1 with a continuation test adapted from Vafa et al. (2024)".
+
+Nothing else changes: the test, its controls and H1's falsification criterion stay as they are.
+The Word version would need the same two changes.
