@@ -194,7 +194,7 @@ exact inference uses the learned world model, not counted transitions.
 
 ## 13. Credit the continuation test to Vafa et al. (2024)
 
-**Proposed (30 November).**
+**Applied (30 November):** accepted by Shane.
 
 **Evidence:** the literature review's tier 2 reading of Vafa et al. (2024) (source 13, report in
 `literature/reports/13-vafa-2024.md`, quotes verbatim). Their *compression* metric checks that two
@@ -220,7 +220,7 @@ The Word version would need the same two changes.
 
 ## 14. Tighten the wording of eight background citations
 
-**Proposed (30 November).**
+**Applied (30 November):** accepted by Shane.
 
 **Evidence:** citation checks of every source the proposal cites in its background and related-work
 sections, against each source's verbatim text (`literature/citations/`). None of the citations is
