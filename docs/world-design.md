@@ -125,12 +125,66 @@ weights 11/10, 3/2, 3 and 5 (1.2%, 5.4%, 14.7%, 20.7%); the interventions at age
 and 5 (2.2%, 7.1%, 16.7%). For reference, in the pilot-derived lured world the method confused
 near-symmetries at 3-5% and rejected those at 25% or more (experiment log, entry 85).
 
-Still to compute: the noise-floor world (decision 26 needs the objects told apart by their rules,
-which `ring()` doesn't switch yet), the overlap sweep's worlds, the calibration world, and the
-renderer checks.
+## Renderer checks (done, 30 November)
 
-## Next steps once agreed
+`tests/render/test_ring_renderer_checks.py`: for each of the ring's three symmetries, rendering a
+relabelled episode gives exactly the original sentences with the entities' words exchanged
+(language), and exactly the original frames with the entities' colours and patches exchanged (grid
+video). Every word stem has the same length. Rendering commutes with any relabelling; what makes
+these three symmetries is that the world produces the relabelled history equally often (the
+automorphism check), and each pair's random colour key is equally likely under any relabelling.
 
-Build the base world and its switches in `sim/worlds.py`; compute the symmetry table for every
-condition; run the renderer checks; then fit the habit weights to the target violation rates. All on
-the CPU, while the GPU runs the speed-up tests.
+## The overlap sweep's and calibration worlds (computed 30 November)
+
+`scripts/worlds/structure.py`:
+
+| World | States | Automorphisms | Notes |
+|---|---|---|---|
+| Calibration (four places in a Y, three objects) | 24,192 | 4 | agent swap x one place swap |
+| Ring without the pin | 24,192 | 4 | agent swap x mirror; the object swap goes with its partner |
+| Ring without the bead | 24,192 | 4 | the same |
+| Ring without feeding | 129,024 | 32 | every rotation and reflection of the ring returns |
+| Ring with the cairn (a fifth place off the ford) | 399,000 | 8 | the base world's 8; three times the states |
+
+**Proposed overlap levels**, each a pair of worlds (language stream, observation stream):
+
+1. Identical: (ring, ring).
+2. One-sided, a missing object: (ring, ring without the pin). The language describes an object the
+   observer never sees.
+3. Two-sided, missing objects: (ring without the bead, ring without the pin). Each stream has an
+   object the other lacks.
+4. Two-sided, mixed: (ring without feeding, ring with the cairn). The language lacks the "eat at the
+   well" events; the observer has a place the language never mentions.
+
+The cairn world is three times the base world's size, which makes its grid pairs dearer; a cheaper
+alternative for level 4 is a fifth place nobody can enter from the language side's events, or a
+different change of layout at four places. To decide when the overlap pipeline is built.
+
+**Pipeline work needed for the overlap sweep:** the corpus generator uses one world for both
+streams. It needs a separate observation-stream world (`obs_world`, `obs_world_args` in the corpus
+config), and scoring must compare only the facts both worlds share; the alignment already allows an
+entity that no word names (experiment log, entry 66), but not yet one per stream. This is code to
+write and test before the sweep runs.
+
+## The noise-floor world (in progress)
+
+The world needs every relabelling far from a symmetry (decision 26). Agent and mirror habits of 3
+break those cleanly (11.5% and 14.7%), but the objects stay close because breaking and eating are
+rare. A new rule tells objects apart: how readily each is taken (`takes`, default all alike, so no
+existing world changes). Searched with `scripts/worlds/noise_floor.py` over all 96 relabellings of
+objects, with and without the agent swap and the mirror:
+
+| Take weights (jar : pear : bead : pin) | Nearest relabelling |
+|---|---|
+| 1 : 1 : 3 : 1 | 1.8% (pear with pin) |
+| 1 : 2 : 4 : 8 | 3.4% (bead with pin) |
+| 1 : 3 : 9 : 27 | [TBD] |
+| 1 : 4 : 16 : 64 | [TBD] |
+
+The aim, as in the pilot's noise-floor work, is no relabelling closer than about 6%.
+
+## Still to do
+
+1. Settle the noise-floor world's take weights (above).
+2. Build the overlap pipeline (separate observation-stream world; scoring on shared facts).
+3. Confirm the ladder and intervention levels, and the overlap levels, for the pre-registration.
