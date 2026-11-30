@@ -313,9 +313,13 @@ All nine are now in the proposal, whose second version was rewritten to include 
 - **The proposal's own citations checked** (Huh et al., 2024; Li et al., 2023; Li, Nye & Andreas,
   2021; Jin & Rinard, 2024; Patel & Pavlick, 2022; Abdou et al., 2021; Bender & Koller, 2020;
   Piantadosi & Hill, 2022; Conneau et al., 2018; Lample et al., 2018; Artetxe et al., 2018; Søgaard,
-  Ruder & Vulić, 2018; Newman, 1928): each against its verbatim text, reports in
+  Ruder & Vulić, 2018; Newman, 1928; and the decipherment row's Knight et al., 2006, Snyder,
+  Barzilay & Knight, 2010, and Ravi & Knight, 2011): each against its verbatim text, reports in
   `literature/citations/` with a brief (`literature/citation-brief.md`). None is wrong; most need
-  tighter wording, gathered in proposed proposal edit 14.
+  tighter wording, gathered in proposed proposal edits 14 and 16.
+- **Equivalence testing of swap rates: done** (`literature/methods/`): three method notes with 23
+  verified sources and an exact power calculation, which led to proposal edit 15 (about 100 pairs
+  per exact-symmetry condition, not 30-50). Open pre-registration decisions are listed there.
 - **Searches not yet run:**
-  - equivalence testing of swap rates (method references for the analysis plan);
+  - a final sweep for recent work that threatens the novelty claim, before the pre-registration;
   - more on emergent communication and its translation.

@@ -298,3 +298,25 @@ target.
 
 The exact numbers, the margin's justification and any correction across symmetries are fixed in the
 pre-registration. The Word version would need the same change.
+
+## 16. Say what classic decipherment assumes is known
+
+**Proposed (30 November).**
+
+**Evidence:** citation checks of Knight et al. (2006), Snyder, Barzilay & Knight (2010) and Ravi &
+Knight (2011) against their verbatim text (`literature/citations/`). All three are correctly cited
+as reading ciphers, lost scripts and foreign text by fitting a model of the hidden source, with no
+parallel data. But each assumes a model of a known source language: an English language model
+(Knight et al.; Ravi & Knight), and for Ugaritic a known related language (Hebrew), a hand-annotated
+lexicon and hand-set character priors (Snyder et al.). Their tests are small (Ravi & Knight: corpora
+of 163 and 411 word types). None of them matches sentences to records of the world; that half of the
+row comes from Liang, Jordan & Klein (2009).
+
+**Edit:** *Relation to prior work*, decipherment row, the summary cell: "Ciphers, lost scripts and
+foreign text can be read by fitting a model of the hidden source; sentences can be matched to records
+of the world they describe" becomes "Ciphers, lost scripts and foreign text can be read by fitting a
+model of the hidden source, given a model of a known source language; sentences can be matched to
+records of the world they describe (Liang, Jordan & Klein, 2009)". The third column already says how
+the project differs: its hidden source is proposed by a separately trained perceiving model.
+
+The Word version would need the same change.
