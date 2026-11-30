@@ -298,3 +298,64 @@ target.
 
 The exact numbers, the margin's justification and any correction across symmetries are fixed in the
 pre-registration. The Word version would need the same change.
+
+## 16. Say what classic decipherment assumes is known
+
+**Applied (30 November):** accepted by Shane.
+
+**Evidence:** citation checks of Knight et al. (2006), Snyder, Barzilay & Knight (2010) and Ravi &
+Knight (2011) against their verbatim text (`literature/citations/`). All three are correctly cited
+as reading ciphers, lost scripts and foreign text by fitting a model of the hidden source, with no
+parallel data. But each assumes a model of a known source language: an English language model
+(Knight et al.; Ravi & Knight), and for Ugaritic a known related language (Hebrew), a hand-annotated
+lexicon and hand-set character priors (Snyder et al.). Their tests are small (Ravi & Knight: corpora
+of 163 and 411 word types). None of them matches sentences to records of the world; that half of the
+row comes from Liang, Jordan & Klein (2009).
+
+**Edit:** *Relation to prior work*, decipherment row, the summary cell: "Ciphers, lost scripts and
+foreign text can be read by fitting a model of the hidden source; sentences can be matched to records
+of the world they describe" becomes "Ciphers, lost scripts and foreign text can be read by fitting a
+model of the hidden source, given a model of a known source language; sentences can be matched to
+records of the world they describe (Liang, Jordan & Klein, 2009)". The third column already says how
+the project differs: its hidden source is proposed by a separately trained perceiving model.
+
+The Word version would need the same change.
+
+## 17. A cross-modal identifiability result, and two precedents for structured confusions
+
+**Applied (30 November):** accepted by Shane. Also applied to the "Different modalities" bullet of *What is already proven* and to *What is new*, and to CLAUDE.md and the project page.
+
+**Evidence:** the final novelty sweep (`literature/searches/`) and a close reading of Balestriero &
+LeCun (2026) (`literature/reports/34-balestriero-lecun-2026.md`, quotes verbatim).
+- **Balestriero & LeCun (2026)** prove that joint-embedding models (JEPAs) trained separately on
+  different modalities learn "the same representation up to one rotation whenever their positive
+  pairs are two observations of one scene". No cross-modal pairs are needed in the theorem. So a
+  cross-modal version of the identifiability limit now exists, which the proposal's "proven for two
+  models of the same data" no longer fully describes. It doesn't cover the project: it needs a
+  joint-embedding objective (next-token prediction is "a prediction to test rather than a
+  corollary"), it identifies representations up to a continuous rotation, not a world's discrete
+  symmetries, and it says nothing about which items get confused, near-symmetries or partial overlap.
+- **Roads & Love (2020)** align conceptual systems across modalities without pairs and report
+  structured "sensible mistakes"; when all concepts are equally similar there is "no way to map
+  concepts in one system to another". **Pickett et al. (2024)** learn letters from images with no
+  labels and note after the fact that "there is nothing to break the symmetry between l and h". Both
+  observe confusions that follow structure; neither predicts them in advance or grades them.
+
+**Edit:**
+- *Summary*, after "demonstrated on static stimuli (Xu & Kanan, 2026)": add "; for joint-embedding
+  models trained on different modalities, a related result identifies their representations up to a
+  rotation (Balestriero & LeCun, 2026)". The next sentence becomes "Our setting lies outside these
+  results: the two models are next-step predictors that learn from different modalities sharing a
+  world but no data, and the symmetries are the world's discrete automorphisms, coming from its
+  dynamics rather than the geometry of a data set."
+- *Background*, the "Identifiability up to symmetry" paragraph, at the end: add "Across modalities,
+  Balestriero & LeCun (2026) prove that joint-embedding models trained separately on observations of
+  one world agree up to a rotation. Earlier, unpaired alignment of conceptual systems was observed to
+  make structured, \"sensible\" mistakes (Roads & Love, 2020), and an unsupervised letter learner to
+  confuse letters of near-equal frequency (Pickett et al., 2024), but neither predicted which."
+- *Relation to prior work*, identifiability row: add Balestriero & LeCun (2026) to the sources, and
+  to its "what it shows" cell: "; for joint-embedding models, across modalities, up to a rotation".
+- *References*: add the three papers.
+
+CLAUDE.md ("The question in one paragraph"), the README and the website use the same "for two
+models of the same data" framing and would need the same qualification; so would the Word version.
