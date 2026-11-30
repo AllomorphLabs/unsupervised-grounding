@@ -162,10 +162,11 @@ different change of layout at four places. To decide when the overlap pipeline i
 
 **Pipeline for the overlap sweep:** pair generation now takes a separate observation-stream world
 (`obs_world`, `obs_world_args` in the corpus config), recorded in the pair's hidden key (tested).
-Still to build: scoring on the facts both worlds share, and an alignment that allows an entity no
-word names on either side (it allows one on the language side; experiment log, entry 66). Until
-then, scoring refuses a pair whose streams come from different worlds, rather than give a wrong
-number.
+Scoring on shared facts is built (tested): decoded frames are read in the observation world, and
+both they and the truth are projected onto the entities and places the two worlds share (matched by
+name); a prediction that puts something in a place the language world lacks counts as wrong. The
+report lists the shared facts. Still to build: an alignment that allows an entity no word names on
+the observation side (it allows one on the language side; experiment log, entry 66).
 
 ## The noise-floor world (settled 30 November)
 
@@ -196,5 +197,6 @@ all objects alike, so no other world changes.
 
 ## Still to do
 
-2. Finish the overlap pipeline: scoring on shared facts, and unmatched entities on either side.
+2. Finish the overlap pipeline: unmatched entities on the observation side (a method change, so
+   before the method is re-frozen).
 3. Confirm the ladder and intervention levels, and the overlap levels, for the pre-registration.
