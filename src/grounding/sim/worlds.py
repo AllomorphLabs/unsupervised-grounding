@@ -90,6 +90,8 @@ def ring(
     mirror: Fraction | int | str = 1,
     agent: Fraction | int | str = 1,
     takes: tuple[Fraction | int | str, ...] = (),
+    drops: tuple[Fraction | int | str, ...] = (),
+    hunger: Fraction | int | str = Fraction(1, 5),
     drop: tuple[str, ...] = (),
     feeding: bool = True,
     extra_place: bool = False,
@@ -112,6 +114,10 @@ def ring(
     - ``takes``: how readily each object (jar, pear, bead, pin) is taken, relative to 1. Unequal
       weights for the bead and the pin break the object swap, and tell the objects apart by their
       rules, as the symmetry-free world needs (decision 26).
+    - ``drops``: how readily each object is dropped by its carrier, relative to 1; sets how long
+      each is carried, a stronger way to tell objects apart than ``takes``.
+    - ``hunger``: the chance per step that an agent gets hungry (1/5 by default, as in the pilot);
+      higher makes eating, and so the edible object and the feeding place, matter more often.
 
     For the overlap sweep (H4), where the two streams come from worlds that differ:
 
@@ -134,6 +140,7 @@ def ring(
     if extra_place:
         places, edges = places + ("cairn",), edges + ((FORD, 4),)
     takes = tuple(Fraction(t) for t in takes)
+    drops = tuple(Fraction(t) for t in drops)
     return World(
         agents=("A", "B"),
         places=places,
@@ -144,6 +151,8 @@ def ring(
         feeding=frozenset({WELL}) if feeding else frozenset(),
         habits=tuple(habits),
         takes=tuple(takes[i] for i in keep) if takes else (),
+        drops=tuple(drops[i] for i in keep) if drops else (),
+        hunger=Fraction(hunger),
     )
 
 

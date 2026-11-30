@@ -21,17 +21,20 @@ from grounding.sim.worlds import ring
 
 LENGTHS = {n: 1 / 41 for n in range(20, 61)}
 CANDIDATES = {
-    # Tried first (runs/worlds/noise-floor.json, 30 November): takes 1:1:3:1, nearest 1.8%;
-    # takes 1:2:4:8, nearest 3.4%. Wider spreads next.
-    "agent 3, mirror 3, takes 1:3:9:27": dict(agent=3, mirror=3, takes=(1, 3, 9, 27)),
-    "agent 3, mirror 3, takes 1:4:16:64": dict(agent=3, mirror=3, takes=(1, 4, 16, 64)),
+    # Tried (runs/worlds/noise-floor-first.json, noise-floor-wide.json, 30 November): takes
+    # 1:1:3:1 nearest 1.8%; 1:2:4:8, 3.4%; 1:3:9:27, 3.9%; 1:4:16:64, 3.6%. Taking is rare, so
+    # take weights level off; drop weights set how long each object is carried.
+    "agent 3, mirror 3, drops 27:9:3:1": dict(agent=3, mirror=3, drops=(27, 9, 3, 1)),
+    "agent 3, mirror 3, takes 1:3:9:27, drops 27:9:3:1": dict(
+        agent=3, mirror=3, takes=(1, 3, 9, 27), drops=(27, 9, 3, 1)
+    ),
 }
 out = []
 for name, args in CANDIDATES.items():
     t0 = time.time()
     w = ring(
         **{
-            k: (tuple(Fraction(x) for x in v) if k == "takes" else Fraction(v))
+            k: (tuple(Fraction(x) for x in v) if k in ("takes", "drops") else Fraction(v))
             for k, v in args.items()
         }
     )

@@ -167,7 +167,7 @@ word names on either side (it allows one on the language side; experiment log, e
 then, scoring refuses a pair whose streams come from different worlds, rather than give a wrong
 number.
 
-## The noise-floor world (in progress)
+## The noise-floor world (settled 30 November)
 
 The world needs every relabelling far from a symmetry (decision 26). Agent and mirror habits of 3
 break those cleanly (11.5% and 14.7%), but the objects stay close because breaking and eating are
@@ -179,13 +179,22 @@ objects, with and without the agent swap and the mirror:
 |---|---|
 | 1 : 1 : 3 : 1 | 1.8% (pear with pin) |
 | 1 : 2 : 4 : 8 | 3.4% (bead with pin) |
-| 1 : 3 : 9 : 27 | [TBD] |
-| 1 : 4 : 16 : 64 | [TBD] |
+| 1 : 3 : 9 : 27 | 3.9% (bead with pin) |
+| 1 : 4 : 16 : 64 | 3.6% (bead with pin) |
 
-The aim, as in the pilot's noise-floor work, is no relabelling closer than about 6%.
+Taking is rare, so take weights level off; dropping weights alone (27 : 9 : 3 : 1) gave 3.1%. A
+second rule, how readily each object is dropped (`drops`), sets how long each is carried. Together:
+
+| Take weights, drop weights | Nearest relabellings |
+|---|---|
+| 1 : 3 : 9 : 27, and 27 : 9 : 3 : 1 | **7.8%** (jar with pear), 10.6% (agent swap), 11.8%, 11.9% (mirror) |
+
+**The noise-floor world:** `ring(agent=3, mirror=3, takes=(1, 3, 9, 27), drops=(27, 9, 3, 1))`.
+Every relabelling is at least 7.8% from a symmetry, past the pilot's aim of about 6% and clear of
+the 3-5% at which the method has confused near-symmetries (entry 85). Both new rules default to
+all objects alike, so no other world changes.
 
 ## Still to do
 
-1. Settle the noise-floor world's take weights (above).
 2. Finish the overlap pipeline: scoring on shared facts, and unmatched entities on either side.
 3. Confirm the ladder and intervention levels, and the overlap levels, for the pre-registration.
