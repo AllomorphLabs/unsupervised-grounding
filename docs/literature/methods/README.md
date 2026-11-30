@@ -54,11 +54,10 @@ for the swap rate lies inside the margin (α = 0.05 per side).
 
 Decide before the pre-registration is written (status as of 30 November):
 
-1. **The reason for the 35-65% margin** (the margin and ~100 pairs are decided; the written
-   justification isn't).
-2. **D2:** correct across the exact symmetries (Holm) or treat each as a separate claim.
-3. **D3:** the within-pair threshold (share of episodes with one naming) and the minimum episodes per pair.
-4. **D4:** whether to report HDI-ROPE alongside TOST.
+All settled on 30 November (written into `docs/preregistration.md`): the margin's reason (a 65:35
+preference would show a systematic bias; the width is also what the sample resolves); D2, Holm
+across the base world's three exact symmetries, so 132 pairs; D3, a pair passes if at least 95% of
+its 300 scored episodes take one naming; D4, no Bayesian report.
 
 ## Decisions for the pre-registration
 
