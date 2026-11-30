@@ -168,6 +168,11 @@ class DecipherConfig:
     # than things in the frames (a word naming nothing the observer sees) or one fewer (a thing no
     # word names), so the overlap sweep's streams can name different things. The search chooses.
     spare_words: bool = False
+    # Technical decision 32: a fit variant that matches an earlier one except that it runs longer
+    # and turns exact objects on only after the earlier one's last iteration starts from that
+    # variant's fitted state instead of from scratch. Its first iterations would be identical, so
+    # the result is the same; only the time differs.
+    fork_variants: bool = False
     seed: int = 0  # restart seed for a fit's random draws; restarts measure variance
 
     @classmethod
@@ -1722,6 +1727,26 @@ def sample(lang: LangStream, root: int, cfg: DecipherConfig) -> dict[str, np.nda
     return {"fit": fit, "select": sel, "score": score}
 
 
+_FORK_FREE = ("iterations", "exact_objects_from")
+
+
+def _fork_from(c: DecipherConfig, done: list[tuple[DecipherConfig, Path]]) -> Path | None:
+    """An earlier variant's saved state that this variant can continue from (decision 32): every
+    setting the same except the two below; the earlier one ended at or before this one turns exact
+    objects on, and never turned them on itself; this one runs longer."""
+    mine = {k: x for k, x in asdict(c).items() if k not in _FORK_FREE}
+    for u, saved in reversed(done):
+        theirs = {k: x for k, x in asdict(u).items() if k not in _FORK_FREE}
+        if (
+            mine == theirs
+            and c.iterations > u.iterations
+            and c.exact_objects_from >= u.iterations
+            and (u.exact_objects_from == 0 or u.exact_objects_from >= u.iterations)
+        ):
+            return saved
+    return None
+
+
 def decipher_pair(
     pair: Path, cfg: DecipherConfig, device: str | None = None, name: str = "decipher", log=print
 ) -> dict:
@@ -1793,13 +1818,24 @@ def decipher_pair(
     rows = []
     for i, m in enumerate(finalists):
         best = None
+        done: list[tuple[DecipherConfig, Path]] = []  # variants fitted so far, and their states
         for j, v in enumerate(cfg.fit_variants or [{}]):
             D.cfg = replace(cfg, **v)
             D._edit_plan = None  # edit proposals depend on the settings
             tag = f" (variant {j + 1}/{len(cfg.fit_variants)}: {v})" if cfg.fit_variants else ""
             log(f"finalist {i + 1}/{len(finalists)}: fitting{tag}")
             f = make_fit(D, m)
-            f.fit(batches["fit"], log)
+            start = _fork_from(D.cfg, done) if cfg.fork_variants else None
+            if start is not None:
+                log(f"    starting from an earlier variant's state ({start.name})")
+            f.fit(batches["fit"], log, resume=start)
+            if cfg.fork_variants:
+                saved = out / f"fork-{i}-{j}.pt"
+                torch.save(
+                    {"iteration": D.cfg.iterations, "state": f.learned(), "config": asdict(D.cfg)},
+                    saved,
+                )
+                done.append((D.cfg, saved))
             own = [f.run(batches["select"], seed=s)[1] for s in (11, 12)]
             if cfg.fit_variants:
                 log(f"  variant {j + 1}: selection score {np.mean(own):.4f}")
@@ -1808,6 +1844,8 @@ def decipher_pair(
             else:
                 del f
                 _free_gpu()
+        for _, saved in done:
+            saved.unlink(missing_ok=True)
         f, own, variant = best
         D.cfg = replace(cfg, **variant)
         D._edit_plan = None
