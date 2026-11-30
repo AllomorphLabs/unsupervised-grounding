@@ -164,6 +164,10 @@ class DecipherConfig:
     # that break the frame stream's own structure (a thing drawn twice) get no weight.
     grid_units: str = "split"
     valid_only: bool = False
+    # Grid structure only (technical decision 35): also offer matchings with one more thing-word
+    # than things in the frames (a word naming nothing the observer sees) or one fewer (a thing no
+    # word names), so the overlap sweep's streams can name different things. The search chooses.
+    spare_words: bool = False
     seed: int = 0  # restart seed for a fit's random draws; restarts measure variance
 
     @classmethod
@@ -1325,9 +1329,16 @@ class GridDecipherer(Decipherer):
         n_things, n_places = len(self.units.things), self.units.places
         if cfg.word_kinds == "classes":
             self.classes = word_classes(self.lang)
-            self.roles = role_options(self.classes, n_things, n_places) or role_options(
-                self.classes, n_things - 1, n_places
-            )  # allowing one thing that no word names, such as a mark of who acted (entry 66)
+            if cfg.spare_words:
+                self.roles = [
+                    r
+                    for extra in (0, 1, -1)
+                    for r in role_options(self.classes, n_things + extra, n_places)
+                ]
+            else:
+                self.roles = role_options(self.classes, n_things, n_places) or role_options(
+                    self.classes, n_things - 1, n_places
+                )  # allowing one thing that no word names, such as a mark of who acted (entry 66)
         elif cfg.word_kinds == "rules":
             self.types: WordTypes = word_types(self.lang)
             t = self.types
@@ -1478,20 +1489,40 @@ class GridDecipherer(Decipherer):
             return np.log(x / x.sum())
 
         wc = self.word_counts
+        named = [k for k, w in enumerate(m.things) if w >= 0]  # -1: a thing no word names
         return float(
-            ((share([wc[w] for w in m.things]) - share(self.thing_changes)) ** 2).sum()
+            (
+                (share([wc[m.things[k]] for k in named]) - share(self.thing_changes[named])) ** 2
+            ).sum()
             + ((share([wc[w] for w in m.places]) - share(self.arrivals)) ** 2).sum()
         )
 
     def matchings(self) -> list[GridMatching]:
         """Every matching of words to things and places, for every way the word classes could name
         them, with the words in every order (so the agents' order is never fixed)."""
-        return [
-            GridMatching(tuple(t), tuple(p))
-            for r in self.roles
-            for t in itertools.permutations(r.things)
-            for p in itertools.permutations(r.places)
-        ]
+        if not self.cfg.spare_words:
+            return [
+                GridMatching(tuple(t), tuple(p))
+                for r in self.roles
+                for t in itertools.permutations(r.things)
+                for p in itertools.permutations(r.places)
+            ]
+        n = len(self.units.things)
+        out = []
+        for r in self.roles:
+            if len(r.things) >= n:  # exact, or one spare word left out of the matching
+                things = itertools.permutations(r.things, n)
+            else:  # one thing that no word names (-1), in every position
+                things = (
+                    p[:i] + (-1,) + p[i:]
+                    for p in itertools.permutations(r.things)
+                    for i in range(n)
+                )
+            for t in things:
+                out.extend(
+                    GridMatching(tuple(t), tuple(p)) for p in itertools.permutations(r.places)
+                )
+        return out
 
     def valid(self, c: torch.Tensor) -> torch.Tensor | None:
         return self.view.valid(c) if self.cfg.valid_only else None

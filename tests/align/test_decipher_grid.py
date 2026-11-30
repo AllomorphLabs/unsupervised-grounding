@@ -4,6 +4,7 @@ stream alone, every order searched, and scoring through the hidden drawing key. 
 import json
 from dataclasses import replace
 
+import numpy as np
 import pytest
 
 from grounding.align.decipher import (
@@ -223,3 +224,38 @@ def test_grid_controls_run_end_to_end(pair):
     for name, cfg in (("lookup", base), ("nonn", replace(base, lang_model="none"))):
         summary = decipher_pair(pair, cfg, "cpu", name=name, log=lambda s: None)
         assert summary["finalists"][0]["variant"] in variants
+
+
+def test_spare_words_widen_the_matchings_and_default_is_unchanged(pair):
+    """Decision 35: with spare_words, matchings also leave one thing-word out, or leave one thing
+    unnamed (-1); every matching names the frames' things exactly once. Off, nothing changes."""
+    base = GridDecipherer(pair, TINY, "cpu")
+    wide = GridDecipherer(pair, replace(TINY, spare_words=True), "cpu")
+    old, new = base.matchings(), wide.matchings()
+    n = len(wide.units.things)
+    assert all(len(m.things) == n for m in new)
+    assert set(old) <= set(new) and len(new) > len(old)
+    assert any(-1 in m.things for m in new)
+    assert np.isfinite([wide.count_mismatch(m) for m in new]).all()
+
+
+def test_overlap_pair_runs_end_to_end(tmp_path):
+    """An overlap pair (the observer lacks one object) runs through search and shared-fact
+    scoring."""
+    root = tmp_path / "runs" / "pilot-grid" / "pair-000"
+    cfg = CorpusConfig(
+        world="ring",
+        episodes=400,
+        min_len=8,
+        max_len=14,
+        observation="grid",
+        obs_world_args={"drop": ["pin"]},
+    )
+    generate_pair(cfg, 0, root / "data")
+    train(root, "lang", LANG, device="cpu", out=root / "models" / "lang-ps")
+    train(root, "obs", FRAMES, device="cpu", out=root / "models" / "obs-joint")
+    run = replace(TINY, screen=2, shortlist=1, spare_words=True)
+    decipher_pair(root, run, "cpu", name="overlap", log=lambda s: None)
+    report = score_decipher(root, "overlap")
+    assert report["shared_facts"]["objects"] == ["jar", "pear", "bead"]
+    assert 0.0 <= report["result"]["exact"] <= 1.0

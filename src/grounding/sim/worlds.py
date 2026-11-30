@@ -35,7 +35,7 @@ def pilot(habit: Fraction | int | str | None = None, feeding: bool = True) -> Wo
     )
 
 
-def lured(weight: Fraction | int | str = 3) -> World:
+def lured(weight: Fraction | int | str = 3, drop: tuple[str, ...] = ()) -> World:
     """The pilot world with the places' mirror strongly broken (experiment log, entry 84).
 
     In the pilot the path's mirror (river <-> hill, bush <-> cave) is broken only by feeding at
@@ -44,16 +44,22 @@ def lured(weight: Fraction | int | str = 3) -> World:
     would put that preference at the hill and the bush, so it is broken by every move, not only
     through hunger: its violation rate is about 25% at weight 3. Both agents get the same
     preference, so the agent swap stays an exact symmetry.
+
+    ``drop`` leaves objects out by name, for testing the overlap sweep's method on a world derived
+    from the pilot (technical decision 35), never on a main world.
     """
     w = Fraction(weight)
     base = pilot()
+    keep = [i for i, n in enumerate(base.objects) if n not in drop]
+    if len(keep) + len(drop) != len(base.objects):
+        raise ValueError(f"unknown object in drop={drop!r}")
     return World(
         agents=base.agents,
         places=base.places,
         edges=base.edges,
-        objects=base.objects,
-        fragile=base.fragile,
-        edible=base.edible,
+        objects=tuple(base.objects[i] for i in keep),
+        fragile=frozenset(j for j, i in enumerate(keep) if i in base.fragile),
+        edible=frozenset(j for j, i in enumerate(keep) if i in base.edible),
         feeding=base.feeding,
         habits=tuple(
             Habit(agent=a, place=p, weight=w)
