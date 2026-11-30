@@ -189,7 +189,7 @@ previous frozen config); its result on the calibration world. Nothing is tuned a
 
 ## 8. Still to do before registration
 
-The design decisions were settled on 30 November (Shane accepted every recommendation): the bounds'
+The design decisions were settled on 30 November: the bounds'
 reason, Holm across exact symmetries (132 pairs), the within-pair threshold, no Bayesian report, the
 levels, power for a moderate graded effect, H2's minimum effect, H1's tests, H4's collapse, the
 interventions' threshold and bounds, the homogeneity test, the failed-run rules and the lookup-table
