@@ -18,7 +18,9 @@ from grounding.align.decipher import DecipherConfig, GridDecipherer
 from grounding.align.words import role_options
 
 pair, name, which, cfg_path = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3]), Path(sys.argv[4])
-true = json.loads((pair / "align" / name / "summary.json").read_text())["finalists"][which]["matching"]
+true = json.loads((pair / "align" / name / "summary.json").read_text())["finalists"][which][
+    "matching"
+]
 D = GridDecipherer(pair, DecipherConfig.from_yaml(cfg_path), "cpu")
 n_things, n_places = len(D.units.things), D.units.places
 wc = D.word_counts
