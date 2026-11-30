@@ -64,8 +64,8 @@ chose the true reading up to the twins' order and decodes 80.5% exactly up to th
 (entry 112). **On fresh grid pair 4 it chose the true reading, twins in the true order this
 time, and decodes 77.4% exactly** (entry 113); the runner-up was the mirror image of the path.
 **With no trained model (the co-occurrence control) the same search decodes 0.2% on pair 3 and
-0.03% on pair 4; with a lookup table in place of the world model it decodes 74.7% on pair 3**
-(entry 114). Pair 4's lookup-table control is running.
+0.03% on pair 4; with a lookup table in place of the world model it decodes 74.7% on pair 3
+and 72.1% on pair 4** (entry 114): the trained world model adds about 5-6 points.
 
 | Step | Pair 1 | Pair 2 | Entry |
 |---|---|---|---|
@@ -3178,14 +3178,19 @@ trained models, none tuned on or looked at.
   decodes **0.03%** exactly (chance 0.006%), against **77.4%** for the method (entry 113). Every
   finalist decodes under 0.25%. Per fact: places 24.5-24.9%, hunger 65-68%, objects 17.5-21.3%,
   against chance rates of 26-27%, 53-54% and 12-18%.
-- *Result, lookup-table control on pair 4:* [TBD]
+- *Result, lookup-table control on pair 4* (8.1 hours;
+  `runs/pilot-grid-facts/pair-004/analysis/score-decipher-counts.json`): it selects the true reading
+  with the twins swapped, by 0.98 in selection score (54.62 against 53.64), and decodes **72.1%** of
+  sentences exactly up to the twins' order (6.7% raw), against **77.4%** for the method. (Its
+  per-fact scores are computed without undoing the swap, so the agents' places read about 26%.)
 - *Meaning so far:*
   - **On grid video, as on state vectors (0.8%, entry 53), the co-occurrence control decodes almost
     nothing.** The pilot gate's comparison holds on a fresh grid pair: the method's 80.5% comes
     from the trained models, not from the search or from raw word and frame statistics. Pair 4
     repeats it (0.03% against 77.4%), so the gate's comparison holds on both fresh grid pairs.
-  - **The trained world model adds about 6 points over a lookup table** on pair 3 (80.5% against
-    74.7%), within the range the state vectors gave (2.7-10.9 points, entry 53). As the proposal
+  - **The trained world model adds about 5-6 points over a lookup table**: 80.5% against 74.7% on
+    pair 3, 77.4% against 72.1% on pair 4, within the range the state vectors gave (2.7-10.9
+    points, entry 53). As the proposal
     expects, a world this small lets a table of counted changes see almost every situation; richer
     worlds should widen the gap. Without the language model as well, the search decodes nothing.
   - The lookup-table search named the twins the right way round on pair 3, where the method's
