@@ -55,13 +55,16 @@ taught us.
   from the truth, the fit reaches the method's best score (entry 96), but every blank start was
   trapped, and more particles didn't help (entry 98).
 
-**Grid video, current state (entries 99-112).** All numbers are under the true matching, on the
+**Grid video, current state (entries 99-113).** All numbers are under the true matching, on the
 tuning pairs, grid pairs 1 and 2 (lured world): pair 1 **86.0%** and pair 2 **83.2%** of
 sentences exactly right, each with the fit its own selection score prefers (entries 110-111),
 against about 11.8% for pair 2 at the start of 28 November. The method is frozen as
 `configs/pilot-grid-facts-frozen.yaml` (entry 112). **On fresh grid pair 3 the frozen search
 chose the true reading up to the twins' order and decodes 80.5% exactly up to that symmetry**
-(entry 112). Next: once on fresh grid pair 4.
+(entry 112). **On fresh grid pair 4 it chose the true reading, twins in the true order this
+time, and decodes 77.4% exactly** (entry 113); the runner-up was the mirror image of the path.
+**With no trained model (the co-occurrence control) the same search decodes 0.2% on pair 3**
+(entry 114); the lookup-table control is next.
 
 | Step | Pair 1 | Pair 2 | Entry |
 |---|---|---|---|
@@ -3109,5 +3112,64 @@ trained models, none tuned on or looked at.
 - *How:* grid pair 4's facts copy (built and checked: 144,705 distinct frames in the first 200,000
   become 20,973), its own language model (trained 29 November) and facts world model, and the
   frozen search of entry 112, unchanged (`configs/pilot-grid-facts-frozen.yaml`), then scoring.
-- *Result:* [TBD]
+- *Result* (12.3 hours; `runs/pilot-grid-facts/pair-004/analysis/score-decipher-split.json`):
 
+  | Pair 4 finalist | Reading | Variant kept | Selection | Exact | Exact, twins swapped |
+  |---|---|---|---|---|---|
+  | **1 (selected)** | **the truth** | **both** | **55.11** | **77.4%** | 7.2% |
+  | 2 | glass and apple words exchanged | agent-only edits | 53.75 | 8.4% | 1.1% |
+  | 3 | two things' words exchanged (stone and apple read wrongly) | agent-only edits | 53.15 | 5.8% | 1.1% |
+  | 4 | path mirrored, and two other words exchanged | both | 54.18 | 0.0% | 0.0% |
+  | 5 | path mirrored, glass and apple words exchanged | both | 53.53 | 0.0% | 0.0% |
+  | 6 | path mirrored | both | 54.42 | 0.0% | 0.0% |
+
+  ("Both" is agent-only edits with training rounds on exact object histories. Readings are
+  described after the run from the saved matchings and each finalist's per-fact scores; under a
+  mirrored path every place, and so every object's place, reads wrong, while hunger stays right.)
+- *Meaning:*
+  - **The frozen search chose the true reading on a second fresh pair**, by 0.70 in selection
+    score, and decodes **77.4%** of sentences exactly (77.6% up to the twins' order). Pair 3 gave
+    80.5%; the tuning pairs 86.0% and 83.2% under the true matching.
+  - This time the twins are named the right way round; on pair 3 they were swapped. Two pairs,
+    one swap each way: as H3 predicts for an exact symmetry, though two pairs can't test it.
+  - The runner-up is the mirror image of the path with every word otherwise right: the
+    near-symmetry the lured world was built to break (the twins prefer two places, entry 84). It
+    lost, by less than any other wrong reading's margin. On pair 3 the runners-up were word
+    exchanges instead.
+  - The kept variant was "both" for four finalists and agent-only edits for two; on pair 3 it was
+    mostly agent-only edits. The method's own score makes the choice per pair.
+- *Each fact:* agent A's place 96.7%, agent B's place 93.4%, A's hunger 97.2%, B's hunger 97.4%,
+  glass 91.7%, stone 98.4%, apple 99.0%. As on pair 3, no fact is weak; the glass and the places
+  are the main sources of whole-frame errors.
+
+**114. The grid controls on fresh pair 3: with no trained model, grid video decodes 0.2%.**
+- *Why:* the pilot gate asks that alignment beat the co-occurrence baseline, and every main result
+  needs the lookup-table control beside it (proposal, Controls). Entry 53 ran both on state
+  vectors; neither had run on grid video, so entries 112-113 had nothing to be compared with.
+- *How:* the controls' counted-transitions frame model (entry 52) extended to grid frames, which
+  are too long (240 values) for its bit codes: frames are looked up by a random 64-bit hash, and
+  it now also gives the probability of a next frame (the counted share of that change out of the
+  frame, with a floor of 1e-6), which agent-only edits and exact objects need. `lang_model: none`
+  drops the language model outright: screening sets its own summary iteration, so the state-vector
+  control's `summary_from: 99` would have let summaries back in there. With no summaries the
+  split moves don't run. Two configs, each the frozen grid config with only the models changed:
+  - `configs/pilot-grid-facts-frozen-baseline.yaml`: **no neural model** (counted transitions,
+    no language model), the co-occurrence control.
+  - `configs/pilot-grid-facts-frozen-counts.yaml`: counted transitions with the language model,
+    the lookup-table control.
+
+  Tests on a tiny grid pair; 192 pass. Research repo at commit 50560b1. Running controls on a
+  fresh pair doesn't tune the method.
+- *Result, co-occurrence control* (42 minutes;
+  `runs/pilot-grid-facts/pair-003/analysis/score-decipher-baseline.json`): the selected reading
+  decodes **0.2%** of sentences exactly up to the twins' order (0.08% raw; chance 0.013%), against
+  **80.5%** for the method on the same pair (entry 112). Every finalist decodes under 0.2%. Per
+  fact: places 31-32%, hunger 66-70%, objects 18-21%, against chance rates (shuffled predictions)
+  of 26-27%, 55-56% and 11-17%: a little above chance, far below the method's 92-99.5%.
+- *Result, lookup-table control:* [TBD]
+- *Meaning so far:*
+  - **On grid video, as on state vectors (0.8%, entry 53), the co-occurrence control decodes almost
+    nothing.** The pilot gate's comparison holds on a fresh grid pair: the method's 80.5% comes
+    from the trained models, not from the search or from raw word and frame statistics.
+  - Its selection scores barely separate its readings (-3.83 to -3.88 against the method's spread
+    of 51.8 to 53.4 on this pair), so raw statistics give the search little to choose by.
