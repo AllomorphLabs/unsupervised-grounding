@@ -52,8 +52,8 @@ for the swap rate lies inside the margin (α = 0.05 per side).
 
 ## Decisions for the pre-registration
 
-- **D1. Margin and number of pairs** (raised as proposed proposal edit 15): 35-65% with about 100
-  pairs per exact-symmetry condition, or 30-70% with about 57, each needing a stated reason.
+- **D1. Margin and number of pairs: decided** (proposal edit 15, option a): 35-65% with about 100
+  pairs per exact-symmetry condition. The reason for the margin is still to be written.
 - **D2. Correction across symmetries:** none (each symmetry a separate claim) or Holm across the
   exact symmetries, matching the proposal's use of Holm for H2.
 - **D3. The within-pair threshold:** the share of a pair's held-out episodes that must use one naming

@@ -275,7 +275,7 @@ The Word version would need the same changes.
 
 ## 15. The exact-symmetry conditions need about twice the pairs
 
-**Proposed (30 November).**
+**Applied (30 November):** accepted by Shane, option (a): 35-65% at about 100 pairs.
 
 **Evidence:** the equivalence-testing notes (`literature/methods/`), with three independent exact
 calculations that agree. The proposal's *Analysis plan* says: "showing a swap rate within roughly
