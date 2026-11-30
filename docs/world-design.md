@@ -103,6 +103,32 @@ pre-registration.
 4. **The overlap sweep's levels.** Which differences between the two worlds: missing objects,
    missing events, an extra place, or a mix?
 
+## The symmetry table (computed 30 November)
+
+`scripts/worlds/symmetry_table.py`, visit-weighted with episode lengths uniform on 20-60. Each switch
+breaks only its own symmetry; the other two stay exact (0%) at every weight. The base world's
+automorphism group has 8 elements.
+
+| Switch weight | Place mirror: violation (cost) | Agent swap: violation (cost) |
+|---|---|---|
+| 1 (exact) | 0% | 0% |
+| 21/20 | 0.6% (0.0003) | 0.5% (0.0001) |
+| 11/10 | 1.2% (0.0012) | 0.9% (0.0004) |
+| 5/4 | 2.9% (0.0065) | 2.2% (0.0024) |
+| 3/2 | 5.4% (0.0217) | 4.0% (0.0081) |
+| 2 | 9.3% (0.0642) | 7.1% (0.0245) |
+| 3 | 14.7% (0.1610) | 11.5% (0.0629) |
+| 5 | 20.7% (0.3337) | 16.7% (0.1341) |
+
+**Suggested levels** (to confirm before the pre-registration): the near-symmetry ladder at mirror
+weights 11/10, 3/2, 3 and 5 (1.2%, 5.4%, 14.7%, 20.7%); the interventions at agent weights 5/4, 2
+and 5 (2.2%, 7.1%, 16.7%). For reference, in the pilot-derived lured world the method confused
+near-symmetries at 3-5% and rejected those at 25% or more (experiment log, entry 85).
+
+Still to compute: the noise-floor world (decision 26 needs the objects told apart by their rules,
+which `ring()` doesn't switch yet), the overlap sweep's worlds, the calibration world, and the
+renderer checks.
+
 ## Next steps once agreed
 
 Build the base world and its switches in `sim/worlds.py`; compute the symmetry table for every
