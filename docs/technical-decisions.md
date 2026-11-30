@@ -40,6 +40,7 @@ Status is **Decided** (code follows it), **Proposed** (current plan, not yet con
 | 32 | A cheaper grid search before the method is re-frozen | Proposed |
 | 33 | The main worlds: one new base world with switchable symmetries | Decided |
 | 34 | Pre-registration on OSF, with outside feedback sought separately | Decided |
+| 35 | Spare words: matchings with one more or one fewer thing-word than things | Decided |
 
 ## 1. Python 3.15, PyTorch, uv
 
@@ -394,4 +395,10 @@ Design note: `docs/world-design.md`. The proposal requires new worlds, not pilot
 The proposal requires the predictions, thresholds and tests to be published before the main conditions run (phase 3 gate). A peer-reviewed route (a registered report) would add outside review but hold the main runs for weeks to months; a public registry fixes the timestamp at once.
 
 **Decided (Shane):** the pre-registration is published on OSF as soon as it is written, timestamped and public, and mirrored on the website's pre-registration page with the code commit it names tagged in the repos. Outside feedback is sought separately from researchers in the area (for example the authors of directly related work), without holding up phase 4.
+
+## 35. Spare words: matchings with one more or one fewer thing-word than things
+
+The overlap sweep (H4) has streams that name different things: at level 2 the language names an object the observer never sees, so there are more thing-words than things in the frames. The search offered only exact matchings, falling back to one fewer word when none existed; with the agents and objects in separate word classes that fallback could be taken wrongly before a spare-word matching was ever tried. The method can't know which condition it is in.
+
+**Decided (Shane):** the grid search offers all three cases together (exact, one spare word left out of the matching, one thing no word names), and its screening and selection score choose among them (`spare_words` in the decipher config, off by default so existing configs reproduce exactly). The fit needs no change: a word outside the matching is treated like any other word. On tuning pairs 1 and 2 the wider candidate list (60,480 against 17,280 matchings) leaves the true reading's rank by raw word counts unchanged (6th and 1st) and puts no new candidate in the 24 screened (`scripts/diagnostics/rank_extended_matchings.py`), so it costs no time or accuracy when nothing is missing. Its first real test is an overlap pair in the pilot-derived lured world (the observer lacks the stone; condition `pilot-grid-overlap`), never a main world. Part of the re-freeze (decision 32).
 
