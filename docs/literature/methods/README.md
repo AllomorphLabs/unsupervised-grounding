@@ -50,6 +50,16 @@ for the swap rate lies inside the margin (α = 0.05 per side).
    need a justified prior on the alternative. Reporting one alongside TOST is a matter of
    presentation, not sensitivity.
 
+## Still open for the pre-registration
+
+Decide before the pre-registration is written (status as of 30 November):
+
+1. **The reason for the 35-65% margin** (the margin and ~100 pairs are decided; the written
+   justification isn't).
+2. **D2:** correct across the exact symmetries (Holm) or treat each as a separate claim.
+3. **D3:** the within-pair threshold (share of episodes with one naming) and the minimum episodes per pair.
+4. **D4:** whether to report HDI-ROPE alongside TOST.
+
 ## Decisions for the pre-registration
 
 - **D1. Margin and number of pairs: decided** (proposal edit 15, option a): 35-65% with about 100
