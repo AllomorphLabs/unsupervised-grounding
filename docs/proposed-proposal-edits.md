@@ -217,3 +217,58 @@ accept or reject continuations at a probability threshold.
 
 Nothing else changes: the test, its controls and H1's falsification criterion stay as they are.
 The Word version would need the same two changes.
+
+## 14. Tighten the wording of eight background citations
+
+**Proposed (30 November).**
+
+**Evidence:** citation checks of every source the proposal cites in its background and related-work
+sections, against each source's verbatim text (`literature/citations/`). None of the citations is
+wrong, but several overstate or loosely gloss what the source shows. Huh et al. (2024), Bender &
+Koller's main claim and You et al. (2026) are supported as written and need no change.
+
+**Edit** (each item stands alone, so any can be taken without the others):
+
+1. *The world-model hypothesis* (Li et al., 2023). "it developed an internal board representation
+   that could be edited to change its predictions" becomes "it developed an internal board
+   representation, read out by nonlinear probes, that could be edited to change its predictions".
+   The probes that worked were two-layer; linear probes mostly failed.
+2. *The Platonic Representation Hypothesis* (Gröger et al., 2026). "Once similarity measures are
+   calibrated for model scale" becomes "Once similarity measures are calibrated for model width and
+   depth". Optionally add after the sentence: "The authors present this as refining the hypothesis
+   rather than refuting it."
+3. *The form-versus-meaning objection* (Piantadosi & Hill, 2022). "conceptual role, the relations
+   between words" becomes "conceptual role, the relations between a system's internal
+   representations".
+4. *The structuralist limit* (Newman, 1928). "Newman (1928) observed that pure structure is nearly
+   empty unless its relations are fixed. Where they are fixed, structure still determines its
+   referents only up to isomorphism" becomes "Newman (1928) observed that knowing only that some
+   relations have a given structure tells you nothing beyond how many things there are. Even where
+   the relations are fixed, structure determines its referents only up to isomorphism, the standard
+   reading of his definition of sameness of structure". The second point is a gloss; Newman never
+   uses the word "isomorphism".
+5. *Relation to prior work*, world-representations row. "Models trained on form encode world state,
+   found with supervised probes; probes can over- or under-report it" becomes "Models trained on
+   form encode world state, found with supervised probes; a linear probe can miss what a nonlinear
+   one finds (Li et al., 2023; Li, Nye & Andreas, 2021), and a probe can report structure it learned
+   itself (Jin & Rinard, 2024)". Under-reporting is shown by Li et al. (2023) and Li, Nye & Andreas
+   (2021); over-reporting only by Jin & Rinard (2024). Li, Nye & Andreas study pretrained, fine-tuned
+   models.
+6. *Relation to prior work*, representational-convergence row: no change needed beyond item 2.
+7. *Relation to prior work*, unsupervised-translation row. "Works when spaces are near-isomorphic;
+   fails when they are not" becomes "Works without parallel data between related languages and
+   comparable corpora; fails for distant languages, mismatched domains or different embedding
+   methods, where the spaces are less alike in shape (Søgaard, Ruder & Vulić, 2018)". Only Søgaard et
+   al. show failure, and they measure similarity of shape spectrally, not as isomorphism; Conneau,
+   Lample and Artetxe state no such condition. (Artetxe et al. also seed their mapping with an
+   automatically generated list of numerals.)
+8. *Relation to prior work*, meaning-from-form row. "Argument and evidence on whether text-only
+   models acquire meaning" becomes "Arguments (Bender & Koller; Piantadosi & Hill) and evidence
+   (Abdou et al.; Patel & Pavlick) on whether text-only models acquire meaning; the evidence maps
+   models to grounded spaces using paired examples". Abdou et al. fit a linear map on paired colour
+   terms; Patel & Pavlick use about 20 paired examples in context.
+9. *Relation to prior work*, structural-realism row. "Structure determines its referents only up to
+   isomorphism" becomes "Pure structure says nothing beyond how many things there are; with the
+   relations fixed, it determines referents only up to isomorphism".
+
+The Word version would need the same changes.

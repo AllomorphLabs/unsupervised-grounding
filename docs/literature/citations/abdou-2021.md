@@ -1,0 +1,17 @@
+# Citation check: Abdou et al. (2021)
+
+- **Read:** full text of the CoNLL 2021 PDF (downloaded from the ACL Anthology, converted with pdftotext); main text pp. 109-117, appendices skimmed only.
+- **Link checked:** the link works (https://aclanthology.org/2021.conll-1.9.pdf returns the PDF).
+
+## Claims
+
+### 1. "Argument and evidence on whether text-only models acquire meaning" (related-work row "Meaning from form (...; Abdou et al., 2021)")
+- **Verdict:** Supported with a caveat
+- **Evidence:** "To explore this question, we conduct a thorough case study on color." (Abstract) and "Our results and analyses present empirical evidence of topological alignment between text-based color term representations and perceptual color spaces." (Section 7, Outlook). The paper links this to the Bender and Koller debate: "With respect to the debate started by Bender and Koller (2020), we hope that this work offers a modest step towards furthering our understanding of the kinds of "meaning" we expect language models to acquire". Finding, briefly: BERT, RoBERTa and ELECTRA colour-term embeddings (English, 18 common terms) align significantly with the CIELAB perceptual colour space, "demonstrating that some approximation of perceptual color space topology can indeed be learned from text alone" (Section 1); larger models align better, and simple PMI statistics and fastText also show some alignment, though "large-scale language model pretraining (e.g., BERT) encodes the topology markedly better" (Section 1).
+- **How the two spaces are compared (both use paired data):** (a) Representational Similarity Analysis: Kendall's tau between the similarity matrices of the colour-term embeddings and of CIELAB centroids, with one point per colour term in each space ("This results in N parallel points in the color term embedding and perceptual color spaces", Section 3). (b) A supervised, lasso-regularised linear map from term embeddings to CIELAB: "We train regularised linear regression models to map from color term embedding space ... to CIELAB space" (Section 3), scored by cross-validated explained variance and by "probe selectivity" against a random-relabelling control task. The correspondence between terms and colours is given by human naming data (Lindsey and Brown lexicon), so the comparison is paired, not unsupervised. RSA needs no fitted map but still needs the term-to-colour pairing.
+- **Suggested wording:** "Evidence that text-only models encode perceptual (colour) structure: language-model colour-term representations align with the CIELAB colour space, measured with representational similarity and a linear map fitted on paired colour terms and colour chips". Do not describe it as an argument about meaning in general, and note that it uses paired term-colour data, unlike this project.
+
+## Anything else the proposal should know
+- The paper is a case study on English colour terms only, and the authors hedge: it "offers a modest step" on "the kinds of "meaning" we expect language models to acquire" (Section 7).
+- The authors tried vision-and-language models and found no gain: "finding no major differences in results from the text-only models presented in this study." (Section 6, preliminary experiment).
+- The authors list Anders Søgaard as the last author; author order in the proposal should read Abdou, Kulmizev, Hershcovich, Frank, Pavlick, Søgaard (matches the task's reference).
