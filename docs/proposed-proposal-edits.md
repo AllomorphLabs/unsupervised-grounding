@@ -301,7 +301,7 @@ pre-registration. The Word version would need the same change.
 
 ## 16. Say what classic decipherment assumes is known
 
-**Proposed (30 November).**
+**Applied (30 November):** accepted by Shane.
 
 **Evidence:** citation checks of Knight et al. (2006), Snyder, Barzilay & Knight (2010) and Ravi &
 Knight (2011) against their verbatim text (`literature/citations/`). All three are correctly cited
@@ -323,7 +323,7 @@ The Word version would need the same change.
 
 ## 17. A cross-modal identifiability result, and two precedents for structured confusions
 
-**Proposed (30 November).**
+**Applied (30 November):** accepted by Shane. Also applied to the "Different modalities" bullet of *What is already proven* and to *What is new*, and to CLAUDE.md and the project page.
 
 **Evidence:** the final novelty sweep (`literature/searches/`) and a close reading of Balestriero &
 LeCun (2026) (`literature/reports/34-balestriero-lecun-2026.md`, quotes verbatim).
