@@ -63,8 +63,9 @@ against about 11.8% for pair 2 at the start of 28 November. The method is frozen
 chose the true reading up to the twins' order and decodes 80.5% exactly up to that symmetry**
 (entry 112). **On fresh grid pair 4 it chose the true reading, twins in the true order this
 time, and decodes 77.4% exactly** (entry 113); the runner-up was the mirror image of the path.
-**With no trained model (the co-occurrence control) the same search decodes 0.2% on pair 3**
-(entry 114); the lookup-table control is next.
+**With no trained model (the co-occurrence control) the same search decodes 0.2% on pair 3 and
+0.03% on pair 4; with a lookup table in place of the world model it decodes 74.7% on pair 3**
+(entry 114). Pair 4's lookup-table control is running.
 
 | Step | Pair 1 | Pair 2 | Entry |
 |---|---|---|---|
@@ -3142,7 +3143,7 @@ trained models, none tuned on or looked at.
   glass 91.7%, stone 98.4%, apple 99.0%. As on pair 3, no fact is weak; the glass and the places
   are the main sources of whole-frame errors.
 
-**114. The grid controls on fresh pair 3: with no trained model, grid video decodes 0.2%.**
+**114. The grid controls on fresh pairs 3 and 4: with no trained model, grid video decodes almost nothing; a lookup table in place of the world model costs about 6 points.**
 - *Why:* the pilot gate asks that alignment beat the co-occurrence baseline, and every main result
   needs the lookup-table control beside it (proposal, Controls). Entry 53 ran both on state
   vectors; neither had run on grid video, so entries 112-113 had nothing to be compared with.
@@ -3166,10 +3167,29 @@ trained models, none tuned on or looked at.
   **80.5%** for the method on the same pair (entry 112). Every finalist decodes under 0.2%. Per
   fact: places 31-32%, hunger 66-70%, objects 18-21%, against chance rates (shuffled predictions)
   of 26-27%, 55-56% and 11-17%: a little above chance, far below the method's 92-99.5%.
-- *Result, lookup-table control:* [TBD]
+- *Result, lookup-table control on pair 3* (8.7 hours;
+  `runs/pilot-grid-facts/pair-003/analysis/score-decipher-counts.json`): it selects the true
+  reading, with the twins in the true order, by 0.85 in selection score (53.15 against 52.30), and
+  decodes **74.7%** of sentences exactly (74.7% up to the twins' order), against **80.5%** for the
+  method. Per fact: places 94.0% and 96.2%, hunger 97.1% for both twins, glass 89.2%, stone 96.6%,
+  apple 98.2%, each a little below the method's (92-99.5%).
+- *Result, co-occurrence control on pair 4* (38 minutes;
+  `runs/pilot-grid-facts/pair-004/analysis/score-decipher-baseline.json`): the selected reading
+  decodes **0.03%** exactly (chance 0.006%), against **77.4%** for the method (entry 113). Every
+  finalist decodes under 0.25%. Per fact: places 24.5-24.9%, hunger 65-68%, objects 17.5-21.3%,
+  against chance rates of 26-27%, 53-54% and 12-18%.
+- *Result, lookup-table control on pair 4:* [TBD]
 - *Meaning so far:*
   - **On grid video, as on state vectors (0.8%, entry 53), the co-occurrence control decodes almost
     nothing.** The pilot gate's comparison holds on a fresh grid pair: the method's 80.5% comes
-    from the trained models, not from the search or from raw word and frame statistics.
+    from the trained models, not from the search or from raw word and frame statistics. Pair 4
+    repeats it (0.03% against 77.4%), so the gate's comparison holds on both fresh grid pairs.
+  - **The trained world model adds about 6 points over a lookup table** on pair 3 (80.5% against
+    74.7%), within the range the state vectors gave (2.7-10.9 points, entry 53). As the proposal
+    expects, a world this small lets a table of counted changes see almost every situation; richer
+    worlds should widen the gap. Without the language model as well, the search decodes nothing.
+  - The lookup-table search named the twins the right way round on pair 3, where the method's
+    search had swapped them. Two searches of one pair aren't independent samples of the swap rate,
+    but the result fits ties that can fall either way.
   - Its selection scores barely separate its readings (-3.83 to -3.88 against the method's spread
     of 51.8 to 53.4 on this pair), so raw statistics give the search little to choose by.
