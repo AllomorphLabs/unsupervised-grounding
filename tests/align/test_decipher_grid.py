@@ -283,3 +283,19 @@ def test_fork_variants_gives_exactly_the_same_search(pair):
     assert len(scores) == 4 and scores == scores0
     a, b = plain["finalists"][0], forked["finalists"][0]
     assert a["score_seeds"] == b["score_seeds"] and a["variant"] == b["variant"]
+
+
+def test_reseed_top_refits_the_leading_finalists_and_keeps_the_better_fit(pair):
+    """Decision 37: the leading finalists are fitted again from the next seed; each keeps the fit
+    its selection score prefers, and the others are untouched (CPU)."""
+    base = replace(TINY, screen=0, shortlist=2)
+    logs, logs0 = [], []
+    plain = decipher_pair(pair, base, "cpu", name="once", log=logs0.append)
+    again = decipher_pair(pair, replace(base, reseed_top=1), "cpu", name="twice", log=logs.append)
+    lead = max(range(2), key=lambda i: plain["finalists"][i]["score"])
+    other = 1 - lead
+    assert sum(f"finalist {lead + 1}: seed {base.seed + 1} scores" in s for s in logs) == 1
+    assert again["finalists"][other] == plain["finalists"][other]
+    second = again["finalists"][lead]
+    assert second["score"] >= plain["finalists"][lead]["score"]
+    assert second["seed"] in (base.seed, base.seed + 1)

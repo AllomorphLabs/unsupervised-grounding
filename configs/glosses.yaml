@@ -54,6 +54,11 @@ eat:
 - eaten
 - eating
 - eats
+forge:
+- forge
+- forges
+- smithies
+- smithy
 glass:
 - glass
 - glasses
@@ -87,9 +92,33 @@ hungry:
 - hungry
 - starve
 - starving
+key:
+- key
+- keys
+lamp:
+- lamp
+- lamps
+orchard:
+- grove
+- groves
+- orchard
+- orchards
+- plantation
+- plantations
+- woodlet
+- woodlets
+plum:
+- plum
+- plums
+quay:
+- quay
+- quays
 river:
 - river
 - rivers
+square:
+- square
+- squares
 stone:
 - rock
 - rocks

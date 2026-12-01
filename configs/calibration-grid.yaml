@@ -1,0 +1,9 @@
+# The calibration world (decision 33) as grid video: one pair, used only to check the re-frozen
+# method before the main conditions (proposal: tuned on the pilot, checked on a separate world).
+world: calibration
+episodes: 50000  # per stream
+min_len: 20
+max_len: 60
+held_out: 0.1
+recap: 0.1
+observation: grid

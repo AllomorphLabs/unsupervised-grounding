@@ -15,11 +15,20 @@ places:
   bush: {sense: omw-en-13112664-n, extra: [berry, berries]}  # where agents feed
   cave: {sense: omw-en-09238926-n}
   hill: {sense: omw-en-09303008-n}
+  # The calibration world (decision 33)
+  square: {sense: omw-en-08619620-n}  # an open area where streets meet
+  orchard: {sense: omw-en-03463832-n}  # where agents feed
+  quay: {sense: omw-en-04033082-n}
+  forge: {sense: omw-en-03383646-n}  # the smith's workplace
 
 objects:
   glass: {sense: omw-en-03438257-n}  # drinking glass
   stone: {sense: omw-en-09416076-n}
   apple: {sense: omw-en-07739125-n}
+  # The calibration world (decision 33)
+  lamp: {sense: omw-en-03636248-n}
+  plum: {sense: omw-en-07751451-n}  # the fruit
+  key: {sense: omw-en-03613294-n}  # opens a lock
 
 verbs:
   be: {sense: omw-en-02655135-v, extra: [is, are, was, were, been, am]}  # be somewhere
