@@ -42,6 +42,7 @@ Status is **Decided** (code follows it), **Proposed** (current plan, not yet con
 | 34 | Pre-registration on OSF, with outside feedback sought separately | Decided |
 | 35 | Spare words: matchings with one more or one fewer thing-word than things | Decided |
 | 36 | The language model trains for a fixed 50,000 steps, not a time limit | Decided |
+| 37 | The two leading finalists are fitted again from a second seed | Decided |
 
 ## 1. Python 3.15, PyTorch, uv
 
@@ -412,3 +413,9 @@ The overlap sweep (H4) has streams that name different things: at level 2 the la
 The language model's training was capped at 60 minutes and always stopped there, partway through its 150,000-step schedule: 42,594 steps on grid pair 3, 50,823 on lured pair 1. So the model depended on how fast the GPU ran: a speed-up would have given more steps and a different model, and a busier GPU fewer steps and a weaker one, and a rerun from the same config, seeds and commit needn't give the same model.
 
 **Decided (Shane):** the frozen method trains the language model for a fixed 50,000 steps, stopping partway through the same 150,000-step learning-rate schedule, which keeps it closest to the models the method was tuned on (`configs/lang-50k-steps.yaml`; `schedule_steps` in the training config). The time limit stays only as a guard that is never reached. Training speed-ups then save time without changing the model.
+
+## 37. The two leading finalists are fitted again from a second seed
+
+A single fit can lock onto a wrong reading of one fact from a bad start and never recover: on tuning pair 1 the plain variant reached 85.2% from seed 0 and 20.0% from seed 1 (entry 116). A search's four variants are only two independent fits per finalist, since forking continues variants 3 and 4 from 1 and 2. In the frozen search on fresh pair 4, the true reading would have lost to its mirror image by 0.05 had its edits path drawn a bad seed. A seed failure that hands the search a mirror reading would look like a symmetry confusion, which is what H3 counts.
+
+**Decided (Shane):** after the finalists are fitted, the two with the highest selection scores are fitted again, every variant, from the next seed, and each keeps the fit its selection score prefers (`reseed_top: 2`; off by default). A true reading among the leaders then loses only if both its seeds fail. It costs about 1.1 hours a grid search. Confirmed with full searches on tuning pairs 1 and 2 before the method is re-frozen (decision 32).

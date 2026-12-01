@@ -145,6 +145,9 @@ class DecipherConfig:
     # Word counts added up in a fixed order on the GPU (decision 32). Its atomic additions finish
     # in any order, so without this a fit doesn't reproduce itself from the same seeds (entry 116).
     deterministic: bool = False
+    # How many of the leading finalists (by selection score) are fitted again from the next seed,
+    # each keeping the fit its selection score prefers (decision 37).
+    reseed_top: int = 0
     split_weakest: int = 0  # facts of smallest effect to try (0: those below a quarter of median)
     # Also try every appearance unit of every thing, whatever its effect size (entry 92).
     split_looks: bool = False
@@ -1909,14 +1912,20 @@ def decipher_pair(
         "finalists' raw-count mismatch: "
         + "; ".join(f"{D.count_mismatch(m):.4f}" for m in finalists)
     )
-    rows = []
-    for i, m in enumerate(finalists):
+
+    def fit_variants(i: int, m, seed: int):
+        """Fit each variant of finalist ``i`` from ``seed``; the one its selection score prefers."""
         best = None
         done: list[tuple[DecipherConfig, Path]] = []  # variants fitted so far, and their states
+        again = f", seed {seed}" if seed != cfg.seed else ""
         for j, v in enumerate(cfg.fit_variants or [{}]):
-            D.cfg = replace(cfg, **v)
+            D.cfg = replace(cfg, seed=seed, **v)
             D._edit_plan = None  # edit proposals depend on the settings
-            tag = f" (variant {j + 1}/{len(cfg.fit_variants)}: {v})" if cfg.fit_variants else ""
+            tag = (
+                f" (variant {j + 1}/{len(cfg.fit_variants)}: {v}{again})"
+                if cfg.fit_variants
+                else ""
+            )
             log(f"finalist {i + 1}/{len(finalists)}: fitting{tag}")
             f = make_fit(D, m)
             start = _fork_from(D.cfg, done) if cfg.fork_variants else None
@@ -1924,7 +1933,7 @@ def decipher_pair(
                 log(f"    starting from an earlier variant's state ({start.name})")
             f.fit(batches["fit"], log, resume=start)
             if cfg.fork_variants:
-                saved = out / f"fork-{i}-{j}.pt"
+                saved = out / f"fork-{i}-{seed}-{j}.pt"
                 torch.save(
                     {"iteration": D.cfg.iterations, "state": f.learned(), "config": asdict(D.cfg)},
                     saved,
@@ -1940,30 +1949,59 @@ def decipher_pair(
                 _free_gpu()
         for _, saved in done:
             saved.unlink(missing_ok=True)
+        D.cfg = cfg
+        D._edit_plan = None
+        return best
+
+    def keep(i: int, m, best, seed: int) -> dict:
+        """Decode the score episodes with finalist ``i``'s chosen fit and save it."""
         f, own, variant = best
-        D.cfg = replace(cfg, **variant)
+        D.cfg = replace(cfg, seed=seed, **variant)
         D._edit_plan = None
         frames, positions = f.decode(batches["score"])
         torch.save(f.state(), out / f"finalist-{i}.pt")
         np.savez_compressed(out / f"finalist-{i}.npz", frames=frames, positions=positions)
-        rows.append(
-            {
-                "finalist": i,
-                "matching": asdict(m),
-                "count_mismatch": D.count_mismatch(m),
-                "score": float(np.mean(own)),
-                "score_seeds": own,
-                "variant": variant,
-            }
-        )
         D.cfg = cfg
         D._edit_plan = None
-        del f
+        return {
+            "finalist": i,
+            "matching": asdict(m),
+            "count_mismatch": D.count_mismatch(m),
+            "score": float(np.mean(own)),
+            "score_seeds": own,
+            "variant": variant,
+            "seed": seed,
+        }
+
+    rows = []
+    for i, m in enumerate(finalists):
+        best = fit_variants(i, m, cfg.seed)
+        rows.append(keep(i, m, best, cfg.seed))
+        own = best[1]
+        del best
         _free_gpu()
         log(
             f"finalist {i + 1}/{len(finalists)}: selection score {np.mean(own):.4f} "
             f"(seeds {own[0]:.4f}, {own[1]:.4f}) ({time.time() - t0:.0f}s)"
         )
+    # A fit can lock onto a wrong reading of one fact from a bad start and never recover, so the
+    # leading finalists are fitted again from another seed and keep whichever fit their selection
+    # score prefers (decision 37): a true reading then loses only if both seeds fail.
+    for i in np.argsort([-r["score"] for r in rows])[: cfg.reseed_top]:
+        i = int(i)
+        seed = cfg.seed + 1
+        best = fit_variants(i, finalists[i], seed)
+        score = float(np.mean(best[1]))
+        if score > rows[i]["score"]:
+            rows[i] = keep(i, finalists[i], best, seed)
+            log(f"finalist {i + 1}: seed {seed} scores {score:.4f}, kept ({time.time() - t0:.0f}s)")
+        else:
+            log(
+                f"finalist {i + 1}: seed {seed} scores {score:.4f}, against {rows[i]['score']:.4f};"
+                f" the first fit kept ({time.time() - t0:.0f}s)"
+            )
+        del best
+        _free_gpu()
     selected = int(np.argmax([r["score"] for r in rows]))
     summary = {
         "selected": selected,
