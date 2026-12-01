@@ -371,7 +371,7 @@ models of the same data" framing and would need the same qualification; so would
 
 ## 19. Zero-pair alignment fails on real modalities: a new result that sharpens the case for H2
 
-**Proposed (1 December):** for Shane's approval.
+**Applied (1 December):** accepted by Shane.
 
 **Evidence:** Balestriero & LeCun (2026b), "Platonic Reasoning: Open-World Multimodal Reasoning
 Without Training on Paired Data", arXiv 2611.41696 (30 November 2026), read in full
