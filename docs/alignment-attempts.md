@@ -20,7 +20,7 @@ taught us.
 
 ## Where we are now
 
-*(Updated as the work moves on. Last updated after experiment 112.)*
+*(Updated as the work moves on. Last updated after experiment 115.)*
 
 **Phase 3, grid video and state vectors with nothing hand-written (entries 56-106).**
 - Both observation formats find their structure from their own statistics, and the words'
@@ -66,6 +66,9 @@ time, and decodes 77.4% exactly** (entry 113); the runner-up was the mirror imag
 **With no trained model (the co-occurrence control) the same search decodes 0.2% on pair 3 and
 0.03% on pair 4; with a lookup table in place of the world model it decodes 74.7% on pair 3
 and 72.1% on pair 4** (entry 114): the trained world model adds about 5-6 points.
+**Forking the long fit variants from the short ones makes a grid search 1.8 times cheaper with
+the same results; stopping split trials early and reusing the normaliser both fail; a full fit
+on the GPU drifts by up to about 0.5 in selection score between runs** (entry 115).
 
 | Step | Pair 1 | Pair 2 | Entry |
 |---|---|---|---|
@@ -3198,3 +3201,66 @@ trained models, none tuned on or looked at.
     but the result fits ties that can fall either way.
   - Its selection scores barely separate its readings (-3.83 to -3.88 against the method's spread
     of 51.8 to 53.4 on this pair), so raw statistics give the search little to choose by.
+
+**115. A cheaper grid search (decision 32): fork the long fit variants from the short ones (1.8 times faster, same results); stopping split trials early and reusing the normaliser both fail.**
+- *Why:* a full grid search takes 8-9 hours on one pair, and the main conditions need many. The
+  speed-ups had to leave the result meaningfully the same, keep all four fit variants, and be
+  checked on CPU before GPU, on tuning pairs 1 and 2 only.
+- *Do the four fit variants matter?* Each variant fitted alone under the true matching on a tuning
+  pair (`configs/tuning/one-variant-*.yaml`). Pair 1: plain 85.2% (the four-variant search's pick
+  gave 86.0%, entry 111), agent-only edits 55.0%, both changes 48.7%. Pair 2: agent-only edits
+  67.0%, against 83.2% for the variant its selection score prefers (both changes). Each pair needs
+  a different variant, so dropping variants would cost accuracy; all four stay.
+- *Where the time goes* (a profile of one fit on pair 2, `runs/queue/profile-split-pair2.prof`):
+  the split step is 73% of the fit, and 98% of the split step is one function, the latent model's
+  log-likelihood (`latent._loglik`), which is arithmetic on the GPU rather than waiting or
+  overhead.
+- *Stopping hopeless split trials early.* Every split trial's score at every fitting round was
+  recorded (`LATENT_TRACE`, resumed from pair 1's saved state before the split step, for the
+  agent-only-edits and both-changes variants): 384 trials, 44 accepted, 16,836 rounds. A rule stops
+  a trial once even a large multiple of the gain its recent rounds suggest is still to come can't
+  lift it past the score to beat (`scripts/diagnostics/early_stop_rules.py`). No rule tried is
+  safe: even at 1,000 times the predicted gain, 8 trials that went on to be accepted would have
+  been stopped. Accepted trials often climb slowly and then jump; the most extreme needed a factor
+  of 4,225 to survive. **Ruled out.**
+- *Reusing the normaliser* (`LATENT_REUSE=1`): at the true temperature, `_loglik` computes the
+  responsibilities from the log-likelihood it has just computed instead of a second log-sum-exp.
+  Equal in exact arithmetic, not in rounding. On pair 1 (agent-only edits, resumed before the
+  split): 23% faster (900 s against 1,170 s for the fit), 56.5% against 55.0%, final split score
+  112.521991 against 112.521927, but 24 of 192 trials were accepted differently. The committed
+  code run twice from the same saved state gives bit-identical trials, decisions and scores
+  (`runs/traces/trace-edits-pair1.jsonl`, `repeat-edits-pair1.jsonl`), so the difference is the
+  change, not noise. **A method change: off, and not used.**
+- *Forking the long variants* (`fork_variants`): variants 3 and 4 are variants 1 and 2 run for 19
+  iterations instead of 16, with exact objects switched on from iteration 16. Their first 16
+  iterations are the same computation, so each now continues from its short twin's saved state.
+  Exact on the CPU (a test compares all four variants' selection scores). On the GPU, pair 2 with
+  its true matching only (`configs/tuning/fork-check-{off,on}.yaml`):
+
+  | Variant | Forking off | Forking on |
+  |---|---|---|
+  | 1: plain (never forked) | 52.0148 | 52.2907 |
+  | 2: agent-only edits (never forked) | 52.7640 | 52.2786 |
+  | 3: exact objects from 16 (forked from 1) | 52.5874 | 53.0826 |
+  | 4: both (forked from 2) | 52.6340 | 52.8821 |
+  | Time | 6,480 s | 3,625 s (1.79 times faster) |
+
+  Variants 1 and 2 run the same code in both runs, yet differ by up to 0.49: a full fit on the GPU
+  doesn't reproduce itself. The two logs agree to the last digit for two iterations and part at
+  the fourth decimal in iteration 3 (-5.3626 against -5.3624); by the split step the gap is 1.4
+  (112.15 against 113.53). A fit resumed from a saved state does reproduce exactly (above), so
+  the drift comes from the early iterations. The forked variants differ by no more than the
+  unforked ones. **Exact in method, adopted:** `configs/tuning/frozen-spare-words-fast.yaml` is
+  `frozen-spare-words.yaml` with forking on, and the overlap test pair's search (decision 35)
+  runs with it.
+- *Meaning:*
+  - **Forking makes a grid search about 1.8 times cheaper with nothing else changed.** It belongs
+    in the re-frozen method (decision 32).
+  - **A full fit on the GPU doesn't reproduce itself,** by up to about 0.5 in selection score on
+    one pair, enough here to change which variant was chosen (variant 2 in one run, 3 in the
+    other). The variants are often closer together than that. Results must be read across
+    independent pairs, as the proposal already requires, never to the fourth decimal of one run.
+    Where the early-iteration drift comes from is not yet known.
+  - The split step's arithmetic is now the cost to attack; ideas not yet tried include merging
+    `_loglik`'s steps into fewer GPU operations, which must stay exact to be used without a
+    method test.
