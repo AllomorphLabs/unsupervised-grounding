@@ -134,9 +134,18 @@ class LanguageModel(nn.Module):
     def _anchors(self, tokens: torch.Tensor, per_episode: int = 16):
         """Sentence ends to train the summary at: random ones while training, evenly
         spaced ones otherwise, so validation loss is deterministic."""
+        # Every episode's sentence ends are found at once and read on the host, then cut per
+        # episode on the device. Finding them episode by episode made the CPU wait for the GPU
+        # once per episode in every training step (decision 32). The ends, their order and the
+        # random draws are the same as found one by one.
+        found = torch.nonzero(tokens == self.anchor)  # (episode, position), row-major order
+        counts = torch.bincount(found[:, 0], minlength=tokens.shape[0]).tolist()  # one wait
+        all_ends = found[:, 1]
         rows, cols = [], []
+        start = 0
         for b in range(tokens.shape[0]):
-            ends = torch.nonzero(tokens[b] == self.anchor).flatten()
+            ends = all_ends[start : start + counts[b]]
+            start += counts[b]
             if len(ends) == 0:
                 continue
             if len(ends) > per_episode:
