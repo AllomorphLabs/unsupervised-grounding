@@ -3332,3 +3332,56 @@ trained models, none tuned on or looked at.
     counts in a fixed order; that makes reruns from a config, seeds and commit exact again.
   - Every exact change is on by default (the plain code paths remain for the CPU and for checks);
     the three method options are off by default and enter only with the re-freeze.
+
+**117. The re-freeze: the sorted sampler fails its test; a second seed for the leading finalists (decision 37); confirmations and the calibration world.**
+- *Why:* entry 116 left two method options under test (the sorted sampler, length batching) and
+  showed single fits are fragile. The method had to be settled, confirmed on tuning pairs, and
+  checked on the calibration world before the pre-registration is published.
+- *Single fits are a lottery on pair 1:* the plain variant under the true matching, committed
+  sampler, seeds 0, 1 and 2: 85.2%, 20.0% and 19.1% (selection scores 53.14, 50.53, 50.79). The
+  fits that fail lose one fact for good (A's place, or B's hunger). The selection score tells them
+  apart. With the sorted sampler, seeds 0 and 1: 53.0% (52.47) and 20.0% (50.59).
+- *A bad seed can cost a search its true reading:* a finalist's four variants are two independent
+  fits (forking continues variants 3 and 4 from 1 and 2). In the frozen search on fresh pair 4
+  (entry 113), the true reading's plain path (53.78, 54.37) would have lost to the mirror image
+  (54.42) had its edits path failed; on pair 3 it would still have won (by 0.29). A seed failure
+  that hands the search the mirror would look like a symmetry confusion, which H3 counts. Hence
+  decision 37 (Shane): the two leading finalists are fitted again from a second seed
+  (`reseed_top: 2`, about 1.1 hours a search).
+- *The sorted sampler* (pair 2, true matching, four variants; scored):
+
+  | Run | Selection score | Exact up to symmetry |
+  |---|---|---|
+  | Committed sampler, run 1 (`fork-check-off`) | 52.76 | 71.3% |
+  | Committed sampler, run 2 (`fork-check-on`) | 53.08 | 70.2% |
+  | Sorted sampler (`sorted-fork-check`) | 52.91 | 64.3% (B's hunger 0.75) |
+
+  The agreed rule (Shane) was to adopt it only if its accuracy and selection score fell within
+  the two baseline runs' spread. Its selection score does, its accuracy is 6 points below, so it
+  is left out, though seed-like chance can't be ruled out from one run. It would have saved about
+  70 GPU-hours.
+- *The GPU drift is fixed:* two 4-iteration fits with `deterministic: true` give bit-identical
+  saved states (all 5 tensors) and the same selection score (-4.8145 both), in 122-123 s against
+  121 s without; two without differ in every tensor. On in the re-frozen configs.
+- *Length batching* (`sort_episodes`, the same test, `sortonly-fork-check`): selection score
+  52.92, within the spread; exact up to symmetry 62.9%, below it (B's hunger 0.745 again). Left
+  out by the same rule. Both changes only alter the filter's random paths, and both reached the
+  same partial reading of B's hunger near 63-64%, so pair 2's four-variant result itself depends on
+  chance and the two baseline runs may have been the lucky ones; the seed fragility decision 37
+  addresses. The frozen grid config is `configs/grid-frozen-v2.yaml` without either option.
+- *Gates, fixed before any of their results (Shane, 1 December, 14:30):*
+  - Overlap pair (`confirm-v2` on `pilot-grid-overlap-facts` pair 1): passes if the selected
+    reading matches every observed thing and place correctly and leaves the stone's word
+    unmatched. Accuracy reported, not gated.
+  - Tuning pair 1 (`confirm-v2`): passes if the search selects the true reading (up to the
+    agents' swap). Accuracy reported, not gated: a first version also required 80%, which seed
+    luck alone could fail (about one seed in three succeeds on this pair), and the gate is there to
+    catch a broken method.
+  - Both pass: the calibration searches are released. Either fails: they stay held, and the
+    failing confirmation is rerun with the previous frozen config (`tuning/frozen-spare-words-fast`)
+    as a diagnostic.
+  - State vectors (lured pair 0): pass if the search selects the true reading; gates only the
+    state-vector freeze.
+  - Calibration check (calibration pairs 0-2, the frozen grid config): passes if the frozen method
+    selects the true reading (up to symmetry) on at least 2 of the 3 pairs. Failing it blocks
+    registration until the cause is understood.
