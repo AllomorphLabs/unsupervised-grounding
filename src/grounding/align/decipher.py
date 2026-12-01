@@ -719,10 +719,13 @@ class Fit:
         ep_m = ep.repeat_interleave(M, 0)  # the episode of each candidate
         edits_on = cfg.edit_proposals and hasattr(D, "edits")
         focus = (self.sig / self.sig.sum()).tolist() if hasattr(self, "sig") else None
+        # Which steps have any real sentence, read once rather than waiting for the GPU at every
+        # step (decision 32).
+        any_real = real.any(1).tolist()
         for t in range(1, Tm):
-            rt = real[t][ep]
-            if not rt.any():
+            if not any_real[t]:
                 continue
+            rt = real[t][ep]
             un = L == 1
             any_un = bool(un.any())  # one wait for the GPU per step, not five
             if any_un:
@@ -844,8 +847,12 @@ class Fit:
             at = L.clamp(max=D.ctx - 1)
             hist[ar, at] = torch.where(mv[:, None], newf, hist[ar, at])
             first = mv & un
-            if first.any():
-                traj[first, :t] = hist[first, 0][:, None].to(torch.uint8)
+            # A particle's first move: its path so far is its start frame. Written with a mask
+            # rather than after checking whether any particle moved first, which made the CPU
+            # wait for the GPU at every step (decision 32). The values written are the same.
+            traj[:, :t] = torch.where(
+                first[:, None, None], hist[:, 0][:, None].to(torch.uint8), traj[:, :t]
+            )
             L = L + mv.long()
             traj[:, t] = newf.to(torch.uint8)
             moved_t[:, t] = mv
@@ -889,6 +896,12 @@ class Fit:
         N = self.D.cfg.particles
         for b, traj, mv in paths:
             Be = b.real.shape[1]
+            # The real sentences, as an index made once per batch: selecting with the mask itself
+            # made the CPU wait for the GPU six times for every path (decision 32). An index
+            # from the mask picks the same elements in the same order.
+            keep = torch.nonzero(b.real.T, as_tuple=True)
+            tok_k = b.tok.permute(1, 0, 2)[keep]
+            z_k = b.z.permute(1, 0, 2)[keep] if b.z is not None else None
             for k in range(self.D.cfg.update_paths):
                 one = torch.arange(Be, device=self.D.dev) * N + k
                 tr, m_ = traj[one].float(), mv[one]
@@ -902,15 +915,14 @@ class Fit:
                     prev = tr.gather(1, (last - 1).clamp(min=0)[..., None].expand_as(tr))
                     prev = torch.where((last > 0)[..., None], prev, tr)
                     m_ = (prev != tr).any(-1)
-                keep = b.real.T
                 cur = tr[keep]
                 yield (
-                    b.tok.permute(1, 0, 2)[keep],
+                    tok_k,
                     prev[keep],
                     cur,
                     m_[keep],
                     self.D.actor_word(cur, self.places_t),
-                    b.z.permute(1, 0, 2)[keep] if b.z is not None else None,
+                    z_k,
                 )
 
     def update(self, paths, it: int) -> None:
@@ -1149,6 +1161,26 @@ class Fit:
         }
 
 
+_EMIT: list = []
+
+
+def _emit_kernel():
+    """``SentenceFit``'s word probabilities in one GPU pass: ``((a + b) + c) * scale``, or 1 where
+    the position holds no word. Element-wise floating-point steps give the same result in any
+    kernel when done in the same order, and this has no multiplication followed by an addition
+    that could be fused into one rounding (decision 32). Compiled on first use."""
+    if not _EMIT:
+        from torch.cuda.jiterator import _create_jit_fn
+
+        _EMIT.append(
+            _create_jit_fn(
+                "template <typename T> T emit_p(T a, T b, T c, T s, T ok) {"
+                " return ok != T(0) ? ((a + b) + c) * s : T(1); }"
+            )
+        )
+    return _EMIT[0]
+
+
 class SentenceFit(Fit):
     """The word model with each sentence about one fact (experiment log, entry 43).
 
@@ -1215,7 +1247,15 @@ class SentenceFit(Fit):
     def emit_words(
         self, tok, prev, cur, moved, actw, views=None, rows=None, focus=None
     ) -> torch.Tensor:
-        return self._weights(tok, prev, cur, moved, actw, views, rows, focus)[0].sum(1)
+        if not tok.is_cuda:
+            return self._weights(tok, prev, cur, moved, actw, views, rows, focus)[0].sum(1)
+        # As _weights, with the word probabilities (items x features x positions) made in one
+        # pass instead of five: the same additions, multiplication and choice, in the same order,
+        # so the same numbers (decision 32). The filter calls this three times a step.
+        a, b, c, scale, ok = self._per_feature(tok, actw, moved, rows)
+        P = _emit_kernel()(a[:, None], b, c[:, None], scale[:, None], ok[:, None].to(b.dtype))
+        pi = self._focus(prev, cur, moved, views, focus)
+        return (pi * P.prod(-1)).sum(1)
 
     def start_tables(self):
         """Per position: each value's stay probability of each word (d x V+1, pad column 1)."""
