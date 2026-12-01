@@ -368,3 +368,44 @@ models of the same data" framing and would need the same qualification; so would
 
 **Edit:** *Analysis plan*, sample size: "These conditions use small, cheap worlds to keep the added compute modest" becomes "This test runs on state vectors in a small world built for it, to keep the added compute modest. Across words and pictures, the same prediction is tested by pooling the swap rate over the grid-video pairs of the other conditions, in every world where the symmetry holds in both renderings, after checking that the rate doesn't differ between those worlds."
 
+
+## 19. Zero-pair alignment fails on real modalities: a new result that sharpens the case for H2
+
+**Applied (1 December):** accepted by Shane.
+
+**Evidence:** Balestriero & LeCun (2026b), "Platonic Reasoning: Open-World Multimodal Reasoning
+Without Training on Paired Data", arXiv 2611.41696 (30 November 2026), read in full
+(`literature/reports/37-balestriero-lecun-2026b.md`, quotes verbatim).
+- The sequel to the 2026 paper the proposal cites. A frozen encoder of one modality caps how well
+  any encoder of another can align with it ("however it is trained and on however many pairs"), and
+  one linear map fitted on as few as 10 pairs then aligns the two.
+- Every result uses pairs. Their limitations: "A few pairs are needed. Without any pair,
+  distribution matching alone barely aligns the unlabeled samples of the two modalities. Retrieval
+  R@1 reaches .012 to .017 on COCO photographs and at most .003 in every other domain." The
+  distribution matching they use is Schnaus et al. (2026), which the proposal's related-work table
+  cites as matching real embeddings "with few or no pairs".
+- The ambiguity they treat is continuous: with fewer pairs than dimensions, "the pairs determine the
+  rotation only on their span". Nothing on discrete symmetries or which items get confused.
+- Their Theorem 1(ii) splits misalignment into each side's nuisance and the world both see, and when
+  one modality "only sees part of the world ... the ceiling drops through b": the
+  representation-level counterpart of H4's scoring on shared facts.
+
+**Why it matters:** it is a fresh, direct statement that zero-pair alignment of real modalities
+barely works with current methods, which makes H2 (alignment with no paired data) a more pointed
+question, and the project's zero-pair results in controlled worlds more informative. It also
+qualifies the proposal's "with few or no pairs". H3 and the novelty claim are unchanged.
+
+**Edit:**
+- *Background*, "Identifiability up to symmetry", after "agree up to a rotation.": add "A sequel
+  (Balestriero & LeCun, 2026b) shows that one linear map fitted on as few as ten pairs then aligns
+  real modalities, but reports that with no pairs, distribution matching \"barely aligns\" them."
+- *Relation to prior work*, the blind vision-language matching row, "what it shows" cell: "Real
+  vision and language embeddings can often be matched with few pairs, and when matching works can
+  be predicted from geometry; with none, distribution matching barely aligns real modalities
+  (Balestriero & LeCun, 2026b)". Add Balestriero & LeCun (2026b) to the row's sources.
+- *The pilot changed the method*, after "for the reason given above.": add "Balestriero & LeCun
+  (2026b) report the same for real modalities with no pairs."
+- *References*: add Balestriero & LeCun (2026b).
+
+The Word version would need the same changes; CLAUDE.md, the README and the website don't mention the
+blind-matching claim and need nothing.

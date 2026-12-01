@@ -174,6 +174,16 @@ Result: [TBD].
   size 20 points of accuracy above the stronger of the two controls, Holm correction across
   conditions. The lookup-table control is reported beside each
   result as what the learned world model adds; it is not part of the test.
+- **Exploratory, beside H2: a zero-pair geometric baseline.** The two models are also aligned by
+  distribution matching alone, the Wasserstein Procrustes alignment of Schnaus et al. (2026) with no
+  pairs: the language model's sentence summaries against the frame model's embeddings of the frames
+  of the observation stream. Each held-out sentence is decoded to the state of the frame its mapped
+  summary lands nearest, and scored exactly as the method is (accuracy up to symmetry). Its settings
+  are fixed on the pilot-world tuning pairs before any main condition runs, and it runs on every pair
+  on which H2 is tested. It is reported beside each H2 result and is not used to support any
+  hypothesis. Why: Balestriero & LeCun (2026b) report that with no pairs, distribution matching
+  "barely aligns" real modalities, and the pilot found the same for representation matching
+  (proposal, *The pilot changed the method*); this measures it in the project's worlds.
 - **H3, exact symmetries.** Swap rate across pairs tested for equivalence to 50% with two one-sided
   exact binomial tests, bounds 35% and 65%, α = 0.05 per side with Holm correction across the
   base world's three exact symmetries; equivalently the Clopper-Pearson interval of matching level
