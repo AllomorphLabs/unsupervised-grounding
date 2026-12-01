@@ -412,7 +412,7 @@ The overlap sweep (H4) has streams that name different things: at level 2 the la
 
 The language model's training was capped at 60 minutes and always stopped there, partway through its 150,000-step schedule: 42,594 steps on grid pair 3, 50,823 on lured pair 1. So the model depended on how fast the GPU ran: a speed-up would have given more steps and a different model, and a busier GPU fewer steps and a weaker one, and a rerun from the same config, seeds and commit needn't give the same model.
 
-**Decided (Shane):** the frozen method trains the language model for a fixed 50,000 steps, stopping partway through the same 150,000-step learning-rate schedule, which keeps it closest to the models the method was tuned on (`configs/lang-50k-steps.yaml`; `schedule_steps` in the training config). The time limit stays only as a guard that is never reached. Training speed-ups then save time without changing the model.
+**Decided (Shane):** the frozen method trains the language model for a fixed 50,000 steps, stopping partway through the same 150,000-step learning-rate schedule, which keeps it closest to the models the method was tuned on (`configs/lang-50k-steps.yaml`; `schedule_steps` in the training config). The time limit stays only as a guard that is never reached. Training speed-ups then save time without changing the model. The grid frame model, which never reached its 25-minute limit but could on a slow or busy GPU, gets the same treatment: a fixed 20,000 steps (`configs/grid-frame-model.yaml`).
 
 ## 37. The two leading finalists are fitted again from a second seed
 
