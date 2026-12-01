@@ -3385,3 +3385,11 @@ trained models, none tuned on or looked at.
   - Calibration check (calibration pairs 0-2, the frozen grid config): passes if the frozen method
     selects the true reading (up to symmetry) on at least 2 of the 3 pairs. Failing it blocks
     registration until the cause is understood.
+- *Gate 1, the overlap pair: passed* (`runs/pilot-grid-overlap-facts/pair-001/align/confirm-v2`,
+  238 minutes). The search selected finalist 4 (selection score 52.05, seed 0; the second seed
+  of the two leaders scored lower, 51.83 and 51.77, and the first fits were kept). Its reading
+  matches A, B, the glass and the apple to their own words and leaves the stone's word (`denag`)
+  unmatched (checked against the hidden key), with every place right. On the facts both worlds
+  share it decodes 62.4% of sentences exactly (chance 0.08%): places 0.96 and 0.98, glass 0.94,
+  apple 0.99, A's hunger 0.74, B's hunger 0.97. The other finalists decode 0-8%. Spare words work
+  where an entity is truly missing.

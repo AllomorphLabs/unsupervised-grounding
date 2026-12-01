@@ -1,4 +1,4 @@
-# TUNING (decision 32): fork-check-on.yaml with the sampler sorted by degree and episodes batched by length (a method test).
+# TUNING (decision 32): fork-check-on.yaml with episodes batched by length (a method test; the sorted sampler failed its test, entry 117).
 lang_model: lang-ps
 frame_model: obs-joint
 train_episodes: 256
@@ -39,5 +39,4 @@ fit_variants:
   - {exact_objects_from: 16, iterations: 19}
   - {edit_proposals: true, edit_things: movers, exact_objects_from: 16, iterations: 19}
 fork_variants: true
-sampler_order: degree
 sort_episodes: true
