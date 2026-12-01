@@ -382,6 +382,8 @@ The swap-rate equivalence test needs about 100 independent pairs per exact-symme
 
 Almost all of a grid search's time is the split step (20-27 minutes per fit), times four fit variants, times six finalists; the lookup-table control, which has the same split steps without the trained world model, took nearly as long. Two candidate speed-ups: fewer fit variants (a method change, to be checked on the tuning pairs and the calibration world), and exact speed-ups of the split step (bit-identical, measured first, per CLAUDE.md).
 
+Findings so far (experiment log, entry 115): fewer variants would cost accuracy (each tuning pair needs a different one); stopping split trials early is unsafe; reusing the normaliser changes decisions, so it is a method change; forking variants 3 and 4 from variants 1 and 2 (`fork_variants`) is exact and 1.8 times faster.
+
 **Proposed:** test both before the method is frozen for the main conditions. A 2-3x cheaper search would bring the grid conditions from about 1,700 to about 800 GPU-hours.
 
 ## 33. The main worlds: one new base world with switchable symmetries
