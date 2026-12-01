@@ -20,7 +20,7 @@ taught us.
 
 ## Where we are now
 
-*(Updated as the work moves on. Last updated after experiment 115.)*
+*(Updated as the work moves on. Last updated after experiment 116.)*
 
 **Phase 3, grid video and state vectors with nothing hand-written (entries 56-106).**
 - Both observation formats find their structure from their own statistics, and the words'
@@ -69,6 +69,9 @@ and 72.1% on pair 4** (entry 114): the trained world model adds about 5-6 points
 **Forking the long fit variants from the short ones makes a grid search 1.8 times cheaper with
 the same results; stopping split trials early and reusing the normaliser both fail; a full fit
 on the GPU drifts by up to about 0.5 in selection score between runs** (entry 115).
+**Exact speed-ups (fused split-step kernels, reused split trials, fewer waits for the GPU)
+make a grid search about 3 times cheaper; the drift comes from the word counts' atomic
+additions, which a `deterministic` setting fixes** (entry 116).
 
 | Step | Pair 1 | Pair 2 | Entry |
 |---|---|---|---|
@@ -3264,3 +3267,68 @@ trained models, none tuned on or looked at.
   - The split step's arithmetic is now the cost to attack; ideas not yet tried include merging
     `_loglik`'s steps into fewer GPU operations, which must stay exact to be used without a
     method test.
+
+**116. Exact speed-ups make a grid search about 3 times cheaper; the GPU drift comes from the word counts' atomic additions.**
+- *Why:* the main conditions run the frozen method many times, and nothing can change after
+  pre-registration, so every speed-up had to be found now (decision 32). Rule as in entry 115: a
+  change counts as exact only if it gives bit-identical results, checked against the committed
+  code (a git worktree of it) on the CPU and on the GPU at real sizes; anything else is a method
+  change. Tuning pairs only.
+- *Interruptions:* Windows Update restarted the PC at 05:47 (installing 26H2), killing the
+  overlap search on its 4th finalist (finalists 1-3 kept in `decipher-split-killed-0547`); the
+  queue runner died at 09:09 from a console interrupt and now runs hidden. The overlap search is
+  held until the method is settled.
+- *The split step* (profiled on a real step: N=13,503 summaries, K=23,183 views; one EM iteration
+  read the 2,048 x 23,183 chunk matrices about 35 times, and the GPU idled about 30% of the time):
+  - `_loglik`'s arithmetic restructured (halving moved onto the small terms; at temperature 1 an
+    intermediate reused): 113 to 88 ms a call.
+  - Repeated split trials reused: a third of the edits variant's trials on pair 1 repeated an
+    earlier one exactly (same fact, move and starting fit; 8.5% for the both variant).
+  - The M-step's three linear-algebra error checks, each a wait for the GPU, made at the wait the
+    convergence test already makes (`solve_ex`, `cholesky_ex`, `inv_ex`: the same kernels).
+  - The element-wise chains fused into three GPU kernels compiled at run time (PyTorch's
+    jiterator), with both log-sum-exps written out as `torch.logsumexp` computes them; their
+    maxima are shared exactly (adding a number rounds monotonically): 111 to 44 ms a call (2.5x).
+  - All bit-identical: on the CPU and GPU at full size, and on real data, where pair 1's split
+    step (edits variant, from its saved state) repeats the committed run's 192 trials, decisions
+    and scores exactly (`runs/traces/fused2-edits-pair1.jsonl`; fit 52.5289, 55.0% as before).
+    Its time: about 915 s committed, 295 s now (3.1x). During it the GPU is 97% busy (132 W,
+    80 C).
+- *The particle filter:* about nine waits for the GPU per sentence step removed (a Python-list
+  index in the unit views, a per-step check for real sentences, a masked write, the update's mask
+  selection), and the emissions' five element-wise passes fused into one. A filter pass from pair
+  1's saved state gives the committed code's log-likelihood and particle paths bit for bit
+  (`scripts/diagnostics/filter_exact.py`), in 30 s against 36 s. A profile of the pass
+  (`filter_profile.py`) puts 71% of its time in the frame model's sampler, 7% in its context, 6%
+  in the emissions, 5% in the edits' probabilities.
+- *The sampler:* multiplying only the sampled part of the frame isn't bit-identical (the GPU's
+  matrix library adds the terms in other groups for other lengths) and isn't faster, so it was
+  dropped (`sampler_prefix.py`). With its hidden units sorted by degree (`sampler_order:
+  degree`), each value multiplies only the units known so far: 86.9 to 52.5 ms a call (1.65x), the
+  same samples to six decimals given the same draws, but other rounding, so a method change. Under
+  test on the tuning pairs (entry 117), with `sort_episodes`: fit and selection episodes batched by
+  length, which raises the share of filter steps doing real work from 68% to 81%.
+- *Training:* the language model found its sentence ends one episode at a time, about 32 waits
+  for the GPU a step; now one, and batches are copied without waiting. 174 to 134 ms a step over
+  400 steps with two validations (1.3x); the frame model is unchanged (43 ms). The language model
+  had always stopped at its 60-minute limit (42,594 steps on pair 3, 50,823 on lured pair 1), so
+  it now trains for a fixed 50,000 steps (decision 36).
+- *The GPU drift:* two CPU runs with different hash seeds agree exactly through 4 iterations, so it
+  is the GPU's. From one saved state, a filter pass reproduces itself exactly, but one EM update of
+  the same paths doesn't: the word counts are added with `index_add_`, whose atomic additions
+  finish in any order. With PyTorch's deterministic mode two 4-iteration fits agree exactly
+  (selection -4.8114 both times, against -4.8143 and -4.8125 without), but take 40% longer (167
+  against 121 s), as it slows every indexed write. The `deterministic` setting switches only the
+  word counts' additions (the two updates, the role-class pooling, the lookup table's weights);
+  under test.
+- *Running jobs side by side* was dropped: with the GPU busy almost all the time it would gain
+  little.
+- *Meaning:*
+  - **With forking (entry 115) and these exact changes, a grid search takes about 3.7 hours
+    against 11.2, and a grid pair about 5 hours against 13.5; the main experiment about 790
+    GPU-hours against about 1,900.** If the sorted sampler and length batching pass entry 117's
+    test, about 3 hours a search and 690 GPU-hours.
+  - **A fit can be made to reproduce itself exactly**, at almost no cost, by adding the word
+    counts in a fixed order; that makes reruns from a config, seeds and commit exact again.
+  - Every exact change is on by default (the plain code paths remain for the CPU and for checks);
+    the three method options are off by default and enter only with the re-freeze.
