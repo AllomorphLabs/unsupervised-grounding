@@ -119,10 +119,46 @@ condition has 10 pairs.
 
 ## 5. The frozen method
 
-[TBD: after the re-freeze (technical decision 32; unmatched observed entities for the overlap sweep).]
-To record: the config file and its hash; the code commit (tagged); the seeds scheme; the tuning pairs
-it was developed on (pilot-world grid pairs 1-2; fresh pairs 3-4 used once each to confirm the
-previous frozen config); its result on the calibration world. Nothing is tuned after registration.
+The alignment method was developed only on worlds derived from the pilot world (technical
+decision 28) and is fixed here. Nothing is tuned after registration.
+
+**Code:** commit [TBD], tagged `prereg-v1` in the repository.
+
+**Grid video:** `configs/grid-frozen-v2.yaml` (sha256 [TBD]). In outline, for each pair:
+
+1. The language model's sentence summaries and the frame model are trained from scratch, each on
+   its own stream: the language model for a fixed 50,000 steps (`configs/lang-50k-steps.yaml`),
+   the frame model for a fixed 20,000 (`configs/grid-frame-model.yaml`; technical decision 36).
+2. The frame stream's structure (its things, places and their appearances) is read from the frame
+   stream alone, and frames are redrawn from their facts (decision 29).
+3. Candidate readings (which word names which thing and place) are ranked by raw word counts,
+   including readings in which one word names nothing seen or one thing has no word (decision 35,
+   for the overlap sweep). The 24 best are screened with a short fit; 6 go forward.
+4. Each finalist is fitted by expectation-maximisation with a particle filter, in four variants
+   (decision 32), with split moves for facts the language barely marks. The two finalists with the
+   highest selection scores are fitted again from a second seed (decision 37).
+5. The reading with the highest selection score (the fit's own likelihood on held-out language
+   episodes) is the pair's mapping. It is scored against the truth only afterwards.
+
+Two faster variants of the filter (the frame model's sampler with its units sorted by degree;
+episodes batched by length) were tested and left out (experiment log, entry 117).
+
+**State vectors:** `configs/stats-frozen-v2.yaml` (sha256 [TBD]): the method confirmed on two fresh
+pairs in entry 87, with the same deterministic counting and second seed.
+
+**Seeds:** pair *k* uses root seed *k* for its corpora; every model and alignment seed is derived
+from the root seed by a fixed scheme (`runs/seeds.py`; training seeds in `models/train.py`), and
+every run records its config, seeds and commit (`runs/record.py`). Word counts are added in a fixed order on the GPU, so a run reproduces exactly from them.
+
+**Development history:** tuned on pilot-world grid pairs 1 and 2 and state-vector pairs 0-2 and
+lured pair 0; fresh grid pairs 3 and 4 and lured pairs 1 and 2 were each used once to confirm an
+earlier frozen version (experiment log, entries 87, 112-114). The re-frozen version was confirmed on
+tuning pair 1 and an overlap test pair [TBD: results], and on lured pair 0 for state vectors [TBD].
+
+**Calibration world:** the frozen grid method runs once on calibration pairs 0-2, fixed in advance
+to pass if it selects the true reading (up to symmetry) on at least 2 of the 3 pairs; a failure
+blocks registration until its cause is understood. The calibration world is used for nothing else.
+Result: [TBD].
 
 ## 6. Analysis plan (confirmatory)
 

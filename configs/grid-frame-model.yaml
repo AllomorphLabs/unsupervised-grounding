@@ -1,0 +1,17 @@
+# The grid frame model for the frozen method (decision 36): configs/pilot-grid-models.yaml trained for
+# a fixed 20,000 steps; the time limit is only a guard, so a slow or busy GPU gives the same model.
+model:
+  layers: 4
+  width: 128
+  heads: 4
+  dropout: 0.0
+  joint: true
+  joint_hidden: 1024
+train:
+  steps: 20000
+  batch_size: 32
+  lr: 0.0003
+  warmup: 200
+  weight_decay: 0.1
+  eval_every: 500
+  max_minutes: 1000  # a guard only: never reached
