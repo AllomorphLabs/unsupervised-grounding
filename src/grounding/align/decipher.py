@@ -136,6 +136,15 @@ class DecipherConfig:
     # Replay the frame model's sampler as a CUDA graph on the GPU: the same operations in the same
     # order, launched at once, so the same numbers (entry 83); no effect on the CPU.
     sampler_graph: bool = True
+    # The frame model's sampler with its hidden units sorted by degree, multiplying only the units
+    # known so far ("degree"), or as trained ("plain"). Decision 32: same network, other rounding.
+    sampler_order: str = "plain"
+    # Fit and selection episodes batched by length, so batches don't run on after most of their
+    # episodes have ended (decision 32): each episode's filter draws other random numbers.
+    sort_episodes: bool = False
+    # Word counts added up in a fixed order on the GPU (decision 32). Its atomic additions finish
+    # in any order, so without this a fit doesn't reproduce itself from the same seeds (entry 116).
+    deterministic: bool = False
     split_weakest: int = 0  # facts of smallest effect to try (0: those below a quarter of median)
     # Also try every appearance unit of every thing, whatever its effect size (entry 92).
     split_looks: bool = False
@@ -200,6 +209,22 @@ class Batch:
     real: torch.Tensor  # sentences x episodes
     z: torch.Tensor | None  # sentences x episodes x summary size
     ends: list[np.ndarray]  # per episode, token positions of its sentence ends
+
+
+def _index_add(t: torch.Tensor, dim: int, index, source, deterministic: bool) -> torch.Tensor:
+    """``t.index_add_``, and with ``deterministic`` PyTorch's deterministic version of it: on the
+    GPU the plain one adds with atomic operations, whose order (and so whose rounding) changes
+    from run to run, which made fits drift apart (entry 116). Only this operation is switched:
+    switching deterministic mode on for the whole fit cost about 40% of the filter's time."""
+    if not (deterministic and t.is_cuda):
+        return t.index_add_(dim, index, source)
+    prev = torch.are_deterministic_algorithms_enabled()
+    warn = torch.is_deterministic_algorithms_warn_only_enabled()
+    torch.use_deterministic_algorithms(True)
+    try:
+        return t.index_add_(dim, index, source)
+    finally:
+        torch.use_deterministic_algorithms(prev, warn_only=warn)
 
 
 def make_batches(lang: LangStream, eps: np.ndarray, cfg: DecipherConfig, lm, dev) -> list[Batch]:
@@ -329,7 +354,7 @@ class CountedFrames:
     joint = True
     floor = 1e-6  # log_prob_next's probability for a change never counted from that frame
 
-    def __init__(self, obs, device: str, chunk: int = 4096):
+    def __init__(self, obs, device: str, chunk: int = 4096, deterministic: bool = False):
         f0, f1, w = _transitions(obs, ~obs.held_out)
         d = f0.shape[1]
         self.dev, self.chunk = device, chunk
@@ -356,8 +381,8 @@ class CountedFrames:
         key, order2 = torch.sort(key)
         self.keys, inv = torch.unique_consecutive(key, return_inverse=True)
         wt = torch.tensor(w[order.cpu().numpy()], device=device, dtype=self.cw.dtype)[order2]
-        self.key_w = torch.zeros(len(self.keys), device=device, dtype=wt.dtype).index_add_(
-            0, inv, wt
+        self.key_w = _index_add(
+            torch.zeros(len(self.keys), device=device, dtype=wt.dtype), 0, inv, wt, deterministic
         )
 
     def _change(self, delta: torch.Tensor) -> torch.Tensor:
@@ -416,11 +441,12 @@ class Decipherer:
         # Emissions read a frame through ``view``; for state vectors its units are the values.
         self.U, self.view, self.own_classes = self.d, (lambda f: f), (0, 2, 4)
         if cfg.frame_model == COUNTS:
-            self.fm = CountedFrames(obs, device)
+            self.fm = CountedFrames(obs, device, deterministic=cfg.deterministic)
             self.ctx = self.fm.ctx
         else:
             self.fm = load_model(self.pair / "models" / cfg.frame_model, device)
             self.fm.use_graph = cfg.sampler_graph
+            self.fm.sampler_order = cfg.sampler_order
             if self.fm.joint is None:
                 raise ValueError("decipherment needs a joint-head frame model (decision 18)")
             for p in self.fm.parameters():
@@ -569,7 +595,13 @@ class Decipherer:
         g, K, size = gs[f_idx], Ks[f_idx], ss[f_idx]
         J = counts.shape[0]
         S = torch.zeros(J, G * n_cls, device=self.dev)
-        S.index_add_(1, (g[:, None] * n_cls + K).reshape(-1), counts.reshape(J, -1))
+        _index_add(
+            S,
+            1,
+            (g[:, None] * n_cls + K).reshape(-1),
+            counts.reshape(J, -1),
+            self.cfg.deterministic,
+        )
         # Smooth only the role classes that have words for a kind (an object's features have no
         # "this agent" word, for example), so every table sums to exactly 1.
         present = torch.zeros(G * n_cls, device=self.dev)
@@ -719,10 +751,13 @@ class Fit:
         ep_m = ep.repeat_interleave(M, 0)  # the episode of each candidate
         edits_on = cfg.edit_proposals and hasattr(D, "edits")
         focus = (self.sig / self.sig.sum()).tolist() if hasattr(self, "sig") else None
+        # Which steps have any real sentence, read once rather than waiting for the GPU at every
+        # step (decision 32).
+        any_real = real.any(1).tolist()
         for t in range(1, Tm):
-            rt = real[t][ep]
-            if not rt.any():
+            if not any_real[t]:
                 continue
+            rt = real[t][ep]
             un = L == 1
             any_un = bool(un.any())  # one wait for the GPU per step, not five
             if any_un:
@@ -844,8 +879,12 @@ class Fit:
             at = L.clamp(max=D.ctx - 1)
             hist[ar, at] = torch.where(mv[:, None], newf, hist[ar, at])
             first = mv & un
-            if first.any():
-                traj[first, :t] = hist[first, 0][:, None].to(torch.uint8)
+            # A particle's first move: its path so far is its start frame. Written with a mask
+            # rather than after checking whether any particle moved first, which made the CPU
+            # wait for the GPU at every step (decision 32). The values written are the same.
+            traj[:, :t] = torch.where(
+                first[:, None, None], hist[:, 0][:, None].to(torch.uint8), traj[:, :t]
+            )
             L = L + mv.long()
             traj[:, t] = newf.to(torch.uint8)
             moved_t[:, t] = mv
@@ -889,6 +928,12 @@ class Fit:
         N = self.D.cfg.particles
         for b, traj, mv in paths:
             Be = b.real.shape[1]
+            # The real sentences, as an index made once per batch: selecting with the mask itself
+            # made the CPU wait for the GPU six times for every path (decision 32). An index
+            # from the mask picks the same elements in the same order.
+            keep = torch.nonzero(b.real.T, as_tuple=True)
+            tok_k = b.tok.permute(1, 0, 2)[keep]
+            z_k = b.z.permute(1, 0, 2)[keep] if b.z is not None else None
             for k in range(self.D.cfg.update_paths):
                 one = torch.arange(Be, device=self.D.dev) * N + k
                 tr, m_ = traj[one].float(), mv[one]
@@ -902,15 +947,14 @@ class Fit:
                     prev = tr.gather(1, (last - 1).clamp(min=0)[..., None].expand_as(tr))
                     prev = torch.where((last > 0)[..., None], prev, tr)
                     m_ = (prev != tr).any(-1)
-                keep = b.real.T
                 cur = tr[keep]
                 yield (
-                    b.tok.permute(1, 0, 2)[keep],
+                    tok_k,
                     prev[keep],
                     cur,
                     m_[keep],
                     self.D.actor_word(cur, self.places_t),
-                    b.z.permute(1, 0, 2)[keep] if b.z is not None else None,
+                    z_k,
                 )
 
     def update(self, paths, it: int) -> None:
@@ -939,9 +983,10 @@ class Fit:
                 ra = torch.where(m & (actw == wc), la, 0.0)
                 tot = r0 + rs.sum(1) + rc.sum(1) + ra
                 okf = ok.float() / tot
-                c0[j].index_add_(0, wc, r0 * okf)
-                cs[j].index_add_(1, wc, (rs * okf[:, None]).T)
-                cc[j].index_add_(1, wc, (rc * okf[:, None]).T)
+                det = D.cfg.deterministic
+                _index_add(c0[j], 0, wc, r0 * okf, det)
+                _index_add(cs[j], 1, wc, (rs * okf[:, None]).T, det)
+                _index_add(cc[j], 1, wc, (rc * okf[:, None]).T, det)
                 mm = (m & ok).float()
                 lamc[j] += torch.stack(
                     [
@@ -1149,6 +1194,26 @@ class Fit:
         }
 
 
+_EMIT: list = []
+
+
+def _emit_kernel():
+    """``SentenceFit``'s word probabilities in one GPU pass: ``((a + b) + c) * scale``, or 1 where
+    the position holds no word. Element-wise floating-point steps give the same result in any
+    kernel when done in the same order, and this has no multiplication followed by an addition
+    that could be fused into one rounding (decision 32). Compiled on first use."""
+    if not _EMIT:
+        from torch.cuda.jiterator import _create_jit_fn
+
+        _EMIT.append(
+            _create_jit_fn(
+                "template <typename T> T emit_p(T a, T b, T c, T s, T ok) {"
+                " return ok != T(0) ? ((a + b) + c) * s : T(1); }"
+            )
+        )
+    return _EMIT[0]
+
+
 class SentenceFit(Fit):
     """The word model with each sentence about one fact (experiment log, entry 43).
 
@@ -1215,7 +1280,15 @@ class SentenceFit(Fit):
     def emit_words(
         self, tok, prev, cur, moved, actw, views=None, rows=None, focus=None
     ) -> torch.Tensor:
-        return self._weights(tok, prev, cur, moved, actw, views, rows, focus)[0].sum(1)
+        if not tok.is_cuda:
+            return self._weights(tok, prev, cur, moved, actw, views, rows, focus)[0].sum(1)
+        # As _weights, with the word probabilities (items x features x positions) made in one
+        # pass instead of five: the same additions, multiplication and choice, in the same order,
+        # so the same numbers (decision 32). The filter calls this three times a step.
+        a, b, c, scale, ok = self._per_feature(tok, actw, moved, rows)
+        P = _emit_kernel()(a[:, None], b, c[:, None], scale[:, None], ok[:, None].to(b.dtype))
+        pi = self._focus(prev, cur, moved, views, focus)
+        return (pi * P.prod(-1)).sum(1)
 
     def start_tables(self):
         """Per position: each value's stay probability of each word (d x V+1, pad column 1)."""
@@ -1257,8 +1330,9 @@ class SentenceFit(Fit):
             okf = ok.float()
             wc = tok.clamp(max=V - 1)
             for j in range(J):
-                c0[j].index_add_(0, wc[:, j], ra[:, j] * okf[:, j])
-                cT[j].index_add_(1, wc[:, j], (rb[:, :, j] * okf[:, j, None]).T)
+                det = D.cfg.deterministic
+                _index_add(c0[j], 0, wc[:, j], ra[:, j] * okf[:, j], det)
+                _index_add(cT[j], 1, wc[:, j], (rb[:, :, j] * okf[:, j, None]).T, det)
                 mm = (m & ok[:, j]).float()
                 lamc[j] += torch.stack(
                     [(ra[:, j] * mm).sum(), (rb[:, :, j].sum(1) * mm).sum(), (rc[:, j] * mm).sum()]
@@ -1355,11 +1429,14 @@ class GridDecipherer(Decipherer):
         self.V, self.d, self.J = len(self.lang.words), self.units.size, cfg.sentence_tokens
         self.U, self.own_classes = self.units.n, (0, 2)
         if cfg.frame_model == COUNTS:
-            self.fm = CountedFrames(obs, device)  # the lookup-table control
+            self.fm = CountedFrames(
+                obs, device, deterministic=cfg.deterministic
+            )  # the lookup-table control
             self.ctx = self.fm.ctx
         else:
             self.fm = load_model(self.pair / "models" / cfg.frame_model, device)
             self.fm.use_graph = cfg.sampler_graph
+            self.fm.sampler_order = cfg.sampler_order
             for p in self.fm.parameters():
                 p.requires_grad_(False)
             self.ctx = self.fm.backbone.cfg.context
@@ -1724,6 +1801,23 @@ def sample(lang: LangStream, root: int, cfg: DecipherConfig) -> dict[str, np.nda
     sel = rng.choice(np.setdiff1d(train, fit), cfg.select_episodes, replace=False)
     held = np.flatnonzero(lang.held_out)
     score = np.sort(rng.choice(held, min(cfg.score_episodes, len(held)), replace=False))
+    if cfg.sort_episodes:
+        # Episodes of similar length batched together (decision 32). A batch runs for as many
+        # sentences as its longest episode, so a random mix spends about a third of the filter's
+        # work on episodes that have already ended. Each episode is filtered independently, so
+        # only the random numbers it draws change. Screening reads the first batches of ``fit``,
+        # so those episodes are sorted among themselves and stay the same ones; ``score`` keeps
+        # its order, which decoding's output follows.
+        starts = np.append(lang.episode_start, len(lang.tokens))
+        stop = lang.words.index(STOP)
+
+        def by_length(eps: np.ndarray) -> np.ndarray:
+            n = [int((lang.tokens[starts[e] : starts[e + 1]] == stop).sum()) for e in eps]
+            return eps[np.argsort(np.minimum(n, cfg.max_sentences), kind="stable")]
+
+        k = (cfg.screen_episodes // cfg.batch) * cfg.batch if cfg.screen else 0
+        fit = np.concatenate([by_length(fit[:k]), by_length(fit[k:])])
+        sel = by_length(sel)
     return {"fit": fit, "select": sel, "score": score}
 
 

@@ -41,6 +41,7 @@ Status is **Decided** (code follows it), **Proposed** (current plan, not yet con
 | 33 | The main worlds: one new base world with switchable symmetries | Decided |
 | 34 | Pre-registration on OSF, with outside feedback sought separately | Decided |
 | 35 | Spare words: matchings with one more or one fewer thing-word than things | Decided |
+| 36 | The language model trains for a fixed 50,000 steps, not a time limit | Decided |
 
 ## 1. Python 3.15, PyTorch, uv
 
@@ -384,6 +385,8 @@ Almost all of a grid search's time is the split step (20-27 minutes per fit), ti
 
 Findings so far (experiment log, entry 115): fewer variants would cost accuracy (each tuning pair needs a different one); stopping split trials early is unsafe; reusing the normaliser changes decisions, so it is a method change; forking variants 3 and 4 from variants 1 and 2 (`fork_variants`) is exact and 1.8 times faster.
 
+Entry 116: exact speed-ups, on by default (bit-identical to the committed code, checked on the CPU, on the GPU and on real data): the split step's arithmetic fused into a few GPU kernels, repeated split trials reused, and the waits for the GPU removed from the split step, the particle filter and the language model's training. Together with forking, a grid search is about 3 times cheaper. Three method options, off by default, for the re-freeze: the frame model's sampler with its hidden units sorted by degree (`sampler_order: degree`, 1.65 times faster sampling), fit and selection episodes batched by length (`sort_episodes`), and the word counts added in a fixed order on the GPU (`deterministic`), without which a fit doesn't reproduce itself. The first two are under test on the tuning pairs (entry 117); Shane chose the third for the re-freeze, once two runs with it are checked to agree exactly.
+
 **Proposed:** test both before the method is frozen for the main conditions. A 2-3x cheaper search would bring the grid conditions from about 1,700 to about 800 GPU-hours.
 
 ## 33. The main worlds: one new base world with switchable symmetries
@@ -404,3 +407,8 @@ The overlap sweep (H4) has streams that name different things: at level 2 the la
 
 **Decided (Shane):** the grid search offers all three cases together (exact, one spare word left out of the matching, one thing no word names), and its screening and selection score choose among them (`spare_words` in the decipher config, off by default so existing configs reproduce exactly). The fit needs no change: a word outside the matching is treated like any other word. On tuning pairs 1 and 2 the wider candidate list (60,480 against 17,280 matchings) leaves the true reading's rank by raw word counts unchanged (6th and 1st) and puts no new candidate in the 24 screened (`scripts/diagnostics/rank_extended_matchings.py`), so it costs no time or accuracy when nothing is missing. Its first real test is an overlap pair in the pilot-derived lured world (the observer lacks the stone; condition `pilot-grid-overlap`), never a main world. Part of the re-freeze (decision 32).
 
+## 36. The language model trains for a fixed 50,000 steps, not a time limit
+
+The language model's training was capped at 60 minutes and always stopped there, partway through its 150,000-step schedule: 42,594 steps on grid pair 3, 50,823 on lured pair 1. So the model depended on how fast the GPU ran: a speed-up would have given more steps and a different model, and a busier GPU fewer steps and a weaker one, and a rerun from the same config, seeds and commit needn't give the same model.
+
+**Decided (Shane):** the frozen method trains the language model for a fixed 50,000 steps, stopping partway through the same 150,000-step learning-rate schedule, which keeps it closest to the models the method was tuned on (`configs/lang-50k-steps.yaml`; `schedule_steps` in the training config). The time limit stays only as a guard that is never reached. Training speed-ups then save time without changing the model.

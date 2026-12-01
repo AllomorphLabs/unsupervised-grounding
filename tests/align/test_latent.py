@@ -87,3 +87,34 @@ def test_more_orders_never_fit_worse():
     one = split_moves(z, views, prior, start, dims=[1, 2], log=lambda s: None)
     three = split_moves(z, views, prior, start, dims=[1, 2], orders=3, log=lambda s: None)
     assert three.loglik >= one.loglik - 1e-6
+
+
+def test_repeated_split_trials_are_reused_with_the_same_result(monkeypatch):
+    """Decision 32: a trial already run from the same fit with the same move is reused, and the
+    split step's result is bit for bit what it is with every trial run."""
+    import grounding.align.latent as latent
+
+    z, views, prior, W, bias = synthetic()
+    Wb = torch.cat([W, bias[None]]).clone()
+    Wb[1] = 0
+    Wb[2] = 0
+    start = Gauss(Wb, torch.eye(4))
+    kw = dict(dims=[1, 2], orders=3, rounds=2, log=lambda s: None)
+    runs = []
+    real = latent.fit_latent
+
+    def counted(*a, **k):
+        runs.append(1)
+        return real(*a, **k)
+
+    monkeypatch.setattr(latent, "fit_latent", counted)
+    cached = latent.split_moves(z, views, prior, start, **kw)
+    n_cached = len(runs)
+    real_try = latent._try
+    monkeypatch.setattr(latent, "_try", lambda *a: real_try(*a[:7]))  # no cache
+    runs.clear()
+    every = latent.split_moves(z, views, prior, start, **kw)
+    assert n_cached < len(runs)  # some trials were reused
+    assert cached.loglik == every.loglik
+    assert torch.equal(cached.gauss.Wb, every.gauss.Wb)
+    assert torch.equal(cached.gauss.A, every.gauss.A)

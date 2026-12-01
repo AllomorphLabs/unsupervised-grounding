@@ -149,3 +149,59 @@ def test_sampler_plan_is_rebuilt_when_the_weights_change():
         model.joint.l1.weight.mul_(1.0)
     b = model.sample_next(h, torch.Generator().manual_seed(1))
     assert a.sum() > 0 and b.sum() == 0
+
+
+def _anchors_one_by_one(model, tokens, per_episode=16):
+    """The sentence-end picker as it was before decision 32: episode by episode."""
+    rows, cols = [], []
+    for b in range(tokens.shape[0]):
+        ends = torch.nonzero(tokens[b] == model.anchor).flatten()
+        if len(ends) == 0:
+            continue
+        if len(ends) > per_episode:
+            if model.training:
+                pick = torch.randperm(len(ends), device=ends.device)[:per_episode]
+            else:
+                pick = torch.linspace(0, len(ends) - 1, per_episode, device=ends.device).long()
+            ends = ends[pick]
+        rows.append(torch.full_like(ends, b))
+        cols.append(ends)
+    return torch.cat(rows), torch.cat(cols)
+
+
+def test_sentence_ends_found_at_once_match_one_by_one():
+    """Decision 32: the same anchors and the same random draws, training and evaluating."""
+    cfg = ModelConfig(layers=1, width=16, heads=2, context=200, future=4, summary=8)
+    model = LanguageModel(9, cfg, anchor=8)
+    g = torch.Generator().manual_seed(0)
+    tokens = torch.randint(0, 9, (6, 200), generator=g)
+    tokens[2] = 3  # an episode with no sentence end
+    tokens[4, :] = 3
+    tokens[4, 50] = 8  # one with a single end
+    for training in (True, False):
+        model.train(training)
+        torch.manual_seed(5)
+        a = _anchors_one_by_one(model, tokens)
+        after_a = torch.get_rng_state()
+        torch.manual_seed(5)
+        b = model._anchors(tokens)
+        assert torch.equal(a[0], b[0]) and torch.equal(a[1], b[1])
+        assert torch.equal(after_a, torch.get_rng_state())  # the same random draws
+
+
+def test_sampler_sorted_by_degree_is_the_same_network():
+    """Decision 32: sorted by degree, the sampler's logits are the joint head's own (to rounding),
+    and with the same draws it samples the same frames as the plain sampler."""
+    torch.manual_seed(0)
+    cfg = ModelConfig(layers=1, width=16, heads=2, context=8, joint=True, joint_hidden=64)
+    model = FrameModel(12, cfg).eval()
+    h = torch.randn(400, 16)
+    logits = []
+    x = model._sample_sorted(h, torch.Generator().manual_seed(3), record=logits)
+    with torch.no_grad():
+        full = model.joint(h, x)  # every value's logit, given the frame's earlier values
+    assert torch.allclose(torch.stack(logits, 1), full, atol=1e-5)
+    plain = model._sample_eager(h, torch.Generator().manual_seed(3))
+    model.sampler_order = "degree"
+    assert torch.equal(model._sample_eager(h, torch.Generator().manual_seed(3)), x)
+    assert (plain == x).float().mean() > 0.999

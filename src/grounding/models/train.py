@@ -50,6 +50,9 @@ class TrainConfig:
     max_minutes: float = 10.0
     validation: float = 0.1  # share of training episodes used to choose the best step
     amp: bool = False  # bfloat16 mixed precision on the GPU: faster, slightly less exact
+    # The learning-rate schedule's length, if not ``steps``: training can stop partway through a
+    # longer schedule, as the time limit used to stop the language model (decision 36).
+    schedule_steps: int | None = None
 
 
 @dataclass(frozen=True)
@@ -107,25 +110,34 @@ class Batches:
             return LanguageModel(self.vocab, cfg, anchor=self.anchor if cfg.future else None)
         return FrameModel(self.frame_size, cfg)
 
+    def _to_device(self, x: torch.Tensor) -> torch.Tensor:
+        """Copied from page-locked memory without waiting: a copy from ordinary memory makes the
+        CPU wait for all the GPU's queued work first, so each training step waited for the last
+        to finish before building its batch (decision 32). The data copied is the same."""
+        if self.device.type != "cuda":
+            return x.to(self.device)
+        return x.pin_memory().to(self.device, non_blocking=True)
+
     def batch(self, spans: list[tuple[int, int]]):
         t = max(b - a for a, b in spans)
         if self.stream == "lang":
             out = torch.full((len(spans), t), self.vocab, dtype=torch.int64)
             for i, (a, b) in enumerate(spans):
                 out[i, : b - a] = self.data[a:b]
-            return (out.to(self.device),)
+            return (self._to_device(out),)
         out = torch.zeros((len(spans), t, self.frame_size))
         mask = torch.zeros((len(spans), t), dtype=torch.bool)
         for i, (a, b) in enumerate(spans):
             out[i, : b - a] = self.data[a:b]
             mask[i, : b - a] = True
-        return out.to(self.device), mask.to(self.device)
+        return self._to_device(out), self._to_device(mask)
 
 
 def _lr(step: int, cfg: TrainConfig) -> float:
     if step < cfg.warmup:
         return cfg.lr * (step + 1) / cfg.warmup
-    progress = (step - cfg.warmup) / max(1, cfg.steps - cfg.warmup)
+    total = cfg.schedule_steps or cfg.steps
+    progress = (step - cfg.warmup) / max(1, total - cfg.warmup)
     return cfg.lr * 0.5 * (1 + math.cos(math.pi * min(1.0, progress)))
 
 

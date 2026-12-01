@@ -21,6 +21,7 @@ the words and the dynamics then settle.
 
 import itertools
 import json
+import math
 import os
 from dataclasses import dataclass
 
@@ -46,6 +47,80 @@ def unit_prior(units: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
 # Diagnostic switch while the speed-up is tested (decision 32): reuse the normaliser at
 # temperature 1.
 _REUSE = os.environ.get("LATENT_REUSE") == "1"
+# For checking the fused GPU version against the plain one (scripts/diagnostics/loglik_exact.py).
+_PLAIN = os.environ.get("LATENT_PLAIN") == "1"
+
+
+_FUSED: dict = {}
+
+
+def _kernels() -> dict:
+    """Fused element-wise GPU kernels for ``_loglik_fused``, compiled on first use.
+
+    Each does in one pass over the large chunk x views matrix what PyTorch does in several, with
+    the same floating-point operations in the same order and no multiplications (so none can be
+    fused into a multiply-add): every element comes out bit for bit the same. Sums and maxima
+    stay PyTorch's own, so their order of addition is unchanged (decision 32)."""
+    if not _FUSED:
+        from torch.cuda.jiterator import _create_jit_fn, _create_multi_output_jit_fn
+
+        _FUSED["t"] = _create_jit_fn(
+            "template <typename T> T log_term(T X, T hsq, T m2h, T logp) {"
+            " return logp - ((hsq - X) + m2h); }"
+        )
+        _FUSED["two_exp"] = _create_multi_output_jit_fn(
+            "template <typename T> void two_exp(T t, T norm, T m_lp, T m_t, T& e_lp, T& e_t) {"
+            " e_lp = exp((t + norm) - m_lp); e_t = exp(t - m_t); }",
+            num_outputs=2,
+        )
+        _FUSED["sub_exp"] = _create_jit_fn(
+            "template <typename T> T sub_exp(T x, T m) { return exp(x - m); }"
+        )
+    return _FUSED
+
+
+def _finite_or_zero(m: torch.Tensor) -> torch.Tensor:
+    """As torch.logsumexp treats its maxima: an infinite one counts as 0."""
+    return m.masked_fill(m.abs() == math.inf, 0)
+
+
+def _loglik_fused(z, views, logp, g: Gauss, chunk: int):
+    """``_loglik`` at temperature 1 on the GPU, bit for bit, with about half the memory traffic.
+
+    The plain version makes about 27 passes over each chunk x views matrix (190 MB at a real
+    split step's size), almost all simple element-wise steps, and is limited by memory traffic.
+    Here the element-wise chains are fused (``_kernels``) and both log-sum-exps are written out as
+    torch.logsumexp computes them (maximum; infinite maxima set to 0; sum of the exponentials of
+    the differences; log; plus the maxima), which lets them share work exactly:
+
+    - the log-likelihood's terms are ``t + norm``, and adding a number rounds monotonically, so
+      their maxima are ``max(t) + norm`` bit for bit: one pass for both maxima;
+    - both sets of exponentials come from one read of ``t``."""
+    K = _kernels()
+    M = g.mean(views)  # K x D
+    MA = M @ g.A  # K x D
+    m2h = (0.5 * (MA * MA).sum(1))[None]
+    logp_row = logp[None]
+    total = torch.zeros((), dtype=torch.float64, device=z.device)
+    R_sum = torch.zeros(len(views), device=z.device)
+    RZ = torch.zeros(len(views), z.shape[1], device=z.device)
+    for i in range(0, len(z), chunk):
+        zc = z[i : i + chunk]
+        ZA = zc @ g.A
+        hsq = 0.5 * (ZA * ZA).sum(1, keepdim=True)
+        t = K["t"](ZA @ MA.T, hsq, m2h, logp_row)  # logp - h, as in _loglik
+        m_t = torch.amax(t, 1, keepdim=True)
+        m_lp = _finite_or_zero(m_t + g.norm)  # the maxima of lp = t + norm
+        m_t = _finite_or_zero(m_t)
+        e_lp, e_t = K["two_exp"](t, g.norm, m_lp, m_t)
+        ll = torch.sum(e_lp, 1).log_().add_(m_lp[:, 0])  # torch.logsumexp(lp, 1)
+        lse_t = torch.sum(e_t, 1, keepdim=True).log_().add_(m_t)  # torch.logsumexp(t, 1, True)
+        del e_lp, e_t
+        total = total + ll.sum().double()
+        r = K["sub_exp"](t, lse_t)
+        R_sum += r.sum(0)
+        RZ += r.T @ zc
+    return float(total) / len(z), R_sum, RZ
 
 
 def _loglik(
@@ -58,9 +133,11 @@ def _loglik(
 ):
     """Per-summary log-likelihood under the mixture, and the responsibilities' sufficient
     statistics (summed per view)."""
+    if z.is_cuda and temp == 1.0 and not _REUSE and not _PLAIN:
+        return _loglik_fused(z, views, logp, g, chunk)
     M = g.mean(views)  # K x D
     MA = M @ g.A  # K x D
-    m2 = (MA * MA).sum(1)
+    m2h = 0.5 * (MA * MA).sum(1)
     # Each chunk's float32 sum is widened to float64 and added in order, as adding Python floats
     # did, but on the device, so the total is read once instead of waiting for every chunk.
     total = torch.zeros((), dtype=torch.float64, device=z.device)
@@ -69,8 +146,13 @@ def _loglik(
     for i in range(0, len(z), chunk):
         zc = z[i : i + chunk]
         ZA = zc @ g.A
-        d2 = (ZA * ZA).sum(1, keepdim=True) - 2 * ZA @ MA.T + m2[None]
-        lp = logp[None] - 0.5 * d2 + g.norm
+        # Half the squared distance, chunk x views. The halving is applied to the small terms
+        # rather than to the large result: halving a float is exact, so this equals
+        # 0.5 * (|za|^2 - 2 za.ma + |ma|^2) bit for bit, one pass over the large matrix cheaper.
+        # (This step is limited by memory traffic, not arithmetic: decision 32.)
+        h = 0.5 * (ZA * ZA).sum(1, keepdim=True) - ZA @ MA.T + m2h[None]
+        t = logp[None] - h
+        lp = t + g.norm
         ll = torch.logsumexp(lp, 1)
         total = total + ll.sum().double()
         if temp == 1.0 and _REUSE:
@@ -78,12 +160,22 @@ def _loglik(
             # its normaliser rather than computing a second one (equal up to rounding).
             r = torch.exp(lp - ll[:, None])
         else:
-            # Annealing: responsibilities from a flattened likelihood while temp > 1.
-            lpt = logp[None] - 0.5 * d2 / temp
+            # Annealing: responsibilities from a flattened likelihood while temp > 1. At temp 1
+            # that is ``t`` itself (dividing by 1 is exact), so it isn't computed again.
+            lpt = t if temp == 1.0 else logp[None] - h / temp
             r = torch.exp(lpt - torch.logsumexp(lpt, 1, keepdim=True))
         R_sum += r.sum(0)
         RZ += r.T @ zc
     return float(total) / len(z), R_sum, RZ
+
+
+def _check(failed: torch.Tensor | None) -> None:
+    """Raise if an M-step's solve, Cholesky factor or inverse failed, as torch.linalg.solve,
+    cholesky and inv would have. Those check at once, which makes the CPU wait for the GPU three
+    times in every EM iteration; their ``_ex`` forms run the same kernels without the check, and
+    it is made here instead, after ``_loglik`` has already waited for the GPU (decision 32)."""
+    if failed is not None and bool(failed):
+        raise torch.linalg.LinAlgError("the summary model's M-step failed (singular matrix)")
 
 
 def fit_latent(
@@ -132,26 +224,32 @@ def fit_latent(
         ll = -np.inf
         temp = temp0
         it = 0
+        failed = None  # the last M-step's linear algebra failures, not yet checked
         for it in range(iterations):  # noqa: B007
             ll_new, R, RZ = _loglik(z, views, logp, g, chunk, temp)
+            _check(failed)
             if trace is not None:
                 trace.append((ll_new, temp))
             # M-step: weighted ridge regression of z on phi(view), with weights R per view.
             XtX = P.T @ (P * R[:, None])
             XtY = P.T @ RZ
-            Wb = torch.linalg.solve(XtX + reg * eye_p, XtY)
+            Wb, info_s = torch.linalg.solve_ex(XtX + reg * eye_p, XtY)
             # Residual covariance: sum_n sum_k r_nk (z_n - m_k)(z_n - m_k)^T / N
             M = P @ Wb
             cross = RZ.T @ M
             mm = M.T @ (M * R[:, None])
             Sig = (zz - cross - cross.T + mm) / len(z)
             Sig = (Sig + Sig.T) / 2 + 1e-3 * eye_d
-            g = Gauss(Wb, torch.linalg.inv(torch.linalg.cholesky(Sig)).T, pairs)
+            L, info_c = torch.linalg.cholesky_ex(Sig)
+            Li, info_i = torch.linalg.inv_ex(L)
+            failed = (info_s != 0) | (info_c != 0) | (info_i != 0)
+            g = Gauss(Wb, Li.T, pairs)
             if temp <= 1.0 and abs(ll_new - ll) < 1e-5:
                 ll = ll_new
                 break
             ll = ll_new
             temp = max(1.0, temp * anneal)
+        _check(failed)
         if best is None or ll > best.loglik:
             best = LatentFit(g, ll, it + 1)
     return best
@@ -221,6 +319,12 @@ def split_moves(
         dims = dims + [j for j in extra if j not in dims]
     log(f"  weak facts: {dims}")
     first = best
+    # Trials already run, by starting fit and move (decision 32). The same trial often comes up
+    # again (a third of one variant's trial rounds on grid pair 1, entry 116): a later order or
+    # round reaches a fact from a fit it was already tried from. A trial's result depends only on
+    # its start and its move, and the split step reproduces itself bit for bit (entry 115), so the
+    # first result is reused. Not with a judge, which may look at more than the summaries.
+    cache: dict | None = {} if judge is None else None
     gen = torch.Generator().manual_seed(0)
     for o in range(orders):
         if o == 0:
@@ -244,6 +348,7 @@ def split_moves(
             together,
             log,
             judge,
+            cache,
         )
         if o == 0 or fit.loglik > best.loglik:
             best = fit
@@ -253,14 +358,26 @@ def split_moves(
 
 
 def _rounds(
-    z, views, prior, best, norms, dims, directions, iterations, rounds, together, log, judge=None
+    z,
+    views,
+    prior,
+    best,
+    norms,
+    dims,
+    directions,
+    iterations,
+    rounds,
+    together,
+    log,
+    judge=None,
+    cache=None,
 ):
     """Up to ``rounds`` passes of split moves over ``dims`` (then joint moves on ``together``),
     stopping when a pass gains nothing."""
     for r in range(rounds):
         before = best.loglik
         cut = max((float(norms[j]) for j in dims), default=0.0) + 1e-6
-        best = _split_round(z, views, prior, best, dims, directions, iterations, log, judge)
+        best = _split_round(z, views, prior, best, dims, directions, iterations, log, judge, cache)
         if together:
             # Pairs whose facts both stayed as weak as the weak facts were before this round.
             now = best.gauss.Wb[:-1].norm(dim=1)
@@ -270,7 +387,7 @@ def _rounds(
                 if a in dims and b in dims and max(float(now[a]), float(now[b])) <= cut
             ]
             best = _joint_round(
-                z, views, prior, best, pairs, min(directions, 3), iterations, log, judge
+                z, views, prior, best, pairs, min(directions, 3), iterations, log, judge, cache
             )
         norms = best.gauss.Wb[:-1].norm(dim=1)
         if best.loglik <= before + 1e-4:
@@ -286,8 +403,24 @@ def _noise_directions(g: Gauss, n: int) -> torch.Tensor:
     return (vecs[:, -n:].T * vals[-n:, None].sqrt()).flip(0)
 
 
-def _try(z, views, prior, best: LatentFit, moves, iterations, judge=None) -> LatentFit | None:
-    """Restart the facts in ``moves`` ({fact: effect}) and refit; the result if better."""
+def _try(
+    z, views, prior, best: LatentFit, moves, iterations, judge=None, cache=None
+) -> LatentFit | None:
+    """Restart the facts in ``moves`` ({fact: effect}) and refit; the result if better.
+
+    ``cache``: results of trials already run, keyed by the starting fit and the move. The key
+    holds the starting fit's identity, so the cache keeps a reference to that fit: its identity
+    can't pass to another fit while the cache lives."""
+    key = None
+    if cache is not None:
+        key = (id(best), tuple((int(j), w.cpu().numpy().tobytes()) for j, w in moves.items()))
+        if key in cache:
+            _, result, row = cache[key]
+            path = os.environ.get("LATENT_TRACE")
+            if path and row is not None:
+                with open(path, "a", encoding="utf-8") as f:
+                    f.write(json.dumps({**row, "cached": True}) + "\n")
+            return result
     Wb = best.gauss.Wb.clone()
     for j, w in moves.items():
         Wb[j] = w
@@ -311,6 +444,7 @@ def _try(z, views, prior, best: LatentFit, moves, iterations, judge=None) -> Lat
     if ok and judge is not None:
         trial = LatentFit(trial.gauss, judge(trial.gauss), trial.iterations)
     accepted = ok and trial.loglik > best.loglik + 1e-4
+    row = None
     if path:
         with open(path, "a", encoding="utf-8") as f:
             row = {
@@ -321,25 +455,30 @@ def _try(z, views, prior, best: LatentFit, moves, iterations, judge=None) -> Lat
                 "trajectory": trace,
             }
             f.write(json.dumps(row) + "\n")
-    return trial if accepted else None
+    result = trial if accepted else None
+    if cache is not None:
+        cache[key] = (best, result, row)
+    return result
 
 
 def _split_round(
-    z, views, prior, best: LatentFit, dims, directions, iterations, log, judge=None
+    z, views, prior, best: LatentFit, dims, directions, iterations, log, judge=None, cache=None
 ) -> LatentFit:
     """One pass of split moves over ``dims``, each from the best fit so far."""
     for j in dims:
         improved = False
         for v in _noise_directions(best.gauss, directions):
             for sign in (1.0, -1.0):
-                trial = _try(z, views, prior, best, {j: sign * 2 * v}, iterations, judge)
+                trial = _try(z, views, prior, best, {j: sign * 2 * v}, iterations, judge, cache)
                 if trial is not None:
                     best, improved = trial, True
         log(f"  fact {j}: {'improved to ' + format(best.loglik, '.4f') if improved else 'no gain'}")
     return best
 
 
-def _joint_round(z, views, prior, best: LatentFit, pairs, directions, iterations, log, judge=None):
+def _joint_round(
+    z, views, prior, best: LatentFit, pairs, directions, iterations, log, judge=None, cache=None
+):
     """Joint split moves: each pair of facts restarted along two different noise directions,
     every order and sign, from the best fit so far."""
     for a, b in pairs:
@@ -348,7 +487,7 @@ def _joint_round(z, views, prior, best: LatentFit, pairs, directions, iterations
         for i, k in itertools.permutations(range(len(top)), 2):
             for sa, sb in itertools.product((1.0, -1.0), repeat=2):
                 moves = {a: sa * 2 * top[i], b: sb * 2 * top[k]}
-                trial = _try(z, views, prior, best, moves, iterations, judge)
+                trial = _try(z, views, prior, best, moves, iterations, judge, cache)
                 if trial is not None:
                     best, improved = trial, True
         log(

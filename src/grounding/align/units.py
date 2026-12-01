@@ -329,6 +329,10 @@ class UnitView:
                 self.M[k, val, val // n_ch] = 1
                 self.B[val, k] = 1
         self.gone = [x[1] for x in u.units if x[0] == "gone"]
+        # The same index on the device: indexing a GPU tensor with a Python list copies the list
+        # from the host first, which makes the CPU wait for all the GPU's queued work, several
+        # times in every filter step (decision 32). The values gathered are the same.
+        self._gone = torch.tensor(self.gone, dtype=torch.long, device=device)
         self.with_ = [(x[1], x[2]) for x in u.units if x[0] == "with"]
 
     def _init_vector(self, u: Units, device: str) -> None:
@@ -357,7 +361,7 @@ class UnitView:
         parts = [f @ self.P]
         if self.gone:
             present = f @ self.B
-            parts.append((1 - present[:, self.gone]).clamp(0, 1))
+            parts.append((1 - present[:, self._gone]).clamp(0, 1))
         if self.with_:
             cells = torch.einsum("nd,kdc->nkc", f, self.M)
             parts.append(

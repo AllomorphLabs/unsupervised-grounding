@@ -134,9 +134,18 @@ class LanguageModel(nn.Module):
     def _anchors(self, tokens: torch.Tensor, per_episode: int = 16):
         """Sentence ends to train the summary at: random ones while training, evenly
         spaced ones otherwise, so validation loss is deterministic."""
+        # Every episode's sentence ends are found at once and read on the host, then cut per
+        # episode on the device. Finding them episode by episode made the CPU wait for the GPU
+        # once per episode in every training step (decision 32). The ends, their order and the
+        # random draws are the same as found one by one.
+        found = torch.nonzero(tokens == self.anchor)  # (episode, position), row-major order
+        counts = torch.bincount(found[:, 0], minlength=tokens.shape[0]).tolist()  # one wait
+        all_ends = found[:, 1]
         rows, cols = [], []
+        start = 0
         for b in range(tokens.shape[0]):
-            ends = torch.nonzero(tokens[b] == self.anchor).flatten()
+            ends = all_ends[start : start + counts[b]]
+            start += counts[b]
             if len(ends) == 0:
                 continue
             if len(ends) > per_episode:
@@ -290,7 +299,10 @@ class FrameModel(nn.Module):
         if generator is None:
             generator = torch.cuda.default_generators[h.device.index or 0]
         self._sample_plan()  # built outside the recording: building it waits for the GPU
-        key = (h.shape, h.device, id(generator))
+        order = getattr(self, "sampler_order", "plain")
+        if order == "degree":
+            self._sorted_plan()
+        key = (h.shape, h.device, id(generator), order)
         graphs = self.__dict__.setdefault("_graphs", {})
         if key not in graphs:
             graphs.clear()  # one generator at a time: a fit makes a new one for each pass
@@ -313,6 +325,8 @@ class FrameModel(nn.Module):
         return static_x.clone()
 
     def _sample_eager(self, h: torch.Tensor, generator: torch.Generator | None) -> torch.Tensor:
+        if self.joint is not None and getattr(self, "sampler_order", "plain") == "degree":
+            return self._sample_sorted(h, generator)
         n = h.shape[0]
         x = torch.zeros(n, self.frame_size, device=h.device)
         if self.joint is None:
@@ -363,6 +377,73 @@ class FrameModel(nn.Module):
             plan.append(p1 + p2)
         self._plan, self._plan_version = (plan, wo), version
         return self._plan
+
+    # -- the same sampler with the hidden units sorted by degree (sampler_order: degree) --------
+    def _sorted_plan(self):
+        """The joint head's weights with its hidden units sorted by degree (the value from which
+        each can be computed), and for each value how many units of each layer are known by then.
+
+        With the units in that order, the units known at value ``v`` are a prefix of each layer,
+        so each step multiplies only that prefix: on average half of what the plain sampler reads,
+        whose layers interleave the degrees and so multiply whole layers, mostly zeros. The same
+        network and the same draws; only the rounding of the hidden units' sums differs (their
+        terms are added over different lengths), so this is a method choice (decision 32)."""
+        j = self.joint
+        version = tuple(p._version for p in (j.l1.weight, j.l1.bias, j.l2.weight, j.l2.bias))
+        version += (j.out.weight._version, j.out.bias._version, j.l1.weight.device)
+        if getattr(self, "_splan_version", None) == version:
+            return self._splan
+        d = self.frame_size
+        m1 = j.l1.mask.sum(1).long()  # first-layer unit k sees values 0 .. m1[k]-1
+        m2 = torch.where(j.l2.mask > 0, m1[None].float(), -1.0).max(1).values.long()
+        p1 = torch.argsort(m1, stable=True)
+        p2 = torch.argsort(m2, stable=True)
+        w1 = (j.l1.weight * j.l1.mask)[p1]
+        w2 = (j.l2.weight * j.l2.mask)[p2][:, p1]
+        wo = (j.out.weight * j.out.mask)[:, p2]
+        e1 = torch.cumsum(torch.bincount(m1, minlength=d), 0).tolist()  # units of degree <= v
+        e2 = torch.cumsum(torch.bincount(m2.clamp(min=0), minlength=d), 0).tolist()
+        # The prefixes must hold every weight that matters, or this isn't the same network.
+        if (m2 < 0).any():
+            raise ValueError("a second-layer unit of the joint head sees no first-layer unit")
+        for v in range(d):
+            s1 = e1[v - 1] if v else 0
+            s2 = e2[v - 1] if v else 0
+            if w1[s1 : e1[v], v:].any() or w2[s2 : e2[v], e1[v] :].any() or wo[v, e2[v] :].any():
+                raise ValueError("the joint head's masks don't order its units by degree")
+        self._splan = (w1, w2, wo, j.l1.bias[p1], j.l2.bias[p2], p1, p2, e1, e2)
+        self._splan_version = version
+        return self._splan
+
+    def _sample_sorted(
+        self, h: torch.Tensor, generator: torch.Generator | None, record: list | None = None
+    ) -> torch.Tensor:
+        """``_sample_eager`` with the hidden units sorted by degree (``_sorted_plan``).
+        ``record``: if given, each value's logits are appended to it (for tests)."""
+        j = self.joint
+        n, d = h.shape[0], self.frame_size
+        w1, w2, wo, b1, b2, p1, p2, e1, e2 = self._sorted_plan()
+        x = torch.zeros(n, d, device=h.device)
+        c1, c2, co = j.c1(h)[:, p1], j.c2(h)[:, p2], j.co(h)
+        a1 = torch.zeros(n, w1.shape[0], device=h.device)
+        a2 = torch.zeros(n, w2.shape[0], device=h.device)
+        s1 = s2 = 0
+        for v in range(d):
+            if e1[v] > s1:
+                pre = x[:, :v] @ w1[s1 : e1[v], :v].T
+                a1[:, s1 : e1[v]] = F.gelu(pre + b1[s1 : e1[v]] + c1[:, s1 : e1[v]])
+                s1 = e1[v]
+            if e2[v] > s2:
+                pre = a1[:, : e1[v]] @ w2[s2 : e2[v], : e1[v]].T
+                a2[:, s2 : e2[v]] = F.gelu(pre + b2[s2 : e2[v]] + c2[:, s2 : e2[v]])
+                s2 = e2[v]
+            logit = a2[:, : e2[v]] @ wo[v, : e2[v]] + j.out.bias[v] + co[:, v]
+            if record is not None:
+                record.append(logit)
+            x[:, v] = (
+                torch.rand(n, device=h.device, generator=generator) < torch.sigmoid(logit)
+            ).float()
+        return x
 
     def hidden(self, frames: torch.Tensor) -> torch.Tensor:
         return self.backbone(self.embed(frames), all_layers=True)

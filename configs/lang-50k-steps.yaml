@@ -1,0 +1,22 @@
+# Language model for the frozen method (technical decision 36): the pilot settings (configs/pilot-lang.yaml),
+# trained for a fixed 50,000 steps instead of 60 minutes, partway through the same 150,000-step
+# learning-rate schedule, so a run doesn't depend on the GPU's speed or load.
+# The context length is set from the longest episode in each pair's data.
+model:
+  layers: 6
+  width: 256
+  heads: 8
+  dropout: 0.0
+  future: 48  # predictive-state head: the summary predicts the next 48 tokens (decision 17)
+  summary: 64
+  future_layers: 2
+train:
+  steps: 50000
+  schedule_steps: 150000
+  batch_size: 32
+  lr: 0.001
+  warmup: 1000
+  weight_decay: 0.1
+  eval_every: 2000
+  max_minutes: 1000  # a guard only: never reached
+  amp: true
