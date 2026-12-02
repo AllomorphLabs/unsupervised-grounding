@@ -211,6 +211,31 @@ class JointHead(nn.Module):
         return self.out(a) + self.co(h)
 
 
+_SAMPLER_KERNELS: dict = {}
+
+
+def _sampler_kernels() -> dict:
+    """The fused sampler's two kernels, compiled on first use. Each writes out PyTorch's own
+    float32 formulas in its own order: ``(m + b) + c`` as two adds; GELU as
+    ``x * 0.5 * (1 + erf(x * sqrt(1/2)))``; the sigmoid as ``1 / (1 + exp(-l))``; the draw as
+    ``u < sigmoid``. No product is followed by an add of its own result, so no multiply-add can
+    change the rounding."""
+    if not _SAMPLER_KERNELS:
+        from torch.cuda.jiterator import _create_jit_fn
+
+        _SAMPLER_KERNELS["hidden"] = _create_jit_fn(
+            "template <typename T> T hidden(T m, T b, T c) {"
+            " T s = (m + b) + c;"
+            " return s * T(0.5) * (T(1) + erf(s * T(0.70710678118654752440))); }"
+        )
+        _SAMPLER_KERNELS["draw"] = _create_jit_fn(
+            "template <typename T> T draw(T m, T b, T c, T u) {"
+            " T l = (m + b) + c;"
+            " return u < T(1) / (T(1) + exp(-l)) ? T(1) : T(0); }"
+        )
+    return _SAMPLER_KERNELS
+
+
 class FrameModel(nn.Module):
     """Next-frame prediction: each value an independent yes/no, or, with
     ``cfg.joint``, whole frames value by value."""
@@ -327,6 +352,8 @@ class FrameModel(nn.Module):
     def _sample_eager(self, h: torch.Tensor, generator: torch.Generator | None) -> torch.Tensor:
         if self.joint is not None and getattr(self, "sampler_order", "plain") == "degree":
             return self._sample_sorted(h, generator)
+        if self.joint is not None and h.is_cuda and getattr(self, "sampler_fused", False):
+            return self._sample_fused(h, generator)
         n = h.shape[0]
         x = torch.zeros(n, self.frame_size, device=h.device)
         if self.joint is None:
@@ -347,6 +374,32 @@ class FrameModel(nn.Module):
             x[:, v] = (
                 torch.rand(n, device=h.device, generator=generator) < torch.sigmoid(logit)
             ).float()
+        return x
+
+    def _sample_fused(self, h: torch.Tensor, generator: torch.Generator | None) -> torch.Tensor:
+        """``_sample_eager``'s plain loop with its element-wise chains fused (decision 32): each
+        hidden unit's adds and GELU in one GPU kernel, and each value's adds, sigmoid, comparison
+        with its random draw and conversion to 0 or 1 in another. The same operations in the same
+        order on the same numbers, the matrix products and random draws left to PyTorch, so every
+        sample is bit for bit the same (``scripts/diagnostics/sampler_fused_exact.py``); about
+        half as many kernels per value."""
+        k = _sampler_kernels()
+        n = h.shape[0]
+        x = torch.zeros(n, self.frame_size, device=h.device)
+        j = self.joint
+        c1, c2, co = j.c1(h), j.c2(h), j.co(h)
+        plan, wo = self._sample_plan()
+        a1 = torch.zeros(n, j.l1.weight.shape[0], device=h.device)
+        a2 = torch.zeros(n, j.l2.weight.shape[0], device=h.device)
+        bias = j.out.bias
+        for v in range(self.frame_size):
+            g1, w1g, b1g, g2, w2g, b2g = plan[v]
+            if g1 is not None:
+                a1[:, g1] = k["hidden"](x @ w1g.T, b1g, c1[:, g1])
+            if g2 is not None:
+                a2[:, g2] = k["hidden"](a1 @ w2g.T, b2g, c2[:, g2])
+            u = torch.rand(n, device=h.device, generator=generator)
+            x[:, v] = k["draw"](a2 @ wo[v], bias[v], co[:, v], u)
         return x
 
     def _sample_plan(self):
