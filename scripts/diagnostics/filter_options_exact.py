@@ -74,6 +74,7 @@ def run(**options):
     os.environ["GROUNDING_DEDUPE"] = "1" if options.get("dedupe") else ""
     os.environ["GROUNDING_LOGNEXT_KERNEL"] = "1" if options.get("lognext_kernel") else ""
     os.environ["GROUNDING_PREFIX"] = "1" if options.get("prefix") else ""
+    os.environ["GROUNDING_CALL_GRAPHS"] = "1" if options.get("call_graphs") else ""
     D.fm.__dict__.pop("_graphs", None)
     f.__dict__.update(state)
     if dev == "cuda":
@@ -97,7 +98,7 @@ fast = {**fast, "lognext_kernel": True, "prefix": True}
 if dev == "cuda":
     cases += [fast, fast]
 if latest:
-    cases = [{}, fast, fast]
+    cases = [{}, fast, {**fast, "call_graphs": True}, fast, {**fast, "call_graphs": True}]
 ref = None
 bad = 0
 for options in cases:

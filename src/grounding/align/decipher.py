@@ -397,6 +397,131 @@ extern "C" __global__ void gather_prefix(const float4* __restrict__ x, float4* _
     return out
 
 
+class _StepGraphs:
+    """Whole filter steps recorded as CUDA graphs and replayed (decision 32; with
+    GROUNDING_CALL_GRAPHS=1, on the paths whose steps never wait for the GPU).
+
+    The particles' state lives in fixed buffers; a step reads them and writes its results back into
+    them. Each kind of step (with or without start frames drawn) runs plainly the first time it
+    appears, is recorded the second time, and is then replayed with the step number copied in: the
+    same jobs, random draws included, on the same numbers, launched as one. One per filter call
+    (each batch's shapes differ)."""
+
+    def __init__(self, dev):
+        self.dev, self.graphs, self.seen, self.state = dev, {}, set(), None
+        self.t = torch.zeros(1, dtype=torch.long, device=dev)
+        self.pool = torch.cuda.graph_pool_handle()
+
+    def step(self, body, S, t: int, any_un: bool):
+        if self.state is None:  # fixed buffers for the state, from now on
+            self.state = {k: (v.clone() if v is not None else None) for k, v in S.items()}
+        st = self.state
+        key = bool(any_un)
+        if key not in self.graphs:
+            if key not in self.seen:
+                self.seen.add(key)
+                out = body(st, t, any_un)
+                for k, v in out.items():
+                    if v is not None and v is not st[k]:
+                        st[k].copy_(v)
+                return st
+            graph = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(graph, pool=self.pool):
+                out = body(st, self.t, any_un)
+                for k, v in out.items():
+                    if v is not None and v is not st[k]:
+                        st[k].copy_(v)
+            self.graphs[key] = graph
+        self.t.fill_(t)
+        self.graphs[key].replay()
+        return st
+
+
+class _CallGraphs:
+    """Repeated calls recorded as CUDA graphs and replayed (decision 32; GROUNDING_CALL_GRAPHS=1,
+    off until checked bit for bit).
+
+    A filter step makes the same calls (emissions, unit views, ...) at every step, each a few dozen
+    small GPU jobs, and where the GPU's work is light (the co-occurrence control) the step is spent
+    launching them. A call seen ``RECORD_AFTER`` times with the same function, input shapes,
+    dtypes and other arguments is recorded once, then replayed: its inputs copied into fixed
+    buffers, the same jobs run on the same numbers, launched as one, its outputs copied out at
+    once. Calls wrapped must not wait for the GPU nor make shapes from its values. Made afresh for
+    each filter pass, as the tables change between passes."""
+
+    RECORD_AFTER = 2
+
+    def __init__(self):
+        self.seen: dict = {}
+        self.graphs: dict = {}
+        self.pool = torch.cuda.graph_pool_handle()
+
+    @staticmethod
+    def _spec(x, tens: list):
+        if isinstance(x, torch.Tensor):
+            tens.append(x)
+            return ("T", tuple(x.shape), x.dtype, x.stride(), x.device)
+        if isinstance(x, (list, tuple)):
+            return (type(x).__name__, tuple(_CallGraphs._spec(y, tens) for y in x))
+        return ("V", x)
+
+    @staticmethod
+    def _fill(x, it):
+        if isinstance(x, torch.Tensor):
+            return next(it)
+        if isinstance(x, (list, tuple)):
+            return type(x)(_CallGraphs._fill(y, it) for y in x)
+        return x
+
+    @staticmethod
+    def _clone(x):
+        if isinstance(x, torch.Tensor):
+            return x.clone()
+        if isinstance(x, (list, tuple)):
+            return type(x)(_CallGraphs._clone(y) for y in x)
+        return x
+
+    def wrap(self, name: str, fn):
+        def call(*args, **kw):
+            tens: list = []
+            key = (name, self._spec(args, tens), self._spec(sorted(kw.items()), tens))
+            ent = self.graphs.get(key)
+            if ent is None:
+                self.seen[key] = self.seen.get(key, 0) + 1
+                if self.seen[key] <= self.RECORD_AFTER:
+                    return fn(*args, **kw)
+                static = [x.clone() for x in tens]
+                sargs = self._fill(args, iter(static[: self._count(args)]))
+                skw = dict(self._fill(sorted(kw.items()), iter(static[self._count(args) :])))
+                graph = torch.cuda.CUDAGraph()
+                with torch.cuda.graph(graph, pool=self.pool):
+                    out = fn(*sargs, **skw)
+                ent = self.graphs[key] = (graph, static, out)
+            graph, static, out = ent
+            for a, b in zip(static, tens, strict=True):
+                a.copy_(b)
+            graph.replay()
+            return self._clone(out)
+
+        return call
+
+    @staticmethod
+    def _count(x) -> int:
+        if isinstance(x, torch.Tensor):
+            return 1
+        if isinstance(x, (list, tuple)):
+            return sum(_CallGraphs._count(y) for y in x)
+        return 0
+
+
+def _unique_rows(x: torch.Tensor):
+    """Distinct rows of ``x``, the index of one occurrence of each, and each row's distinct row."""
+    u, inv = torch.unique(x, dim=0, return_inverse=True)
+    first = torch.empty(len(u), dtype=torch.long, device=x.device)
+    first.scatter_(0, inv, torch.arange(len(x), device=x.device))
+    return u, first, inv
+
+
 class CountedFrames:
     """A frame "model" with no neural network, for the no-neural-model baseline: next frames are
     drawn from the frame stream's own counted transitions out of the current frame. A frame never
@@ -410,6 +535,11 @@ class CountedFrames:
 
     joint = True
     floor = 1e-6  # log_prob_next's probability for a change never counted from that frame
+    # With ``fast_source`` set, ``_source`` assumes every frame is found among the counted sources
+    # and counts the ones that aren't in ``misses`` (on the GPU, so nothing waits for it); a pass
+    # that had any is redone without it (``Fit.run``), so the numbers are the same either way.
+    fast_source = False
+    misses: torch.Tensor | None = None
 
     def __init__(self, obs, device: str, chunk: int = 4096, deterministic: bool = False):
         f0, f1, w = _transitions(obs, ~obs.held_out)
@@ -427,6 +557,7 @@ class CountedFrames:
         self.codes, first = torch.unique_consecutive(code0, return_inverse=True)
         self.src = torch.zeros(len(self.codes), d, device=device)
         self.src[first] = self.f0
+        self._binary = bool(((self.src == 0) | (self.src == 1)).all())
         self.cw = torch.cumsum(torch.tensor(w[order.cpu().numpy()], device=device), 0)
         ends = torch.searchsorted(first, torch.arange(len(self.codes), device=device), right=True)
         self.row_end = self.cw[ends - 1]
@@ -468,7 +599,43 @@ class CountedFrames:
     def _source(self, h: torch.Tensor) -> torch.Tensor:
         code = (h.long() * self.bits).sum(1)
         idx = torch.searchsorted(self.codes, code).clamp(max=len(self.codes) - 1)
+        if self.fast_source:
+            self.misses += (self.codes[idx] != code).sum()
+            return idx
         miss = torch.nonzero(self.codes[idx] != code).flatten()
+        fast = os.environ.get("GROUNDING_SMOOTH_FAST") == "1" and len(miss) and self._binary
+        if fast and bool(((h[miss] == 0) | (h[miss] == 1)).all()):
+            # Each distinct missing frame searched once (decision 32). Frames of 0s and 1s have
+            # whole-number distances, exact whatever the order of the sums, and argmin takes the
+            # first nearest, so each frame gets the same source as when searched on its own.
+            # Found sources are remembered by each frame's bytes for the whole search (the counted
+            # sources never change), so a frame is searched for once.
+            # Distinct frames found on their bits packed into 64-bit words (one-to-one for 0s and
+            # 1s, and a far cheaper sort than one over float rows).
+            hm = h[miss]
+            nb = (hm.shape[1] + 63) // 64 * 64
+            bits = torch.nn.functional.pad(hm.to(torch.int64), (0, nb - hm.shape[1]))
+            w64 = 2 ** torch.arange(63, -1, -1, device=hm.device, dtype=torch.int64)
+            w64[0] = -(2**63)  # the top bit, as a signed 64-bit word
+            words = (bits.reshape(len(hm), -1, 64) * w64).sum(-1)
+            wu, first, inv = _unique_rows(words)
+            xu = hm[first]
+            keys = [r.tobytes() for r in wu.cpu().numpy()]
+            memo = self.__dict__.setdefault("_nearest", {})
+            found = [memo.get(k, -1) for k in keys]
+            todo = [i for i, f in enumerate(found) if f < 0]
+            if todo:
+                xt = xu[torch.tensor(todo, device=xu.device)]
+                near = torch.empty(len(xt), dtype=idx.dtype, device=idx.device)
+                for i in range(0, len(xt), self.chunk):
+                    x = xt[i : i + self.chunk]
+                    dist = x.sum(1, keepdim=True) + self.src.sum(1)[None] - 2 * x @ self.src.T
+                    near[i : i + self.chunk] = dist.argmin(1)
+                for i, nv in zip(todo, near.tolist(), strict=True):
+                    found[i] = nv
+                    memo[keys[i]] = nv
+            idx[miss] = torch.tensor(found, dtype=idx.dtype, device=idx.device)[inv]
+            return idx
         for i in range(0, len(miss), self.chunk):
             m = miss[i : i + self.chunk]
             x = h[m]
@@ -783,18 +950,52 @@ class Fit:
         ar = torch.arange(R, device=dev)
         G = self.gauss if (use_summary and b.z is not None) else None
         kappa = getattr(self, "kappa_now", cfg.summary_power)
+        # Repeated calls recorded and replayed as CUDA graphs (``_CallGraphs``), if switched on;
+        # for counted frames, whole steps instead (``_StepGraphs``; the calls within them plain).
+        cg = getattr(self, "_call_graphs", None)
+        step_graphs = None
+        if cg is not None and isinstance(D.fm, CountedFrames):
+            step_graphs, cg = _StepGraphs(dev), None
+        emit = cg.wrap("emit", self.emit_words) if cg else self.emit_words
+        start_emit = cg.wrap("start_emit", self.start_emit) if cg else self.start_emit
+        view = cg.wrap("view", D.view) if cg else D.view
+        valid = cg.wrap("valid", D.valid) if cg else D.valid
+        actor_word = cg.wrap("actor_word", D.actor_word) if cg else D.actor_word
+        multinomial = cg.wrap("multinomial", torch.multinomial) if cg else torch.multinomial
+        counted = cg is not None and isinstance(D.fm, CountedFrames)
+        sample_next = cg.wrap("sample_next", D.fm.sample_next) if counted else D.fm.sample_next
+        log_prob_next = cg.wrap("log_prob_next", D.fm.log_prob_next) if counted else None
         TS = self.start_tables()
-        e0 = self.start_emit(TS, tok[0])
+        e0 = start_emit(TS, tok[0])
         ll = torch.log(e0.mean(1))
         tiny = torch.finfo(e0.dtype).tiny
         e0 = torch.nan_to_num(e0, nan=0.0, posinf=0.0) + tiny
         alpha0 = e0 / e0.sum(1, keepdim=True)  # exact odds over start frames, until a first move
-        pick = torch.multinomial(alpha0, N, replacement=True, generator=gen).reshape(-1)
-        hist = torch.zeros(R, D.ctx, d, device=dev)
+        pick = multinomial(alpha0, N, replacement=True, generator=gen).reshape(-1)
+        # With counted frames and recorded steps, a history keeps two frames: its start frame and
+        # its current one, the only two the counted frames' filter ever reads (position 0 and
+        # position L - 1): the same values, a sixtieth of the copying when particles are resampled.
+        two = step_graphs is not None
+        hist = torch.zeros(R, 2 if two else D.ctx, d, device=dev)
         hist[:, 0] = D.start[pick]
+        if two:
+            hist[:, 1] = hist[:, 0]
         L = torch.ones(R, dtype=torch.long, device=dev)
-        traj = torch.zeros(R, Tm, d, dtype=torch.uint8, device=dev)
-        traj[:, 0] = hist[:, 0].to(torch.uint8)
+        # With two-frame histories and frames of 0s and 1s in whole bytes, the paths are kept 8
+        # values to a byte (``pack``), and unpacked at the end: the same bytes, an eighth of the
+        # copying when particles are resampled.
+        packed = two and d % 8 == 0 and bool(((D.start == 0) | (D.start == 1)).all())
+        bitw = (2 ** torch.arange(7, -1, -1, device=dev)).float()
+
+        def pack(x: torch.Tensor) -> torch.Tensor:
+            return (x.reshape(len(x), d // 8, 8) * bitw).sum(-1).to(torch.uint8)
+
+        if packed:
+            traj = torch.zeros(R, Tm, d // 8, dtype=torch.uint8, device=dev)
+            traj[:, 0] = pack(hist[:, 0])
+        else:
+            traj = torch.zeros(R, Tm, d, dtype=torch.uint8, device=dev)
+            traj[:, 0] = hist[:, 0].to(torch.uint8)
         moved_t = torch.zeros(R, Tm, dtype=torch.bool, device=dev)
         inc = cfg.context_cache and hasattr(D.fm, "context_at")
         # Only the positions written so far are copied when resampling, into second buffers
@@ -817,14 +1018,15 @@ class Fit:
                 spare = [[torch.zeros_like(K), torch.zeros_like(V)] for K, V in cache]
         if prefix_on:
             hist2 = torch.zeros_like(hist)
-        else:
+        if not inc:
             h = D.fm.context(hist[:, :1])[:, 0]
         if G is not None:
             MS = G.mean(D.start_u)
+            logp = cg.wrap("logp", G.logp) if cg else G.logp
         no = torch.zeros(R, dtype=torch.bool, device=dev)
         recent_on = cfg.recent_change
         last_prev = hist[:, 0].clone()  # each particle's frame before its most recent move
-        u_last = D.view(last_prev) if recent_on else None  # and its unit view, kept with it
+        u_last = view(last_prev) if recent_on else None  # and its unit view, kept with it
         # Fixed for the whole pass, so made once (each was a small host-to-GPU copy or a wait
         # for the GPU at every step). The numbers are the same.
         q_real, q_one = torch.tensor(D.q, device=dev), torch.tensor(1.0, device=dev)
@@ -851,21 +1053,34 @@ class Fit:
         # Which steps have any real sentence, read once rather than waiting for the GPU at every
         # step (decision 32).
         any_real = real.any(1).tolist()
-        for t in range(1, Tm):
-            if not any_real[t]:
-                continue
-            rt = real[t][ep]
+        # The step as a function of the particles' state (``KEYS``), so that it can also be
+        # recorded as a CUDA graph and replayed (``_StepGraphs``): ``t`` is then a GPU tensor,
+        # and its reads and writes become indexed copies of the same values.
+        KEYS = ("hist", "L", "traj", "moved_t", "h", "last_prev", "u_last", "alpha0", "ll", "pid")
+        pos_t = torch.arange(Tm, device=dev)
+
+        def body(S, t, any_un):
+            nonlocal cache, pw, upto, spare, hist2
+            hist, L, traj, moved_t, h, last_prev, u_last, alpha0, ll, pid = (S[k] for k in KEYS)
+            if isinstance(t, int):
+                tok_t, real_t = tok[t], real[t]
+                z_t = b.z[t] if b.z is not None else None
+            else:
+                tok_t, real_t = tok.index_select(0, t)[0], real.index_select(0, t)[0]
+                z_t = b.z.index_select(0, t)[0] if b.z is not None else None
+            rt = real_t[ep]
             un = L == 1
-            any_un = bool(un.any())  # one wait for the GPU per step, not five
             if any_un:
-                E0 = self.start_emit(TS, tok[t])
-                draw = torch.multinomial(alpha0, N, replacement=True, generator=gen).reshape(-1)
+                E0 = start_emit(TS, tok_t)
+                draw = multinomial(alpha0, N, replacement=True, generator=gen).reshape(-1)
                 hist[:, 0] = torch.where(un[:, None], D.start[draw], hist[:, 0])
+                if two:
+                    hist[:, 1] = torch.where(un[:, None], hist[:, 0], hist[:, 1])
                 if dedupe:
                     pid = torch.where(un, ar + 2 * t * R, pid)
                 if recent_on:
                     last_prev = torch.where(un[:, None], hist[:, 0], last_prev)
-                    u_last = torch.where(un[:, None], D.view(hist[:, 0]), u_last)
+                    u_last = torch.where(un[:, None], view(hist[:, 0]), u_last)
                 if inc:
                     idx = torch.nonzero(un).flatten()
                     h = h.clone()
@@ -875,7 +1090,8 @@ class Fit:
                     )
                 else:
                     h = torch.where(un[:, None], D.fm.context(hist[:, :1])[:, 0], h)
-            cur = hist[ar, L - 1]
+            # (a copy, as indexing by L makes: the slot is written again below)
+            cur = hist[:, 1].clone() if two else hist[ar, L - 1]
             if dedupe:
                 # One representative row per distinct particle (the lowest), and each row's.
                 _, inv = torch.unique(pid, return_inverse=True)
@@ -884,15 +1100,15 @@ class Fit:
                 )
             # The candidates first: the sampler is the step's longest GPU job, and the many small
             # ones below (which draw no random numbers) are queued while it runs (decision 32).
-            cand = D.fm.sample_next(h, gen, repeat=M, live=rt)
+            cand = sample_next(h, gen, repeat=M, live=rt)
             q = torch.where(rt, q_real, q_one)
             q = torch.where(L >= D.ctx, torch.ones_like(q), q)
             # Each frame's unit view, computed once per step (it was computed up to four times).
-            u_cur = D.view(cur)
+            u_cur = view(cur)
             if recent_on and dedupe:
                 recent = (last_prev != cur).any(1)
-                e_stay = self.emit_words(
-                    tok[t],
+                e_stay = emit(
+                    tok_t,
                     last_prev[rep],
                     cur[rep],
                     recent[rep],
@@ -904,8 +1120,8 @@ class Fit:
             elif recent_on:
                 # Staying, a sentence may still report the changes of the most recent move.
                 recent = (last_prev != cur).any(1)
-                e_stay = self.emit_words(
-                    tok[t],
+                e_stay = emit(
+                    tok_t,
                     last_prev,
                     cur,
                     recent,
@@ -915,14 +1131,14 @@ class Fit:
                     focus=focus,
                 )
             else:
-                e_stay = self.emit_words(
-                    tok[t], cur, cur, no, no_actor, views=(u_cur, u_cur), rows=ep, focus=focus
+                e_stay = emit(
+                    tok_t, cur, cur, no, no_actor, views=(u_cur, u_cur), rows=ep, focus=focus
                 )
-            ok_c = D.valid(cand)
-            aw = D.actor_word(cand, self.places_t)
-            u_cand = D.view(cand)
-            e_mv = self.emit_words(
-                tok[t],
+            ok_c = valid(cand)
+            aw = actor_word(cand, self.places_t)
+            u_cand = view(cand)
+            e_mv = emit(
+                tok_t,
                 cur.repeat_interleave(M, 0),
                 cand,
                 all_moved,
@@ -942,16 +1158,16 @@ class Fit:
                     Eu, okEu = D.edits(cur[rep])
                     ne = Eu.shape[1]
                     Efu = Eu.reshape(U * ne, d)
-                    vEu = D.valid(Efu)
+                    vEu = valid(Efu)
                     if vEu is not None:
                         okEu = okEu & vEu.reshape(U, ne)
-                    u_Eu = D.view(Efu)
-                    e_E = self.emit_words(
-                        tok[t],
+                    u_Eu = view(Efu)
+                    e_E = emit(
+                        tok_t,
                         cur[rep].repeat_interleave(ne, 0),
                         Efu,
                         torch.ones(U * ne, dtype=torch.bool, device=dev),
-                        D.actor_word(Efu, self.places_t),
+                        actor_word(Efu, self.places_t),
                         views=(u_cur[rep].repeat_interleave(ne, 0), u_Eu),
                         rows=ep[rep].repeat_interleave(ne, 0),
                         focus=focus,
@@ -964,7 +1180,9 @@ class Fit:
                         lg = lg.reshape(U, ne, d)[inv].reshape(R * ne, d)
                         lpE = lognext_kernel.log_prob(lg, Ef).reshape(R, ne)
                     else:
-                        lpE = D.fm.log_prob_next(h.repeat_interleave(ne, 0), Ef).reshape(R, ne)
+                        lpE = (log_prob_next or D.fm.log_prob_next)(
+                            h.repeat_interleave(ne, 0), Ef
+                        ).reshape(R, ne)
                 else:
                     E, okE = D.edits(cur)  # R x ne x d, R x ne
                     ne = E.shape[1]
@@ -973,17 +1191,19 @@ class Fit:
                         lg = lognext_kernel.logits(D.fm, h, Ef)
                         lpE = lognext_kernel.log_prob(lg, Ef).reshape(R, ne)
                     else:
-                        lpE = D.fm.log_prob_next(h.repeat_interleave(ne, 0), Ef).reshape(R, ne)
-                    vE = D.valid(Ef)
+                        lpE = (log_prob_next or D.fm.log_prob_next)(
+                            h.repeat_interleave(ne, 0), Ef
+                        ).reshape(R, ne)
+                    vE = valid(Ef)
                     if vE is not None:
                         okE = okE & vE.reshape(R, ne)
-                    u_E = D.view(Ef)
-                    e_E = self.emit_words(
-                        tok[t],
+                    u_E = view(Ef)
+                    e_E = emit(
+                        tok_t,
                         cur.repeat_interleave(ne, 0),
                         Ef,
                         torch.ones(R * ne, dtype=torch.bool, device=dev),
-                        D.actor_word(Ef, self.places_t),
+                        actor_word(Ef, self.places_t),
                         views=(u_cur.repeat_interleave(ne, 0), u_E),
                         rows=ep.repeat_interleave(ne, 0),
                         focus=focus,
@@ -992,17 +1212,17 @@ class Fit:
                 e_mv = e_mv * (~dup.any(-1)).float()
             E0z = E0 if any_un else None
             if G is not None:
-                zt = b.z[t][ep]
-                ls_ = kappa * G.logp(u_cur, zt)
-                lm_ = kappa * G.logp(u_cand, zt.repeat_interleave(M, 0)).reshape(R, M)
+                zt = z_t[ep]
+                ls_ = kappa * logp(u_cur, zt)
+                lm_ = kappa * logp(u_cand, zt.repeat_interleave(M, 0)).reshape(R, M)
                 mx = torch.maximum(
                     ls_.reshape(Be, N).max(1).values, lm_.reshape(Be, -1).max(1).values
                 )
                 if ne:
-                    lE = kappa * G.logp(u_E, zt.repeat_interleave(ne, 0)).reshape(R, ne)
+                    lE = kappa * logp(u_E, zt.repeat_interleave(ne, 0)).reshape(R, ne)
                     mx = torch.maximum(mx, lE.reshape(Be, -1).max(1).values)
                 if any_un:
-                    r0 = (b.z[t][:, None, :] - MS[None]) @ G.A
+                    r0 = (z_t[:, None, :] - MS[None]) @ G.A
                     lp0 = kappa * (-0.5 * (r0 * r0).sum(-1) + G.norm)
                     mx = torch.maximum(mx, lp0.max(1).values)
                     E0z = E0 * torch.exp(lp0 - mx[:, None])
@@ -1010,7 +1230,7 @@ class Fit:
                 e_mv = e_mv * torch.exp(lm_ - mx[ep][:, None])
                 if ne:
                     e_E = e_E * torch.exp(lE - mx[ep][:, None])
-                ll = ll + mx * real[t]
+                ll = ll + mx * real_t
             if any_un:
                 e_stay = torch.where(un, (alpha0 * E0z).sum(1)[ep], e_stay)
             if ok_c is not None:
@@ -1027,32 +1247,47 @@ class Fit:
             contrib[:, 0] = contrib[:, 0] + tiny
             w = torch.where(rt, contrib.sum(1), torch.ones(R, device=dev))
             wb = w.reshape(Be, N)
-            ll = ll + torch.log(wb.mean(1).clamp(min=tiny)) * real[t]
-            choice = torch.multinomial(contrib, 1, generator=gen)[:, 0]
+            ll = ll + torch.log(wb.mean(1).clamp(min=tiny)) * real_t
+            choice = multinomial(contrib, 1, generator=gen)[:, 0]
             mv = (choice > 0) & rt
             pool = cand.reshape(R, M, d) if not ne else torch.cat([cand.reshape(R, M, d), E], 1)
             newf = torch.where(mv[:, None], pool[ar, (choice - 1).clamp(min=0)], cur)
             at = L.clamp(max=D.ctx - 1)
-            hist[ar, at] = torch.where(mv[:, None], newf, hist[ar, at])
+            if two:
+                hist[:, 1] = torch.where(mv[:, None], newf, hist[:, 1])
+            else:
+                hist[ar, at] = torch.where(mv[:, None], newf, hist[ar, at])
             first = mv & un
             # A particle's first move: its path so far is its start frame. Written with a mask
             # rather than after checking whether any particle moved first, which made the CPU
             # wait for the GPU at every step (decision 32). The values written are the same.
-            traj[:, :t] = torch.where(
-                first[:, None, None], hist[:, 0][:, None].to(torch.uint8), traj[:, :t]
-            )
+            if not any_un:
+                pass  # no particle is unstarted, so none moves first: nothing to rewrite
+            elif isinstance(t, int):
+                start_f = pack(hist[:, 0]) if packed else hist[:, 0].to(torch.uint8)
+                traj[:, :t] = torch.where(first[:, None, None], start_f[:, None], traj[:, :t])
+            else:  # (recorded: every position before t, by a mask; the same values)
+                start_f = pack(hist[:, 0]) if packed else hist[:, 0].to(torch.uint8)
+                traj.copy_(
+                    torch.where(
+                        first[:, None, None] & (pos_t < t)[None, :, None], start_f[:, None], traj
+                    )
+                )
             L = L + mv.long()
-            traj[:, t] = newf.to(torch.uint8)
-            moved_t[:, t] = mv
+            if isinstance(t, int):
+                traj[:, t] = pack(newf) if packed else newf.to(torch.uint8)
+                moved_t[:, t] = mv
+            else:
+                nf = pack(newf) if packed else newf.to(torch.uint8)
+                traj.index_copy_(1, t, nf[:, None])
+                moved_t.index_copy_(1, t, mv[:, None])
             if any_un:
                 # Same float32 floor as below: if every start view's weight underflows, the odds
                 # would become 0/0 (entry 69).
                 alpha0 = torch.nan_to_num(alpha0 * E0z, nan=0.0, posinf=0.0) + tiny
                 alpha0 = alpha0 / alpha0.sum(1, keepdim=True)
             wb = torch.nan_to_num(wb, nan=0.0, posinf=0.0) + tiny
-            idx = torch.multinomial(
-                wb / wb.sum(1, keepdim=True), N, replacement=True, generator=gen
-            )
+            idx = multinomial(wb / wb.sum(1, keepdim=True), N, replacement=True, generator=gen)
             src = (idx + torch.arange(Be, device=dev)[:, None] * N).reshape(-1)
             if recent_on:
                 last_prev = torch.where(mv[:, None], cur, last_prev)[src]
@@ -1085,17 +1320,63 @@ class Fit:
                     p_ = L[idx] - 1
                     h[idx] = D.fm.context_at(cache, hist[idx, p_], p_, idx, upto=upto)
             else:
-                h = D.fm.context(hist[:, : int(L.max())])[ar, L - 1] if mv.any() else h[src]
+                if isinstance(D.fm, CountedFrames):
+                    # Its context is the current frame: read it off, without waiting for the GPU
+                    # to say whether anything moved or how long the histories are (the same values).
+                    h = hist[:, 1].clone() if two else hist[ar, L - 1]
+                else:
+                    h = D.fm.context(hist[:, : int(L.max())])[ar, L - 1] if mv.any() else h[src]
+            return dict(
+                zip(
+                    KEYS,
+                    (hist, L, traj, moved_t, h, last_prev, u_last, alpha0, ll, pid),
+                    strict=True,
+                )
+            )
+
+        if not inc:
+            cache = spare = None
+        if not prefix_on:
+            spare = hist2 = None
+        S = dict(
+            zip(KEYS, (hist, L, traj, moved_t, h, last_prev, u_last, alpha0, ll, pid), strict=True)
+        )
+        sg = step_graphs
+        # Recorded steps only on the paths that never wait for the GPU within a step.
+        sg = sg if (sg is not None and not inc and not dedupe and not lognext_on) else None
+        for t in range(1, Tm):
+            if not any_real[t]:
+                continue
+            any_un = bool((S["L"] == 1).any())  # one wait for the GPU per step
+            S = sg.step(body, S, t, any_un) if sg is not None else body(S, t, any_un)
+        ll, traj, moved_t = S["ll"], S["traj"], S["moved_t"]
+        if packed:  # back to one byte per value
+            shifts = torch.arange(7, -1, -1, device=dev, dtype=torch.uint8)
+            traj = ((traj[..., None] >> shifts) & 1).reshape(R, Tm, d)
         return ll, traj, moved_t
 
-    def run(self, batches: list[Batch], seed: int, use_summary: bool = True):
+    def run(self, batches: list[Batch], seed: int, use_summary: bool = True, _plain=False):
         gen = torch.Generator(device=self.D.dev).manual_seed(seed)
-        paths, total, n = [], 0.0, 0
-        for b in batches:
-            ll, traj, mv = self.filter(b, gen, use_summary)
-            total += ll.sum().item()
-            n += int(b.real.sum())
-            paths.append((b, traj, mv))
+        on = os.environ.get("GROUNDING_CALL_GRAPHS") == "1" and str(self.D.dev).startswith("cuda")
+        on = on and not _plain
+        self._call_graphs = _CallGraphs() if on else None
+        fm = self.D.fm
+        fast = on and isinstance(fm, CountedFrames)
+        if fast:
+            fm.fast_source, fm.misses = True, torch.zeros((), dtype=torch.long, device=self.D.dev)
+        try:
+            paths, total, n = [], 0.0, 0
+            for b in batches:
+                ll, traj, mv = self.filter(b, gen, use_summary)
+                total += ll.sum().item()
+                n += int(b.real.sum())
+                paths.append((b, traj, mv))
+        finally:
+            if fast:
+                fm.fast_source = False
+            self._call_graphs = None  # (recordings live for one pass; a fit's state is saved)
+        if fast and int(fm.misses):  # a frame needed its nearest source: the pass, the plain way
+            return self.run(batches, seed, use_summary, _plain=True)
         return paths, total / n
 
     # -- EM update ---------------------------------------------------------------------------------

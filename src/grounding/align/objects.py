@@ -23,6 +23,7 @@ stream, which are the lookup-table control. Grid video only.
 from __future__ import annotations
 
 import math
+import os
 
 import torch
 
@@ -98,6 +99,23 @@ def smooth(fit, b, F: torch.Tensor, k: int) -> torch.Tensor:
             lz[:, t] = kappa * fit.gauss.logp(u, b.z[t].repeat_interleave(S, 0)).reshape(Be, S)
     rows = torch.arange(Be, device=dev).repeat_interleave(S * S)
     eye = torch.where(torch.eye(S, dtype=torch.bool, device=dev), 0.0, -1e9)[None]
+    # The frame model's context of each frame before (GROUNDING_SMOOTH_FAST=1; decision 32). Each
+    # step needs it for Be x S distinct frames, but computed it for every (before, after) pair,
+    # Be x S x S rows. The library's results for a row depend only on the row and on the number
+    # of rows in the call, not on its neighbours (scripts/diagnostics/smooth_exact.py), so the
+    # distinct frames of S steps at a time are packed into calls of exactly that many rows: the
+    # same numbers, an S-th of the work.
+    fast = os.environ.get("GROUNDING_SMOOTH_FAST") == "1" and hasattr(D.fm, "backbone")
+    if fast:
+        M = Be * S * S
+        prev = G[:, :-1].permute(1, 0, 2, 3).reshape(-1, d)  # (t - 1, episode, state) rows
+        ctx = []
+        for i in range(0, len(prev), M):
+            chunk = prev[i : i + M]
+            if len(chunk) < M:  # padded to the call's size with copies of its first row
+                chunk = torch.cat([chunk, chunk[:1].expand(M - len(chunk), d)])
+            ctx.append(D.fm.context(chunk[:, None])[:, 0])
+        ctx = torch.cat(ctx)[: len(prev)].reshape(Tm - 1, Be, S, -1)
     alphas = [lz[:, 0] + logok[:, 0]]
     psis = []
     for t in range(1, Tm):
@@ -107,7 +125,11 @@ def smooth(fit, b, F: torch.Tensor, k: int) -> torch.Tensor:
         ew = fit.emit_words(
             b.tok[t], P, C, moved, D.actor_word(C, fit.places_t), rows=rows, focus=focus
         )
-        h = D.fm.context(P[:, None])[:, 0]
+        if fast:  # this step's contexts, one per frame before, repeated for each frame after
+            w = ctx.shape[-1]
+            h = ctx[t - 1][:, :, None].expand(Be, S, S, w).reshape(-1, w)
+        else:
+            h = D.fm.context(P[:, None])[:, 0]
         lt = torch.where(moved, log_move + D.fm.log_prob_next(h, C), torch.full_like(ew, log_q))
         lp = (torch.log(ew.clamp(min=1e-30)) + lt).reshape(Be, S, S)
         lp = lp + lz[:, t][:, None, :] + logok[:, t][:, None, :]

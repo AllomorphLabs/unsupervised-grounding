@@ -67,7 +67,19 @@ def _transitions(obs: ObsStream, use: np.ndarray):
     ep = np.searchsorted(obs.episode_start, np.arange(len(obs.frames)), side="right") - 1
     nxt = np.flatnonzero((ep[:-1] == ep[1:]) & use[ep[:-1]])
     pairs = np.concatenate([obs.frames[nxt], obs.frames[nxt + 1]], 1)
-    uniq, counts = np.unique(pairs, axis=0, return_counts=True)
+    if pairs.size and pairs.min() >= 0 and pairs.max() <= 1:
+        # Values of 0 and 1 only: each row packed into bits, the first value the most significant,
+        # sorts in the same order as the row itself, so the same distinct rows, in the same order,
+        # with the same counts, from a sort over an eighth of the bytes (decision 32).
+        w = pairs.shape[1]
+        pk = np.ascontiguousarray(np.packbits(pairs.astype(bool), axis=1))
+        uv, counts = np.unique(
+            pk.view(np.dtype((np.void, pk.shape[1]))).ravel(), return_counts=True
+        )
+        rows = uv.view(np.uint8).reshape(len(uv), -1)
+        uniq = np.unpackbits(rows, axis=1, count=w).astype(pairs.dtype)
+    else:
+        uniq, counts = np.unique(pairs, axis=0, return_counts=True)
     d = obs.frames.shape[1]
     return uniq[:, :d].astype(np.int64), uniq[:, d:].astype(np.int64), counts.astype(np.float64)
 
