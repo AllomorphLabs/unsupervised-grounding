@@ -39,7 +39,7 @@ for N, K in ((13503, 23183), (13503, 20000), (4100, 9000)):
         flush=True,
     )
 
-    def timed(f):
+    def timed(f, z=z, views=views, logp=logp, g=g):
         for _ in range(2):
             f(z, views, logp, g, 2048)
         torch.cuda.synchronize()
