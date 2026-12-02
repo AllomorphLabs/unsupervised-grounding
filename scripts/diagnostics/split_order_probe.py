@@ -123,6 +123,7 @@ for S, v, fma, comb in itertools.product(
 found.sort(key=lambda x: -x[0])
 for same, h in found[:6]:
     print(
-        f"  {'MATCH' if same == cols * D else 'best '} {same}/{cols * D}: S, run, fma, combine = {h}",
+        f"  {'MATCH' if same == cols * D else 'best '} {same}/{cols * D}: "
+        f"S, run, fma, combine = {h}",
         flush=True,
     )
