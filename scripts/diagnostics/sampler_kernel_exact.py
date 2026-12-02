@@ -26,18 +26,24 @@ from grounding.models import (
     sampler_kernel4,
     sampler_kernel5,
     sampler_kernel6,
+    sampler_kernel8,
 )
 from grounding.models.train import load_model
 
 R = Path(__file__).resolve().parents[2]
-pair = Path(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1] not in ("3", "4", "5", "6") else None
+pair = (
+    Path(sys.argv[1])
+    if len(sys.argv) > 1 and sys.argv[1] not in ("3", "4", "5", "6", "8")
+    else None
+)
 pair = pair or R / "runs/pilot-grid-facts/pair-001"
-version = next((int(a) for a in sys.argv[1:] if a in ("3", "4", "5", "6")), 3)  # which kernel
+version = next((int(a) for a in sys.argv[1:] if a in ("3", "4", "5", "6", "8")), 3)  # which kernel
 sample_kernel = {
     3: sampler_kernel,
     4: sampler_kernel4,
     5: sampler_kernel5,
     6: sampler_kernel6,
+    8: sampler_kernel8,
 }[version].sample_kernel
 fm = load_model(pair / "models/obs-joint", "cuda")
 fm.eval()

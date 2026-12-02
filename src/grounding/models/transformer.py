@@ -403,6 +403,8 @@ class FrameModel(nn.Module):
                 from grounding.models.sampler_kernel4 import _kernel, kernel_plan
             elif self.sampler_kernel == 5:
                 from grounding.models.sampler_kernel5 import _kernel, kernel_plan
+            elif self.sampler_kernel == 8:
+                from grounding.models.sampler_kernel8 import _kernel, kernel_plan
             else:
                 from grounding.models.sampler_kernel import _kernel, kernel_plan
 
@@ -457,6 +459,8 @@ class FrameModel(nn.Module):
                 from grounding.models.sampler_kernel5 import sample_kernel
             elif self.sampler_kernel == 6:  # once per distinct state (sampler_kernel6)
                 from grounding.models.sampler_kernel6 import sample_kernel
+            elif self.sampler_kernel == 8:  # hidden units on chip (sampler_kernel8)
+                from grounding.models.sampler_kernel8 import sample_kernel
             else:
                 from grounding.models.sampler_kernel import sample_kernel
 
