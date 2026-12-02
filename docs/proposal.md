@@ -191,10 +191,12 @@ $$P(\sigma e, \sigma s' \mid \sigma s) = P(e, s' \mid s) \quad \text{for every }
 
 This is the automorphism of a Markov decision process (Ravindran & Barto, 2003) with the
 probabilities preserved, not only the outcomes. Automorphisms form a group, computed exactly by
-enumerating every relabelling and checking it against every reachable state. Provided the renderers
-treat relabelled entities alike (Section 5.1), any data the world generates, in any modality, is
-distributed identically under an automorphism, so no unsupervised procedure can tell the true
-reading of the language from its relabelled image. The best possible
+enumerating every relabelling and checking it against every reachable state. Episodes start from a
+uniformly random state and have lengths that do not depend on the state, so the starting
+distribution is invariant too. Provided the renderers also treat relabelled entities alike (Section
+5.1), any data the world generates, in any modality, is distributed identically under an
+automorphism, so no unsupervised procedure can tell the true reading of the language from its
+relabelled image. The best possible
 alignment is correct **up to the group**.
 
 ### 4.2 Near-symmetries
@@ -206,7 +208,8 @@ lengths:
 
 - the **violation rate**, the mean total variation between the true and relabelled transition
   distributions, $v(\sigma) = \sum_s w(s)\, \mathrm{TV}\big(P(\cdot \mid s),\, \sigma P(\cdot \mid \sigma^{-1}s)\big)$,
-  which measures how often relabelling and stepping disagree (the primary score); and
+  which measures how much relabelling and stepping disagree, on average over the states the world
+  visits (the primary score); and
 - the **symmetry cost**, the mean Kullback-Leibler divergence between them,
   $c(\sigma) = \sum_s w(s)\, \mathrm{KL}\big(P(\cdot \mid s) \,\|\, \sigma P(\cdot \mid \sigma^{-1}s)\big)$,
   which measures how much less likely the world's own trajectories become when relabelled (the
@@ -249,8 +252,8 @@ continuous rotation, not next-step predictors and discrete relabellings.
 Each world is a small simulator of agents, objects and places with exact transition
 probabilities. At each step one agent, chosen uniformly, acts: it moves to a neighbouring place,
 takes an object at its place, drops what it holds, eats if hungry (at a feeding place, or an edible
-object it holds) or waits. A fragile object breaks when dropped; an agent that has not just eaten
-becomes hungry with probability 1/5. Symmetries are explicit and switchable through habits (an agent
+object it holds) or waits. A fragile object breaks when dropped. After acting, the agent that acted
+becomes hungry with probability 1/5, unless it has just eaten or is already hungry. Symmetries are explicit and switchable through habits (an agent
 prefers moving to a place by a given weight) and object-specific rates.
 
 **The main worlds** are built for the main conditions and share nothing with the pilot world, so
@@ -329,10 +332,22 @@ examples are used.
    object's history is then inferred exactly by forward-backward over its possible states, given
    the rest of the decoded history, because proposed histories alone lose track of objects lying
    unseen between being dropped and taken. Facts the language barely marks are recovered by split
-   moves. Each finalist is fitted in four variants, and the two finalists with the highest selection
-   scores are fitted again from a second seed, so that one bad start cannot cost a true reading.
-3. **Selection.** The reading kept is the one whose fit best explains held-out language episodes.
-   It is scored against the truth only afterwards.
+   moves: for the few facts the language barely mentions, the fit tries splitting a learned
+   category in two and keeps the split if it explains the words better. Each finalist is fitted in
+   four variants (with and without two optional refinements of the fit), and the two finalists with
+   the highest selection scores are fitted again from a second seed, so that one bad start cannot
+   cost a true reading.
+3. **Selection.** Each fit's **selection score** is its likelihood of 128 language episodes set aside
+   from fitting (taken from the training split, never from the held-out episodes used for scoring).
+   The reading with the highest selection score is kept. It is scored against the truth only
+   afterwards.
+
+**What is being tested.** The alignment is a hand-specified generative decipherment model that uses
+the two trained networks as a source of proposals (the world model) and of evidence (the language
+model's sentence summaries). Its readings are relabellings within each kind of entity, so it cannot
+confuse an agent with a place; the question is which relabellings within a kind it makes. Its
+conclusions are therefore about recovering meaning with this procedure and these models, and the
+controls of Section 6.2 measure what each trained network contributes.
 
 ### 5.5 Scoring and diagnosis
 
@@ -342,8 +357,10 @@ any image of the true state under an automorphism), with full per-fact confusion
 
 Because the true mapping is known, the selection score is also computed for the true reading, fitted
 by the identical procedure. If the reading found scores better than the truth, the models encode
-the world differently; if equally, the ambiguity is genuine, as predicted for exact symmetries; if
-worse, the optimiser failed. Only the first two kinds of error count as evidence about H3.
+the world differently; if equally (within 0.3, the largest difference seen between two fits of one
+reading from different seeds, rounded up), the ambiguity is genuine, as predicted for exact
+symmetries; if worse, the optimiser failed. Only the first two kinds of error count as evidence
+about H3.
 
 ### 5.6 Freezing the method
 
@@ -368,8 +385,9 @@ would otherwise vary between runs is made deterministic.
 | Scrambled-world control | grid video | scrambled world | H2 control |
 
 The unit of analysis is an independent pair: one independently sampled corpus pair, one trained
-model pair and its alignment. Sample sizes are set by power analyses in the pre-registration (132
-pairs for the exact-symmetry swap rates; 20 per ladder level; 10 per other condition).
+model pair and its alignment. Each condition has at least 10 pairs. Power analyses in the
+pre-registration set 132 pairs for the exact-symmetry swap rates and 20 per ladder level; the other
+conditions use the 10-pair floor, with tests chosen to be able to reach significance at that size.
 
 ### 6.2 Controls
 
@@ -408,31 +426,29 @@ measure as the condition it is compared with.
 All predictions, thresholds and tests are fixed in the pre-registration before any main condition
 runs, following the pre-registration trials at NeurIPS (2020 and 2021). In outline:
 
-- **H1:** one-sided permutation tests across pairs against the grammar-only control (state probes,
-  per fact, Holm-corrected) and the scrambled-world control (consequences and the continuation
-  test), with a minimum difference of 10 points.
-- **H2:** one-sided permutation test of accuracy up to symmetry against the stronger of the
-  co-occurrence and scrambled-world controls, minimum effect 20 points, Holm-corrected across
-  conditions.
-- **H3, exact symmetries:** each swap rate tested for equivalence to 50% (bounds 35-65%) with two
-  one-sided exact binomial tests, Holm-corrected across the three symmetries; partial confusion
-  within a pair checked to be absent.
-- **H3, near-symmetries:** rank correlation between violation rate and confusion rate in the
-  registered direction, within and across pairs; the same for symmetry cost.
+- **H1:** one-sided permutation tests across pairs, with a minimum difference of 10 points: state
+  probes against the grammar-only control (every fact must pass), and consequences and the
+  continuation test against the scrambled-world control.
+- **H2:** accuracy up to symmetry against each control separately, with a minimum effect of 20
+  points; Holm-corrected across the five conditions in which it is tested. A secondary test asks
+  whether the learned world model beats the lookup table.
+- **H3, exact symmetries:** each swap rate tested for equivalence to 50% (bounds 35-65%), which checks
+  that nothing leaks a preference; and, as the substantive test, whether the true reading and its
+  symmetric images tie in the method's own score (equivalence within ±0.3).
+- **H3, near-symmetries:** rank correlation between violation rate and confusion in the registered
+  direction, with the co-occurrence control's confusion as the rival explanation (word frequency).
 - **H3, interventions:** above the registered violation rate (10%), the broken symmetry's swap rate
-  falls below 10% and the other confusions stay within equivalence bounds.
-- **H3, overall:** predicted against observed confusion matrices above the noise floor, against a
-  permutation null.
-- **H4:** accuracy on shared facts as a curve against overlap; collapse means falling below half the
-  identical-world accuracy at the first level of divergence. Across the richness ladder, a fall in
-  mean per-fact accuracy with world size (a negative rank correlation, and at least 10 points
-  between the smallest and richest worlds) would falsify the "richer is easier" side.
+  falls below the exact-symmetry rate of 50%.
+- **H3, nothing else:** every unpredicted confusion between same-kind entities is tested against a
+  noise floor measured in a world with no symmetries.
+- **H4:** at each level of divergence, shared-fact accuracy must be shown to stay above half the
+  identical-world accuracy; across the richness ladder, the richer world must be shown to lose no
+  more than 10 points of per-fact accuracy.
 - **Exploratory:** a zero-pair geometric baseline (Wasserstein Procrustes after Schnaus et al., 2026)
-  beside every H2 result; the lookup-table control as a measure of what the learned world model
-  adds; whether the selection score's margin predicts which readings to trust; whether per-fact
-  knowledge in the language model predicts per-fact recovery; whether the direction of each exact
-  symmetry's swap follows chance asymmetries in the corpora; and the cipher on every near-symmetry
-  world, as a same-modality comparison.
+  beside every H2 result; whether the selection score's margin predicts which readings to trust;
+  whether per-fact knowledge in the language model predicts per-fact recovery; whether the direction
+  of each exact symmetry's swap follows chance asymmetries in the corpora; and the cipher on every
+  near-symmetry world, as a same-modality comparison.
 
 Full confusion matrices, the objective diagnostic, every control, both observation formats and null
 results are reported.
@@ -458,11 +474,11 @@ corpus pairs, then frozen and run once on a third, untouched pair.
 The frozen method found the true word-to-entity matching on all three pairs, up to the predicted
 agent swap. Without the language model's sentence summaries alignment falls to chance; the learned
 world model adds 3-11 points over the lookup table. Accuracy varies with a standard deviation of
-about 2.7 points between restarts of a pair and about 15.8 points between pairs, so the independent
-pair is the unit of analysis.
+about 2.7 points between restarts of a pair and 13.8 points between pairs, so the independent pair
+is the unit of analysis.
 
-A variant of the pilot world with the place mirror strongly broken (a violation rate of about 25%)
-was used for further development; on a fresh pair of it, a later frozen version of the method again
+A variant of the pilot world with the place mirror strongly broken (a violation rate of about 25%;
+its pairs are called the "lured" pairs) was used for further development; on a fresh pair of it, a later frozen version of the method again
 selected the true reading (62.9% of held-out sentences exactly right).
 
 ### 8.2 Method development: grid video
@@ -509,7 +525,7 @@ Every outcome is informative; only the first supports the claim in full.
 
 | Alignment (H2) | Symmetry match (H3) | Interpretation |
 |---|---|---|
-| Beats all baselines | Errors match symmetries and near-symmetries | Form-only structure aligns with perception up to symmetry in closed worlds; the identifiability limit carries over across modalities and to dynamics, and extends to near-symmetries |
+| Beats all baselines | Errors match symmetries and near-symmetries | With this alignment procedure, a form-only model's structure can be matched to a perceiving model's up to the world's symmetries in closed worlds; the identifiability limit is observed across modalities and for symmetries of dynamics, and graded for near-symmetries |
 | Beats all baselines | Exact symmetries match; near-symmetry confusion doesn't track violation rate | The limit carries over for exact symmetries, but how nearly a symmetry holds doesn't predict its confusion; symmetry cost or properties of the models may explain it |
 | Beats all baselines | Errors don't match | Residual ambiguity comes from the models rather than the world; the objective diagnostic shows where the representations diverge |
 | Partial: some entity types align | Errors match within aligned types | Meaning is recovered for some kinds of entity; which kinds, and why, becomes the main finding |
@@ -552,7 +568,20 @@ the human world is unknown.
 natural language and perception is a separate argument. The alignment step sees both models, so the
 experiment tests recovery of meaning, not its possession by a text-only system. Small worlds may
 lack the richness that makes alignment possible at scale, so null results are weaker evidence than
-positive ones.
+positive ones. Further limits of this design:
+
+- The "perception" is minimal. Grid video has a few patches of cells with one-hot channels, and the
+  world model sees frames redrawn from the facts found in them, close to a state vector with the
+  layout hidden.
+- The alignment procedure is hand-built and assumes one fact per sentence and known kinds of entity;
+  its results describe that procedure with these models, not unpaired alignment in general.
+- The ladder breaks its symmetry by a habit, which also changes word frequencies. No near-symmetry
+  here changes the dynamics while matching visit frequencies, so a graded result can be attributed to
+  dynamics only as far as the co-occurrence control's curve rules out frequency.
+- The language model has no count-based replacement, so what it contributes is measured only by
+  removing its summaries, not against a simpler language model.
+- Partial overlap is tested only up to one missing object or kind of event per world, the size the
+  method's readings admit.
 
 **Open questions.** How large and rich must a world be before results transfer to real models? Is
 violation rate or symmetry cost the better measure of a near-symmetry? Do larger models resolve
@@ -575,8 +604,8 @@ met.
 
 | Resource | Estimate |
 |---|---|
-| Model pairs | About 320 in the registered conditions; up to about 1,500 including sweeps over richness, corpus size and model size |
-| Compute | About 2,000-3,000 GPU-hours on a single GPU |
+| Model pairs | 325 in the registered conditions (132 state-vector, 193 grid-video), plus 10 language-only models and 10 cipher pairs; up to about 1,500 including later sweeps over corpus size and model size |
+| Compute | About 7 GPU-hours per grid-video pair (about 1 to train the language model, minutes for the world model, 4-6 for the search, under 1 for the co-occurrence control's search) and about 3-5 per state-vector pair: roughly 1,800-2,200 GPU-hours for the registered conditions, within a budget of 2,000-3,000 on a single GPU |
 | People | One researcher full-time, with part-time input on alignment methods and philosophy of language |
 | Outputs | Open-source simulator and renderers, the pre-registration, datasets, trained models, code and a paper, null results included |
 

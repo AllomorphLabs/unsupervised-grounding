@@ -105,3 +105,14 @@ def test_facts_cover_every_part_of_the_state(data):
         "stone location",
     }
     assert all(len(v) == 50 for v in facts.values())
+
+
+def test_total_variation_between_next_event_distributions():
+    from fractions import Fraction
+
+    from grounding.analysis.h1 import _tv
+
+    half = Fraction(1, 2)
+    assert _tv({"a": half, "b": half}, {"a": half, "b": half}) == 0
+    assert _tv({"a": half, "b": half}, {"a": Fraction(1)}) == 0.5
+    assert _tv({"a": Fraction(1)}, {"b": Fraction(1)}) == 1

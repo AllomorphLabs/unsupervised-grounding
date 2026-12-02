@@ -1,5 +1,6 @@
 """Corpus configs, read from YAML files in ``configs/``."""
 
+import hashlib
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,8 @@ class CorpusConfig:
     observation stream from a different world than the language stream; by default both use
     ``world`` and ``world_args``. ``grammar_only`` makes the language stream the grammar-only
     control (technical decision 39): the same syntax, with every word drawn at random.
+    ``seed_namespace`` derives each pair's root seed from a name and the pair number
+    (``pair_root``), instead of using the pair number itself.
     """
 
     world: str
@@ -35,6 +38,10 @@ class CorpusConfig:
     obs_world: str | None = None
     obs_world_args: dict[str, Any] | None = None
     grammar_only: bool = False
+    # Pair k's root seed: k itself, or, if set, derived from this name and k, so that no two
+    # conditions share a seed (pre-registration, Randomisation). Every main condition sets it to its
+    # own name; pilot and calibration corpora leave it unset, so they regenerate as before.
+    seed_namespace: str | None = None
 
     def __post_init__(self) -> None:
         if self.episodes < 1:
@@ -47,6 +54,13 @@ class CorpusConfig:
             raise ValueError("recap must be in [0, 1]")
         if self.observation not in ("state", "grid"):
             raise ValueError(f"unknown observation {self.observation!r}; use state or grid")
+
+    def pair_root(self, k: int) -> int:
+        """Pair ``k``'s root seed: ``k``, or the first 32 bits of SHA-256("<namespace>:<k>")."""
+        if self.seed_namespace is None:
+            return k
+        digest = hashlib.sha256(f"{self.seed_namespace}:{k}".encode()).digest()
+        return int.from_bytes(digest[:4], "big")
 
     def lengths(self) -> dict[int, float]:
         """The episode-length distribution, as used for visit weights."""

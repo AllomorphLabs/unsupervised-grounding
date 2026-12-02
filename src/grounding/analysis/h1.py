@@ -12,12 +12,14 @@ For one pair's language model, three measures, each read from held-out episodes 
 - **The continuation test** (after Vafa et al., 2024, scored as rates). Prefixes of held-out
   episodes that end where a step ends, so that the next sentence reports the next event. Pairs
   of them in two kinds: *same-state* (two histories, one true state) and *different-state* (one
-  fact differs, and the base world's next-event distributions differ). For each prefix, the
-  model's probability of every sentence that could come next from either state, renormalised over
-  that set; a pair is told apart if the two distributions' total variation is at least
-  ``told_apart``. Compression is the share of same-state pairs not told apart, distinction the
-  share of different-state pairs told apart, and the rate is their mean. The pairs are chosen by
-  the base world's dynamics in every condition (for the scrambled world, its base).
+  fact differs, and the base world's next-event distributions differ by a total variation of at
+  least ``told_apart``, so that a perfect model of the base world would tell them apart). For
+  each prefix, the model's probability of every sentence that could come next from either
+  state, renormalised over that set; a pair is told apart if the two distributions' total
+  variation is at least ``told_apart``. Compression is the share of same-state pairs not told
+  apart, distinction the share of different-state pairs told apart, and the rate is their mean.
+  The pairs are chosen by the base world's dynamics in every condition (for the scrambled world,
+  its base).
 - **Causal consequences,** by the model's own predictions rather than a fitted probe: after each
   held-out sentence reporting a drop, the model's probability that the next sentence says the
   dropped object breaks. The prediction is right if that probability is above one half exactly
@@ -263,6 +265,11 @@ def next_events(world: World, state) -> dict:
     return out
 
 
+def _tv(p: dict, q: dict) -> float:
+    """Total variation between two next-event distributions."""
+    return float(sum(abs(p.get(e, 0) - q.get(e, 0)) for e in p.keys() | q.keys()) / 2)
+
+
 def _possible(world: World, state) -> list:
     return [e for a in range(len(world.agents)) for e, _ in actions(world, state, a)]
 
@@ -301,7 +308,7 @@ def continuation_test(
         a, b = candidates[k]
         da = next_events(base, state_from_array(base, points[a][2]))
         db = next_events(base, state_from_array(base, points[b][2]))
-        if da != db:
+        if _tv(da, db) >= cfg.told_apart:  # a perfect model of the base world tells them apart
             different.append((a, b))
             if len(different) == cfg.pairs:
                 break
