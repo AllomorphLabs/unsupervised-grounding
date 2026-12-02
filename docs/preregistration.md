@@ -232,7 +232,12 @@ Result: [TBD].
   pairs: the language model's sentence summaries against the frame model's embeddings of the frames
   of the observation stream. Each held-out sentence is decoded to the state of the frame its mapped
   summary lands nearest, and scored exactly as the method is (accuracy up to symmetry). Its settings
-  are fixed on the pilot-world tuning pairs before any main condition runs, and it runs on every pair
+  were fixed on the pilot-world tuning pairs (`configs/zero-pair-frozen.yaml`, sha256
+  `9bc9a5078557ab4ed15b45451de4c038115408c277cae6ac812045240db1b5fe`; `grounding.align.procrustes`,
+  with three departures from GeoWarP found necessary on synthetic data, experiment log entry 118).
+  On both tuning pairs it decodes 0.01-0.03% of held-out sentences up to symmetry, chance level,
+  in each of three forms tried (64 or 16 dimensions; language points pooled over 30 positions or
+  not). It runs on every pair
   on which H2 is tested. It is reported beside each H2 result and is not used to support any
   hypothesis. Why: Balestriero & LeCun (2026b) report that with no pairs, distribution matching
   "barely aligns" real modalities, and the pilot found the same for representation matching
