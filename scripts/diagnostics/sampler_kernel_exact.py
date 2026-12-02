@@ -38,7 +38,6 @@ sample_kernel = {
     4: sampler_kernel4,
     5: sampler_kernel5,
     6: sampler_kernel6,
-    7: sampler_kernel7,
 }[version].sample_kernel
 fm = load_model(pair / "models/obs-joint", "cuda")
 fm.eval()
