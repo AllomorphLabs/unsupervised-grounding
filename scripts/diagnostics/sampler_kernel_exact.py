@@ -21,11 +21,14 @@ import torch
 import torch.nn.functional as F
 
 from grounding.data.load import load_obs
-from grounding.models.sampler_kernel import sample_kernel
+from grounding.models import sampler_kernel, sampler_kernel4
 from grounding.models.train import load_model
 
 R = Path(__file__).resolve().parents[2]
-pair = Path(sys.argv[1]) if len(sys.argv) > 1 else R / "runs/pilot-grid-facts/pair-001"
+pair = Path(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1] not in ("3", "4") else None
+pair = pair or R / "runs/pilot-grid-facts/pair-001"
+version = 4 if "4" in sys.argv[1:] else 3  # which kernel: sampler_kernel (3) or sampler_kernel4
+sample_kernel = (sampler_kernel4 if version == 4 else sampler_kernel).sample_kernel
 fm = load_model(pair / "models/obs-joint", "cuda")
 fm.eval()
 j = fm.joint
@@ -107,7 +110,7 @@ for name, h in contexts.items():
 
 
 def timing(kernel, reps=20):
-    fm.sampler_kernel, fm.use_graph = kernel, True
+    fm.sampler_kernel, fm.use_graph = (version if kernel else False), True
     fm.__dict__.pop("_graphs", None)
     g = torch.Generator(device="cuda").manual_seed(0)
     h = contexts["random 0"][: n // 4]
@@ -122,7 +125,7 @@ def timing(kernel, reps=20):
 
 
 # The graph path must give the same samples as the direct one.
-fm.sampler_kernel, fm.use_graph = True, True
+fm.sampler_kernel, fm.use_graph = version, True
 fm.__dict__.pop("_graphs", None)
 h = contexts["random 0"][: n // 4]
 via_graph = fm.sample_next(h, torch.Generator(device="cuda").manual_seed(5), repeat=4)

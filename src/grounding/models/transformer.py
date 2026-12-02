@@ -369,7 +369,10 @@ class FrameModel(nn.Module):
             generator = torch.cuda.default_generators[h.device.index or 0]
         self._sample_plan()  # built outside the recording: building it waits for the GPU
         if getattr(self, "sampler_kernel", False):
-            from grounding.models.sampler_kernel import _kernel, kernel_plan
+            if self.sampler_kernel == 4:
+                from grounding.models.sampler_kernel4 import _kernel, kernel_plan
+            else:
+                from grounding.models.sampler_kernel import _kernel, kernel_plan
 
             kernel_plan(self)  # likewise, and the kernel compiled before recording
             _kernel()
@@ -409,7 +412,10 @@ class FrameModel(nn.Module):
                 h = h.repeat_interleave(repeat, 0)
             return self._sample_sorted(h, generator)
         if self.joint is not None and h.is_cuda and getattr(self, "sampler_kernel", False):
-            from grounding.models.sampler_kernel import sample_kernel
+            if self.sampler_kernel == 4:  # the on-chip version (sampler_kernel4)
+                from grounding.models.sampler_kernel4 import sample_kernel
+            else:
+                from grounding.models.sampler_kernel import sample_kernel
 
             return sample_kernel(self, h, generator, repeat, live=live)
         if self.joint is not None and h.is_cuda and getattr(self, "sampler_fused", False):
