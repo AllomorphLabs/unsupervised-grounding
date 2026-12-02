@@ -3523,6 +3523,8 @@ trained models, none tuned on or looked at.
   held-out sentences right up to symmetry** (chance 0.04%). Its twin, the true reading as
   numbered, came second (20.10; 65.9%): the two readings related by the symmetry finished first
   and second, 0.17 apart, the tie an exact symmetry predicts. The other six finalists decode 0-3%
-  (18.99-19.72). Objects are read at 0.72-0.80 and hunger at 0.64 (agent places are swapped by
-  the symmetry, so their exact rates, 0.26, don't count against it). In line with the earlier
-  frozen state-vector method on lured pair 1 (entry 87: 62.9%).
+  (18.99-19.72). Scored under the agents' swap, each fact is read well: places 0.97 and 0.97,
+  hunger 0.97 and 0.97, glass 0.88, stone 0.95, apple 0.92. (Scored as numbered, the agents' facts
+  fall to 0.26-0.64, because the selected reading has them the other way round: the rates that
+  matter are those under the symmetry.) In line with the earlier frozen state-vector method on
+  lured pair 1 (entry 87: 62.9%; places 96-97%, hunger 97%, objects 89-91%).
