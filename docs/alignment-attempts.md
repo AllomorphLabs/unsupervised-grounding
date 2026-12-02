@@ -3492,3 +3492,22 @@ trained models, none tuned on or looked at.
   the right way round. The cipher's errors fall only along the world's symmetry, as the 2026 proof
   for two models of the same kind of data says they must: the upper bound the main result is
   compared with.
+
+**121. The zero-pair geometric baseline is at chance on both tuning pairs, in every form tried, and is frozen.**
+- *Why:* the pre-registration fixes the baseline's settings on the tuning pairs before any main
+  condition runs. At chance with its first settings on pair 1 (entry 118), it needed trying in
+  more than one form, so that a baseline at chance can't be put down to a bad setting.
+- *Runs* (CPU, 2,000 training episodes a side, 3 restarts each; scored on held-out sentences up
+  to symmetry, against the same sentences shuffled):
+
+  | Form | Pair 1 | Pair 2 |
+  |---|---|---|
+  | First settings (64 dimensions) | 0.02% (chance 0.02%) | 0.03% (chance 0.00%) |
+  | 16 dimensions (GeoWarP finds most alignment in the first ten) | 0.02% (0.00%) | 0.01% (0.01%) |
+  | Language points pooled over 30 positions (as the pilot did) | 0.02% (0.01%) | 0.02% (0.01%) |
+
+  Facts are at or near chance level in every run: agent places 0.22-0.35, hunger 0.40-0.69,
+  objects 0.09-0.31. The largest gaps are in the first settings on pair 1, A's hunger 0.69 against
+  0.53 by chance and the stone 0.31 against 0.17; no variant reproduced them. The variants raised the method's own match score (0.63 to 0.65 and 0.76) without
+  changing accuracy: the geometry settles on a reading of its own that isn't the true one.
+- *Frozen:* the first settings, since neither variant did better (`configs/zero-pair-frozen.yaml`).

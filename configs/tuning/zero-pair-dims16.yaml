@@ -1,0 +1,18 @@
+# The zero-pair geometric baseline (pre-registration, exploratory beside H2), first mock-up on the
+# pilot-world tuning pairs: Wasserstein Procrustes after GeoWarP (grounding.align.procrustes), on
+# the language model's states at sentence ends and the frame model's states at each frame. Its
+# settings are fixed on the tuning pairs before any main condition runs.
+method: procrustes
+lang_model: lang-ps
+obs_model: obs-joint
+layer: -1
+episodes: 2000  # training episodes sampled per side for alignment
+score_episodes: 500  # held-out episodes sampled per side for scoring
+procrustes:
+  dims: 16
+  clusters: 30
+  starts: 30
+  rounds: 100
+  batch: 2000
+  epsilon: 0.05
+  restarts: 3

@@ -1,8 +1,9 @@
 # Pre-registration: Predicting the Limits of Unsupervised Grounding
 
-**Status: draft (30 November); design decisions settled, the frozen method still to come.** Not yet registered. To be published on OSF before any main
-condition runs (technical decision 34), with the code commit it names tagged in the repository.
-Places marked [TBD] wait on a decision (listed at the end) or on the re-frozen method.
+**Status: final draft (2 December); every decision settled and the method frozen.** Not yet
+registered. To be published on OSF before any main condition runs (technical decision 34), with the
+code commit it names tagged in the repository. Places marked [TBD] wait only on the last
+confirmation and calibration results (section 5).
 
 Design of record: [the proposal](proposal.md). This document fixes what the proposal leaves to be
 set in advance: the worlds and their computed symmetries, the conditions and their sample sizes,
@@ -214,8 +215,9 @@ Result: [TBD].
     pairs told apart).
   - *Causal consequences,* measured by the model's own predictions rather than a fitted probe: after
     each sentence whose step has an unsaid consequence (a drop: whether a "breaks" sentence
-    follows), the share of cases in which the model's most probable next sentence states the
-    consequence that followed. This departs from the proposal's "causal-consequence probes",
+    follows), the share of cases in which the model's prediction matches what followed: it
+    predicts the break when it gives the sentence saying the object breaks a probability above one
+    half; up to 2,000 held-out drops per model. This departs from the proposal's "causal-consequence probes",
     because a probe fitted on true labels can learn the rule itself (in the base world only one
     object breaks, so the dropped object's word alone predicts it), and would then measure the
     world rather than the model.
@@ -231,7 +233,12 @@ Result: [TBD].
   pairs: the language model's sentence summaries against the frame model's embeddings of the frames
   of the observation stream. Each held-out sentence is decoded to the state of the frame its mapped
   summary lands nearest, and scored exactly as the method is (accuracy up to symmetry). Its settings
-  are fixed on the pilot-world tuning pairs before any main condition runs, and it runs on every pair
+  were fixed on the pilot-world tuning pairs (`configs/zero-pair-frozen.yaml`, sha256
+  `9bc9a5078557ab4ed15b45451de4c038115408c277cae6ac812045240db1b5fe`; `grounding.align.procrustes`,
+  with three departures from GeoWarP found necessary on synthetic data, experiment log entry 118).
+  On both tuning pairs it decodes 0.01-0.03% of held-out sentences up to symmetry, chance level,
+  in each of three forms tried (64 or 16 dimensions; language points pooled over 30 positions or
+  not). It runs on every pair
   on which H2 is tested. It is reported beside each H2 result and is not used to support any
   hypothesis. Why: Balestriero & LeCun (2026b) report that with no pairs, distribution matching
   "barely aligns" real modalities, and the pilot found the same for representation matching
@@ -285,13 +292,19 @@ Result: [TBD].
 - **Data and code.** Released with the results: simulator, renderers, corpora seeds, trained models,
   alignment outputs and analysis scripts.
 
-## 8. Still to do before registration
+## 8. How this document was settled
 
-The design decisions were settled on 30 November: the bounds'
-reason, Holm across exact symmetries (132 pairs), the within-pair threshold, no Bayesian report, the
-levels, power for a moderate graded effect, H2's minimum effect, H1's tests, H4's collapse, the
-interventions' threshold and bounds, the homogeneity test, the failed-run rules and the lookup-table
-control's coverage.
+- **Design decisions** (30 November): the bounds' reason, Holm across exact symmetries (132 pairs),
+  the within-pair threshold, no Bayesian report, the levels, power for a moderate graded effect,
+  H2's minimum effect, H1's tests, H4's collapse, the interventions' threshold and bounds, the
+  homogeneity test, the failed-run rules and the lookup-table control's coverage.
+- **The method, re-frozen** (1 December): exact speed-ups and fixed-order word counts (technical
+  decision 32), spare words for the overlap sweep (35), a fixed-length language model (36) and a
+  second seed for the two leading finalists (37). Confirmed with pass rules fixed in advance, and
+  checked on the calibration world (section 5).
+- **The controls and H1's measures** (1-2 December): the scrambled world (technical decision 38),
+  grammar only (39), the cipher against a trigram model (27), how H1 is computed (40), and the
+  zero-pair baseline's settings, fixed on the tuning pairs.
 
-Still to come: **the re-frozen method** (speed-ups, technical decision 32; unmatched observed
-entities for the overlap sweep), its calibration-world check, and section 5 filled in from it.
+Nothing remains to be decided. Between this draft and registration, only the results marked [TBD]
+in section 5 are filled in.
