@@ -1,8 +1,9 @@
 # Pre-registration: Predicting the Limits of Unsupervised Grounding
 
-**Status: draft (30 November); design decisions settled, the frozen method still to come.** Not yet registered. To be published on OSF before any main
-condition runs (technical decision 34), with the code commit it names tagged in the repository.
-Places marked [TBD] wait on a decision (listed at the end) or on the re-frozen method.
+**Status: final draft (2 December); every decision settled and the method frozen.** Not yet
+registered. To be published on OSF before any main condition runs (technical decision 34), with the
+code commit it names tagged in the repository. Places marked [TBD] wait only on the last
+confirmation and calibration results (section 5).
 
 Design of record: [the proposal](proposal.md). This document fixes what the proposal leaves to be
 set in advance: the worlds and their computed symmetries, the conditions and their sample sizes,
@@ -291,13 +292,19 @@ Result: [TBD].
 - **Data and code.** Released with the results: simulator, renderers, corpora seeds, trained models,
   alignment outputs and analysis scripts.
 
-## 8. Still to do before registration
+## 8. How this document was settled
 
-The design decisions were settled on 30 November: the bounds'
-reason, Holm across exact symmetries (132 pairs), the within-pair threshold, no Bayesian report, the
-levels, power for a moderate graded effect, H2's minimum effect, H1's tests, H4's collapse, the
-interventions' threshold and bounds, the homogeneity test, the failed-run rules and the lookup-table
-control's coverage.
+- **Design decisions** (30 November): the bounds' reason, Holm across exact symmetries (132 pairs),
+  the within-pair threshold, no Bayesian report, the levels, power for a moderate graded effect,
+  H2's minimum effect, H1's tests, H4's collapse, the interventions' threshold and bounds, the
+  homogeneity test, the failed-run rules and the lookup-table control's coverage.
+- **The method, re-frozen** (1 December): exact speed-ups and fixed-order word counts (technical
+  decision 32), spare words for the overlap sweep (35), a fixed-length language model (36) and a
+  second seed for the two leading finalists (37). Confirmed with pass rules fixed in advance, and
+  checked on the calibration world (section 5).
+- **The controls and H1's measures** (1-2 December): the scrambled world (technical decision 38),
+  grammar only (39), the cipher against a trigram model (27), how H1 is computed (40), and the
+  zero-pair baseline's settings, fixed on the tuning pairs.
 
-Still to come: **the re-frozen method** (speed-ups, technical decision 32; unmatched observed
-entities for the overlap sweep), its calibration-world check, and section 5 filled in from it.
+Nothing remains to be decided. Between this draft and registration, only the results marked [TBD]
+in section 5 are filled in.
