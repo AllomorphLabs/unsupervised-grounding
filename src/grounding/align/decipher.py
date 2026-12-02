@@ -393,6 +393,11 @@ class CountedFrames:
         self.row_start = torch.cat([torch.zeros(1, device=device), self.row_end[:-1]])
         starts = np.append(obs.episode_start, len(obs.frames))
         self.ctx = int(np.diff(starts).max())
+        # Nearest-neighbour lookups already made, by frame code (``_source``); used with
+        # ``memo_on`` (GROUNDING_SOURCE_MEMO=1), off until checked bit for bit.
+        self.memo_on = os.environ.get("GROUNDING_SOURCE_MEMO") == "1"
+        self.memo_codes = torch.zeros(0, dtype=torch.int64, device=device)
+        self.memo_idx = torch.zeros(0, dtype=torch.long, device=device)
         # For log_prob_next: each source frame's counted weight for each change it makes.
         key = self._key(first, self._change(self.f1 - self.f0))
         key, order2 = torch.sort(key)
@@ -429,11 +434,27 @@ class CountedFrames:
         code = (h.long() * self.bits).sum(1)
         idx = torch.searchsorted(self.codes, code).clamp(max=len(self.codes) - 1)
         miss = torch.nonzero(self.codes[idx] != code).flatten()
+        if len(miss) and getattr(self, "memo_on", False) and len(self.memo_codes):
+            # Frames already looked up by nearest neighbour (decision 32). The distances are whole
+            # numbers (0/1 frames), so a frame's nearest source is the same however it was found.
+            mc = code[miss]
+            pos = torch.searchsorted(self.memo_codes, mc).clamp(max=len(self.memo_codes) - 1)
+            known = self.memo_codes[pos] == mc
+            idx[miss[known]] = self.memo_idx[pos[known]]
+            miss = miss[~known]
         for i in range(0, len(miss), self.chunk):
             m = miss[i : i + self.chunk]
             x = h[m]
             dist = x.sum(1, keepdim=True) + self.src.sum(1)[None] - 2 * x @ self.src.T
             idx[m] = dist.argmin(1)
+        if len(miss) and getattr(self, "memo_on", False):
+            # One entry per new code (the same code always gets the same source).
+            uniq, inv = torch.unique(code[miss], return_inverse=True)
+            pick = torch.zeros_like(uniq, dtype=torch.long).scatter_(0, inv, idx[miss])
+            allc = torch.cat([self.memo_codes, uniq])
+            alli = torch.cat([self.memo_idx, pick])
+            order = torch.argsort(allc, stable=True)
+            self.memo_codes, self.memo_idx = allc[order], alli[order]
         return idx
 
     @torch.no_grad()
