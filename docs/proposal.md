@@ -120,7 +120,26 @@ of conceptual systems was observed to make structured, sensible mistakes (Roads 
 an unsupervised letter learner to confuse letters of near-equal frequency (Pickett et al., 2024);
 neither predicted which mistakes would occur.
 
-### 2.4 Unsupervised translation and decipherment
+The principle that a model can be recovered only up to a group is older. Independent component
+analysis recovers its sources only up to their order, sign and scale (Hyvärinen & Oja, 2000), and
+identifiable representation learning defines its results as recovery up to an equivalence class,
+for example up to a permutation of latent components (Khemakhem et al., 2020). In that literature
+the remaining permutation is a generic ambiguity, removed when results are evaluated; which
+components it exchanges is not predicted.
+
+### 2.4 Graded symmetry
+
+Several lines of work grade an exact equivalence by how far it is from holding. Bisimulation metrics
+measure how far two states of a Markov decision process are from being equivalent, from differences
+between their transition distributions, and bound the resulting differences in value (Ferns,
+Panangaden & Precup, 2004). Approximate MDP homomorphisms score an aggregation by how far its
+transitions are from the original's, again to bound value loss (Ravindran & Barto, 2004).
+Approximately equivariant networks define approximate symmetry for dynamics, as a bound on how far
+transforming and then stepping is from stepping and then transforming, and vary it in data (Wang,
+Walters & Yu, 2022). All three use graded symmetry to bound value or to guide a model's design; none
+predicts how often an unsupervised procedure confuses the entities a near-symmetry exchanges.
+
+### 2.5 Unsupervised translation and decipherment
 
 Word translation without parallel data succeeds between related languages and comparable corpora
 (Conneau et al., 2018; Lample et al., 2018; Artetxe et al., 2018) and fails when the embedding spaces
@@ -134,7 +153,7 @@ Knight, 2011; Luo, Cao & Barzilay, 2019), and grounded language learning matches
 records of the world they describe (Liang, Jordan & Klein, 2009). Here the hidden source is the
 world state, proposed by a separately trained perceiving model.
 
-### 2.5 Meaning from form
+### 2.6 Meaning from form
 
 Against the view that form cannot yield meaning (Bender & Koller, 2020), meaning may arise from the
 relations among a system's internal representations (Piantadosi & Hill, 2022), and text-only models
@@ -170,11 +189,15 @@ constitutes meaning.
 H3 is the central contribution and H2 its precondition. H1 checks the premise; H4 maps the
 conditions under which the result holds.
 
-**Novelty.** The exact-symmetry part of H3 tests whether a limit proven for two models of the same
-data, and for joint-embedding models across modalities up to a rotation, carries over to next-step
-predictors of two modalities that share only a world, with symmetries defined by dynamics. The
-graded part predicts how often near-symmetries are confused from quantities computed before
-training; we are not aware of prior work that makes or tests this kind of prediction. H4's
+**Novelty.** That exact symmetries cannot be resolved follows from identifiability arguments as old
+as independent component analysis, and that weaker asymmetries are harder to resolve is the default
+expectation for any consistent procedure. What is new is the combination: a pre-registered,
+quantitative test, for discrete symmetries defined by a world's dynamics, of which entities two
+separately trained models of different modalities confuse when aligned with no paired data, and how
+often near-symmetries are confused as a function of quantities computed before training. The
+exact-symmetry part tests whether a limit proven for two models of the same data, and for
+joint-embedding models across modalities up to a rotation, is observed in this setting; for the
+graded part, we are not aware of prior work that makes or tests this kind of prediction. H4's
 partial-overlap case is, as far as we know, also untested: the theory it comes from leaves it open.
 
 ## 4. Meaning up to symmetry
@@ -216,7 +239,11 @@ lengths:
   secondary score), after the "catastrophic cost" of Xu & Kanan (2026).
 
 An exact symmetry has $v = c = 0$. We predict that the lower a near-symmetry's violation rate, the
-more often alignment confuses the entities it exchanges.
+more often alignment confuses the entities it exchanges. The violation rate is in the spirit of
+bisimulation metrics (Ferns, Panangaden & Precup, 2004), which also grade an exact equivalence by
+differences between transition distributions, but it measures something different: how far a
+relabelling of the whole world is from commuting with the dynamics, rather than how far two states
+are from being equivalent.
 
 ### 4.3 Predictions
 
@@ -599,7 +626,7 @@ met.
 | Phase | Gate | Status |
 |---|---|---|
 | 1. Pilot | Alignment beats the co-occurrence baseline; variance estimated | Complete |
-| 2. Literature and novelty check (37 sources, each read beyond its abstract) | Design confirmed as novel, or adjusted | Complete (design adjusted) |
+| 2. Literature and novelty check (42 sources, each read beyond its abstract) | Design confirmed as novel, or adjusted | Complete (design adjusted) |
 | 3. Worlds, streams, controls and pre-registration | Pre-registration published | In progress |
 | 4. Train and align the main conditions and controls | H1 sanity check passes (otherwise scale up the model or world) | Planned |
 | 5. Sweeps, analysis and publication | — | Planned |
@@ -626,10 +653,13 @@ configuration, seeds and code commit.
 - Conneau, Lample, Ranzato, Denoyer & Jégou (2018). [Word translation without parallel data](https://arxiv.org/abs/1710.04087). *ICLR 2018*.
 - Demetci, Tran, Redko & Singh (2024). [Breaking isometric ties and introducing priors in Gromov-Wasserstein distances](https://proceedings.mlr.press/v238/demetci24a.html). *AISTATS 2024*.
 - Goldwasser, Gruber, Kalai & Paradise (2023). [A theory of unsupervised translation motivated by understanding animal communication](https://arxiv.org/abs/2211.11081).
+- Ferns, Panangaden & Precup (2004). [Metrics for finite Markov decision processes](https://arxiv.org/abs/1207.4114). *UAI 2004*.
 - Gröger, Wen & Brbić (2026). [Revisiting the Platonic Representation Hypothesis: an Aristotelian view](https://arxiv.org/abs/2602.14486). *ICML 2026*.
 - Huh, Cheung, Wang & Isola (2024). [The Platonic Representation Hypothesis](https://arxiv.org/abs/2405.07987).
+- Hyvärinen & Oja (2000). [Independent component analysis: algorithms and applications](https://www.cs.helsinki.fi/u/ahyvarin/papers/NN00new.pdf). *Neural Networks* 13(4-5), 411-430.
 - Jha, Zhang, Shmatikov & Morris (2025). [Harnessing the universal geometry of embeddings](https://arxiv.org/abs/2505.12540).
 - Jin & Rinard (2024). [Emergent representations of program semantics in language models trained on programs](https://proceedings.mlr.press/v235/jin24e.html). *ICML 2024*.
+- Khemakhem, Kingma, Monti & Hyvärinen (2020). [Variational autoencoders and nonlinear ICA: a unifying framework](https://arxiv.org/abs/1907.04809). *AISTATS 2020*.
 - Knight, Nair, Rathod & Yamada (2006). [Unsupervised analysis for decipherment problems](https://aclanthology.org/P06-2065/). *COLING/ACL 2006*.
 - Lample, Conneau, Denoyer & Ranzato (2018). [Unsupervised machine translation using monolingual corpora only](https://arxiv.org/abs/1711.00043). *ICLR 2018*.
 - Levy, Paradise, Carmeli, Meir, Goldwasser & Belinkov (2025). [Unsupervised translation of emergent communication](https://arxiv.org/abs/2502.07552). *AAAI 2025*.
@@ -646,6 +676,7 @@ configuration, seeds and code commit.
 - Pickett, Nain, Modayil & Jones (2024). [The ungrounded alignment problem](https://arxiv.org/abs/2408.04242). Preprint.
 - Ravi & Knight (2011). [Deciphering foreign language](https://aclanthology.org/P11-1002/). *ACL 2011*.
 - Ravindran & Barto (2003). [SMDP homomorphisms: an algebraic approach to abstraction in semi-Markov decision processes](https://ijcai.org/proceedings/2003/144). *IJCAI 2003*.
+- Ravindran & Barto (2004). [Approximate homomorphisms: a framework for non-exact minimization in Markov decision processes](https://all.cs.umass.edu/pubs/2004/ravindran_b_KBCS04.pdf). *KBCS 2004*.
 - Roads & Love (2020). [Learning as the unsupervised alignment of conceptual systems](https://arxiv.org/abs/1906.09012). *Nature Machine Intelligence*.
 - Schmidt & Jiang (2024). [Learning to act without actions](https://arxiv.org/abs/2312.10812). *ICLR 2024*.
 - Schnaus, Araslanov & Cremers (2025). [It's a (blind) match! Towards vision-language correspondence without parallel data](https://arxiv.org/abs/2503.24129).
@@ -654,5 +685,6 @@ configuration, seeds and code commit.
 - Søgaard, Ruder & Vulić (2018). [On the limitations of unsupervised bilingual dictionary induction](https://aclanthology.org/P18-1072/). *ACL 2018*.
 - Syrota, Lopez i Serrano, Franck & Hauberg (2026). [Identifiable alignment of unpaired representations](https://arxiv.org/abs/2611.11460). Preprint.
 - Vafa, Chen, Rambachan, Kleinberg & Mullainathan (2024). [Evaluating the world model implicit in a generative model](https://arxiv.org/abs/2406.03689). *NeurIPS 2024*.
+- Wang, Walters & Yu (2022). [Approximately equivariant networks for imperfectly symmetric dynamics](https://arxiv.org/abs/2201.11969). *ICML 2022*.
 - Xu & Kanan (2026). [More data cannot break a symmetry: identifiability by design](https://arxiv.org/abs/2608.27651). Preprint.
 - You, Jang, Mo & Jung (2026). [What converges in the Platonic Representation Hypothesis? Structure over geometry](https://arxiv.org/abs/2609.27252). Preprint.
