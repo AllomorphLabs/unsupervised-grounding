@@ -22,6 +22,8 @@ these shapes (at least 8,161 views, at least 16 rows, no split across blocks); o
 
 from __future__ import annotations
 
+import os
+
 import torch
 
 SRC = r"""
@@ -132,6 +134,48 @@ extern "C" __global__ void row_sums(const float* __restrict__ G, const float* __
     }
     if (lane == 0 && warp == 0) { s_lp[row] = a; s_t[row] = b; }
 }
+
+// The responsibilities' column sums and their product with the summaries, without storing them
+// (LATENT_COLS=1): one thread per column, the chunk's rows in order. The column sum in PyTorch's
+// order for this shape (Reduce.cuh: 16 warps, each taking every 16th row into 4 running sums in
+// turn, combined in order, then a tree across the warps: classes row % 16 and (row / 16) % 4);
+// the product in the library's (sgemm_64x64_nt: two runs of rows, split at ``split``, each a
+// running fused multiply-add sum, then added). Each responsibility is recomputed with the formula
+// the stored ones were made with: exp((logp - ((hsq - X) + m2h)) - lse).
+extern "C" __global__ void col_pass(const float* __restrict__ G, const float* __restrict__ hsq,
+                                    const float* __restrict__ m2h, const float* __restrict__ logp,
+                                    const float* __restrict__ lse, const float* __restrict__ zc,
+                                    float* __restrict__ csum, float* __restrict__ rz,
+                                    int rows, int K, int split) {
+    int k = blockIdx.x * blockDim.x + threadIdx.x;
+    if (k >= K) return;
+    const float lp = logp[k], mk = m2h[k];
+    float acc[64];
+    for (int i = 0; i < 64; ++i) acc[i] = 0.0f;
+    float s[64];
+    for (int d = 0; d < 64; ++d) s[d] = 0.0f;
+    for (int row = 0; row < rows; ++row) {
+        if (row == split) {  // the first run of rows is done: keep its sums, start the second
+            for (int d = 0; d < 64; ++d) { rz[(long)k * 64 + d] = s[d]; s[d] = 0.0f; }
+        }
+        float r = expf((lp - ((hsq[row] - G[(long)row * K + k]) + mk)) - lse[row]);
+        int cls = (row % 16) * 4 + (row / 16) % 4;
+        acc[cls] = acc[cls] + r;
+        const float* z = zc + (long)row * 64;
+        for (int d = 0; d < 64; ++d) s[d] = fmaf(r, z[d], s[d]);
+    }
+    if (split < rows) {
+        for (int d = 0; d < 64; ++d) rz[(long)k * 64 + d] = rz[(long)k * 64 + d] + s[d];
+    } else {
+        for (int d = 0; d < 64; ++d) rz[(long)k * 64 + d] = s[d];
+    }
+    float v[16];
+    for (int y = 0; y < 16; ++y)
+        v[y] = ((acc[y * 4] + acc[y * 4 + 1]) + acc[y * 4 + 2]) + acc[y * 4 + 3];
+    for (int off = 8; off > 0; off >>= 1)
+        for (int y = 0; y < off; ++y) v[y] = v[y] + v[y + off];
+    csum[k] = v[0];
+}
 """
 
 _K: dict = {}
@@ -143,11 +187,22 @@ def _kernels() -> dict:
 
         _K["max"] = torch.cuda._compile_kernel(SRC, "row_max", nvcc_options=["--fmad=false"])
         _K["sums"] = torch.cuda._compile_kernel(SRC, "row_sums", nvcc_options=["--fmad=false"])
+        _K["cols"] = torch.cuda._compile_kernel(SRC, "col_pass", nvcc_options=["--fmad=false"])
         _K["r"] = _create_jit_fn(
             "template <typename T> T resp(T X, T hsq, T m2h, T logp, T lse) {"
             " return exp((logp - ((hsq - X) + m2h)) - lse); }"
         )
     return _K
+
+
+# The column pass (LATENT_COLS=1; off until checked bit for bit against the stored path).
+COLS = os.environ.get("LATENT_COLS") == "1"
+
+
+def rz_split(rows: int) -> int:
+    """Where the library's product over a chunk's rows splits its sum (found for 2,048 rows:
+    two runs of 1,024; other chunk sizes are checked by ``split_order_probe.py``)."""
+    return 1024 if rows > 1024 else rows
 
 
 def applies(rows: int, K: int) -> bool:
@@ -205,7 +260,30 @@ def loglik_rows(z, views, logp, g, chunk: int):
         ll = s_lp.log_().add_(m_lp[:, 0])
         lse_t = s_t[:, None].log_().add_(m_t)
         total = total + ll.sum().double()
-        r = k["r"](X, hsq, m2h[None], logp[None], lse_t)
-        R_sum += r.sum(0)
-        RZ += r.T @ zc
+        if COLS and zc.shape[1] == 64 and rows >= 16:
+            csum = torch.empty(K, device=z.device)
+            rz = torch.empty(K, 64, device=z.device)
+            k["cols"](
+                grid=((K + 127) // 128, 1, 1),
+                block=(128, 1, 1),
+                args=[
+                    X,
+                    hs,
+                    m2h,
+                    logp,
+                    lse_t.reshape(-1).contiguous(),
+                    zc.contiguous(),
+                    csum,
+                    rz,
+                    rows,
+                    K,
+                    rz_split(rows),
+                ],
+            )
+            R_sum += csum
+            RZ += rz
+        else:
+            r = k["r"](X, hsq, m2h[None], logp[None], lse_t)
+            R_sum += r.sum(0)
+            RZ += r.T @ zc
     return float(total) / len(z), R_sum, RZ
