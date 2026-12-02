@@ -153,6 +153,15 @@ symmetry.
   changes seen in the observation stream.
 - *Symmetry-free world:* the noise-floor world. *Identical worlds:* overlap level 1.
 
+**Richness ladder** (for H4's richness clause). Three identical-world conditions that differ only in
+the world's size, each keeping all three exact symmetries (8 automorphisms, computed):
+
+| Level | World | Reachable states |
+|---|---|---|
+| Smaller | the base world without the pear | 20,480 |
+| Base | the base world (overlap level 1) | 129,024 |
+| Richer | the base world with a fifth place, the cairn, reached only from the ford (on the mirror's axis) | 399,000 |
+
 **Calibration world.** Four places in a Y (the square at the centre, joined to the orchard, the quay
 and the forge), feeding at the orchard; three objects (a lamp that breaks, an edible plum, a key);
 two interchangeable agents. Its automorphisms are the agent swap and the quay-forge mirror. It is
@@ -171,6 +180,7 @@ rendering commutes with every relabelling.
 | Interventions | grid video | intervention 1-3 | 10 per level | H3 (c) |
 | Noise floor | grid video | noise-floor world | 10 | H3 (d) |
 | Overlap sweep | grid video | levels 1-4 | 10 per level | H4 |
+| Richness ladder | grid video | smaller, richer (base: overlap level 1) | 10 per level | H4 |
 | H1 checks | language models | base, scrambled, grammar-only | 10 each | H1 |
 | Scrambled-world control | grid video | scrambled world | 10 | H2 control |
 | Cipher | language only | base | 10 | reference for H3 |
@@ -292,6 +302,11 @@ stopped early or extended on the basis of its results.
 - **Consequence accuracy (H1):** after each held-out drop, whether the model's probability that the
   next sentence says the dropped object breaks is above one half exactly when it broke.
 - **Continuation rate (H1):** the mean of compression and distinction (Section 5.1).
+- **Mean per-fact accuracy:** the share of facts decoded correctly, averaged over held-out sentences
+  and facts, up to symmetry. Used to compare worlds with different numbers of facts, where
+  exact-sentence accuracy falls with the number of facts by construction.
+- **Selection margin:** the difference in selection score between the selected reading and the best
+  finalist that is not one of its images under the world's symmetries.
 
 ## 5. Analysis plan
 
@@ -385,6 +400,12 @@ uncertainty across pairs; there is no single threshold. Accuracy *collapses at s
 accuracy at overlap level 2 falls below half the identical-world accuracy (one-sided permutation test
 across pairs).
 
+Accuracy *falls as worlds become richer* if, across the 30 pairs of the richness ladder, Spearman's
+rank correlation between a pair's level (smaller, base, richer) and its mean per-fact accuracy is
+negative by a one-sided permutation test, and the richer level's mean is at least 10 points below
+the smaller level's. Exact-sentence accuracy is reported beside it. The power of this test is not
+computed in advance; 10 pairs per level is the minimum the proposal sets per condition.
+
 ### 5.5 Reference: the cipher
 
 The cipher is deciphered by expectation-maximisation on the substitution against a trigram model
@@ -419,6 +440,20 @@ and is not itself a test.
   LeCun (2026b) report that with no pairs, distribution matching "barely aligns" real modalities.
 - **Interventions on hidden activations** along state-probe directions (after Li et al., 2023).
 - **Lookup-table control:** what the learned world model adds.
+- **Trusting a reading.** Across all pairs, whether the selection margin predicts that the selected
+  reading is correct up to symmetry (the area under the curve of margin against correctness), and
+  whether symmetric images of the selected reading tie with it while other readings trail. This
+  bears on the practical question of which translations to trust when the truth is unknown.
+- **What the language model knows and what alignment recovers.** The state probes of Section 5.1,
+  run on every pair's language model: per-fact probe accuracy against per-fact decoding accuracy,
+  across pairs, to tell facts the model encodes weakly from facts lost in the fit.
+- **Which way an exact symmetry falls.** For each exact symmetry and pair, the corpora's own sampling
+  asymmetry between the exchanged entities (their difference in event counts, in each stream), and
+  whether the swap direction follows the asymmetries of the two streams: a test of whether the
+  coin is tossed by sampling noise in the data rather than by the optimiser.
+- **The cipher on every near-symmetry world.** The cipher of Section 5.5 run on the ladder and
+  intervention worlds, giving a same-modality confusion curve beside the cross-modal one: the
+  setting the 2026 identifiability proof covers, extended to near-symmetries.
 - Every other analysis is exploratory and labelled as such.
 
 ## 6. The frozen method

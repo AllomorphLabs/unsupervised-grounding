@@ -361,6 +361,7 @@ would otherwise vary between runs is made deterministic.
 | Interventions | grid video | agent swap broken at 3 strengths (2.2-16.7%) | H3 interventions |
 | Noise floor | grid video | every entity told apart | H3 noise floor |
 | Overlap sweep | grid video | 4 levels, from identical worlds to worlds each lacking an event the other has | H4 |
+| Richness ladder | grid video | identical worlds at 3 sizes, every symmetry kept | H4 |
 | H1 checks | language only | base, scrambled, grammar-only | H1 |
 | Scrambled-world control | grid video | scrambled world | H2 control |
 
@@ -421,10 +422,15 @@ runs, following the pre-registration trials at NeurIPS (2020 and 2021). In outli
 - **H3, overall:** predicted against observed confusion matrices above the noise floor, against a
   permutation null.
 - **H4:** accuracy on shared facts as a curve against overlap; collapse means falling below half the
-  identical-world accuracy at the first level of divergence.
+  identical-world accuracy at the first level of divergence. Across the richness ladder, a fall in
+  mean per-fact accuracy with world size (a negative rank correlation, and at least 10 points
+  between the smallest and richest worlds) would falsify the "richer is easier" side.
 - **Exploratory:** a zero-pair geometric baseline (Wasserstein Procrustes after Schnaus et al., 2026)
-  beside every H2 result, and the lookup-table control as a measure of what the learned world model
-  adds.
+  beside every H2 result; the lookup-table control as a measure of what the learned world model
+  adds; whether the selection score's margin predicts which readings to trust; whether per-fact
+  knowledge in the language model predicts per-fact recovery; whether the direction of each exact
+  symmetry's swap follows chance asymmetries in the corpora; and the cipher on every near-symmetry
+  world, as a same-modality comparison.
 
 Full confusion matrices, the objective diagnostic, every control, both observation formats and null
 results are reported.
@@ -566,7 +572,7 @@ met.
 
 | Resource | Estimate |
 |---|---|
-| Model pairs | About 300 in the registered conditions; up to about 1,500 including sweeps over richness, corpus size and model size |
+| Model pairs | About 320 in the registered conditions; up to about 1,500 including sweeps over richness, corpus size and model size |
 | Compute | About 2,000-3,000 GPU-hours on a single GPU |
 | People | One researcher full-time, with part-time input on alignment methods and philosophy of language |
 | Outputs | Open-source simulator and renderers, the pre-registration, datasets, trained models, code and a paper, null results included |

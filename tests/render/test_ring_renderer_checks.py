@@ -1,8 +1,10 @@
-"""Renderer checks for the main conditions' base world (proposal, "Renderer checks"; decision 33).
+"""Renderer checks for the main conditions' worlds (proposal, "Renderer checks"; decision 33).
 
 Each of the ring world's three symmetries (agent swap, place mirror, object swap) must survive both
 renderers: rendering a relabelled episode gives the original output with only the entities'
-words or colours exchanged, so neither renderer can tell the interchangeable entities apart.
+words or colours exchanged, so neither renderer can tell the interchangeable entities apart. The
+same is checked for the richness ladder's smaller world (no pear) and richer world (a fifth place,
+the cairn, off the ford).
 """
 
 from collections import Counter
@@ -16,16 +18,31 @@ from grounding.sim.symmetry import Relabel
 from grounding.sim.world import sample_initial, step
 from grounding.sim.worlds import ring
 
-SYMMETRIES = {
-    "agent swap": Relabel((1, 0), (0, 1, 2, 3), (0, 1, 2, 3)),
-    "place mirror": Relabel((0, 1), (0, 1, 2, 3), (0, 3, 2, 1)),
-    "object swap": Relabel((0, 1), (0, 1, 3, 2), (0, 1, 2, 3)),
+
+def _symmetries(objects: int, places: int) -> dict[str, Relabel]:
+    """The three symmetries, for a ring whose bead and pin are its last two objects and whose
+    meadow and tower are places 1 and 3 (a fifth place, if any, lies on the mirror's axis)."""
+    obj, plc = tuple(range(objects)), tuple(range(places))
+    swap = obj[:-2] + (obj[-1], obj[-2])
+    mirror = (0, 3, 2, 1) + plc[4:]
+    return {
+        "agent swap": Relabel((1, 0), obj, plc),
+        "place mirror": Relabel((0, 1), obj, mirror),
+        "object swap": Relabel((0, 1), swap, plc),
+    }
+
+
+WORLDS = {
+    "base": ring,
+    "smaller": lambda: ring(drop=("pear",)),
+    "richer": lambda: ring(extra_place=True),
 }
+CASES = [(w, s) for w in WORLDS for s in ("agent swap", "place mirror", "object swap")]
 
 
-@pytest.fixture(scope="module")
-def world():
-    return ring()
+def _case(world_name: str, name: str):
+    world = WORLDS[world_name]()
+    return world, _symmetries(len(world.objects), len(world.places))[name]
 
 
 def _trace(world, seed, n=40):
@@ -38,16 +55,18 @@ def _trace(world, seed, n=40):
     return start, steps
 
 
-def test_word_stems_have_one_length(world):
+@pytest.mark.parametrize("world_name", list(WORLDS))
+def test_word_stems_have_one_length(world_name):
     # Interchangeable entities can't be told apart by word length.
+    world = WORLDS[world_name]()
     vocab = make_vocab(world, np.random.default_rng(0))
     names = world.agents + world.objects + world.places
     assert len({len(vocab.stems[n]) for n in names}) == 1
 
 
-@pytest.mark.parametrize("name", list(SYMMETRIES))
-def test_language_renderer_keeps_the_symmetry(world, name):
-    r = SYMMETRIES[name]
+@pytest.mark.parametrize(("world_name", "name"), CASES)
+def test_language_renderer_keeps_the_symmetry(world_name, name):
+    world, r = _case(world_name, name)
     lang = Language(world, make_vocab(world, np.random.default_rng(0)))
     v = lang.vocab.stems
     m = {}
@@ -95,9 +114,9 @@ def _relabelled_key(key, r):
     )
 
 
-@pytest.mark.parametrize("name", list(SYMMETRIES))
-def test_grid_renderer_keeps_the_symmetry(world, name):
-    r = SYMMETRIES[name]
+@pytest.mark.parametrize(("world_name", "name"), CASES)
+def test_grid_renderer_keeps_the_symmetry(world_name, name):
+    world, r = _case(world_name, name)
     rng = np.random.default_rng(3)
     for trial in range(10):
         key = GridKey.random(world, rng)
