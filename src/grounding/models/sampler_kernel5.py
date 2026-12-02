@@ -22,7 +22,8 @@ import torch
 
 from grounding.models.sampler_kernel import kernel_plan
 
-# Blocks in flight: 16 x 256 KB of hidden units fits the 4 MB cache; more keeps more of the GPU busy.
+# Blocks in flight: 16 x 256 KB of hidden units fits the 4 MB cache; more keep more of the GPU
+# busy.
 BLOCKS = int(os.environ.get("GROUNDING_K5_BLOCKS", "16"))
 
 SRC = r"""
