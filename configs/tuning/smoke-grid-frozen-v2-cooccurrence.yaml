@@ -1,0 +1,56 @@
+# SMOKE TEST ONLY: configs/grid-frozen-v2-cooccurrence.yaml with every size and iteration count
+# shrunk, to check that the control runs end to end with the re-frozen method's options. Not
+# used for any result.
+#
+# CONTROL, not the method: the co-occurrence alignment, with no neural model. configs/grid-frozen-v2.yaml with
+# counted transitions of the observation stream in place of the world model and no language
+# model, so raw words are matched against raw frame statistics. Every other setting is
+# unchanged. With no sentence summaries, the split moves do not run.
+#
+# The re-frozen grid method (decision 32), candidate: the frozen grid config of entry 112 with spare words
+# (decision 35), variant forking (32), deterministic word counts (32) and a second seed for the two
+# leading finalists (37). Exact speed-ups are on by default. Checked on tuning pair 1 and the overlap
+# pair, then on the calibration world, before the main conditions.
+lang_model: none  # control
+frame_model: counts  # control
+train_episodes: 64 
+select_episodes: 32 
+score_episodes: 50 
+batch: 64
+max_sentences: 100
+sentence_tokens: 6
+particles: 32
+candidates: 4
+iterations: 6 
+own_prior: 20.0
+smooth: 0.01
+summary_power: 0.5
+summary_features: linear
+emission: sentence
+summary_from: 2 
+freeze_mixture: 4 
+update_paths: 8
+shortlist: 3 
+screen: 4 
+screen_episodes: 32 
+screen_iterations: 2 
+word_kinds: classes
+grid_units: split
+valid_only: true
+split_at: 4 
+split_weakest: 4
+split_rounds: 2
+split_together: true
+split_orders: 3
+recent_change: true
+exact_objects: true
+exact_objects_kappa: 0.1
+fit_variants:
+  - {}
+  - {edit_proposals: true, edit_things: movers}
+  - {exact_objects_from: 4, iterations: 8}
+  - {edit_proposals: true, edit_things: movers, exact_objects_from: 4, iterations: 8}
+spare_words: true
+fork_variants: true
+deterministic: true
+reseed_top: 2
