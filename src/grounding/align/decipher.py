@@ -35,6 +35,7 @@ end of the score episodes, for ``grounding.analysis.score --kind decipher``), an
 import argparse
 import itertools
 import json
+import os
 import time
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
@@ -457,6 +458,7 @@ class Decipherer:
             self.fm = load_model(self.pair / "models" / cfg.frame_model, device)
             self.fm.use_graph = cfg.sampler_graph
             self.fm.sampler_order = cfg.sampler_order
+            _speed_options(self.fm)
             if self.fm.joint is None:
                 raise ValueError("decipherment needs a joint-head frame model (decision 18)")
             for p in self.fm.parameters():
@@ -1447,6 +1449,7 @@ class GridDecipherer(Decipherer):
             self.fm = load_model(self.pair / "models" / cfg.frame_model, device)
             self.fm.use_graph = cfg.sampler_graph
             self.fm.sampler_order = cfg.sampler_order
+            _speed_options(self.fm)
             for p in self.fm.parameters():
                 p.requires_grad_(False)
             self.ctx = self.fm.backbone.cfg.context
@@ -1832,6 +1835,19 @@ def sample(lang: LangStream, root: int, cfg: DecipherConfig) -> dict[str, np.nda
 
 
 _FORK_FREE = ("iterations", "exact_objects_from")
+
+
+def _speed_options(fm) -> None:
+    """Exact speed options for the frame model (decision 32), switched on by environment
+    variables while they await the whole-search check: ``GROUNDING_SAMPLER_KERNEL`` (3 or 4: the
+    sampler kernel) and ``GROUNDING_SHARE_CONTEXT`` (the sampler's context projections shared
+    across a particle's candidates). Each gives the same numbers bit for bit; none is a setting of
+    the method, so none is in its configuration."""
+    k = os.environ.get("GROUNDING_SAMPLER_KERNEL")
+    if k:
+        fm.sampler_kernel = int(k)
+    if os.environ.get("GROUNDING_SHARE_CONTEXT") == "1":
+        fm.share_context = True
 
 
 def _fork_from(c: DecipherConfig, done: list[tuple[DecipherConfig, Path]]) -> Path | None:
