@@ -3393,3 +3393,20 @@ trained models, none tuned on or looked at.
   share it decodes 62.4% of sentences exactly (chance 0.08%): places 0.96 and 0.98, glass 0.94,
   apple 0.99, A's hunger 0.74, B's hunger 0.97. The other finalists decode 0-8%. Spare words work
   where an entity is truly missing.
+- *Gate 2, tuning pair 1: passed* (`runs/pilot-grid-facts/pair-001/align/confirm-v2`, 365
+  minutes). The search selected finalist 5, the true reading, with a selection score of 53.13 (its
+  second seed; the first scored 52.35). It decodes 61.0% of 15,441 held-out sentences exactly
+  (61.1% up to the agents' swap; chance 0.03%). Every fact is right 95-99% of the time except B's
+  hunger, at 0.72. The other finalists decode 0-8%. The runner-up, finalist 6, came within 0.21
+  (52.92, its second seed) while decoding nothing correctly.
+- *Why 61%, not the 85% of a good single fit (entry 117, above):* on its first seed the true
+  reading's plain path scored 51.78 and the agent-edits path won at 52.35. That path is known to
+  hurt this pair (entries 109 and 115: 55% alone), and it decoded 59.3% with B's hunger at 0.72
+  (checked on the saved finalist before the summary, a tuning-pair diagnostic). The second seed's
+  best was the plain path with exact objects (53.13). It scores level with the good plain fit of
+  entry 117 (53.14, 85.2%), yet it still reads B's hunger at 0.72. So on this pair, a selection
+  score near 53.1 does not by itself mean B's hunger is read well. Accuracy is reported, not gated,
+  and this is recorded as a known weakness: one agent's hunger can be lost by a fit that scores as
+  well as a good one.
+- *Released:* the three calibration searches (calibration pairs 0-2, `frozen-v2`), queued
+  after their models' training, with the state-vector confirmation (lured pair 0) between them.
