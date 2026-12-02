@@ -10,6 +10,7 @@ model:
   joint: true  # frame model only: whole next frames (technical decision 18)
   joint_hidden: 256
 train:
+  deterministic: true  # PyTorch's deterministic algorithms: training reproduces bit for bit (decision 46)
   steps: 20000
   batch_size: 32
   lr: 0.0003

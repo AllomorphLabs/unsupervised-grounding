@@ -82,8 +82,8 @@ def _episodes(starts: np.ndarray, total: int) -> list[tuple[int, int]]:
     return list(zip(starts.tolist(), ends.tolist(), strict=True))
 
 
-# See Batches: off until checked bit for bit.
-HOST_ANCHORS = False
+# See Batches: checked bit for bit under deterministic training (decision 46).
+HOST_ANCHORS = True
 
 
 class Batches:
@@ -94,8 +94,8 @@ class Batches:
     ):
         self.stream, self.device = stream, device
         # Language batches also hand back their own copy in the computer's memory, so the
-        # summary's sentence ends are found without waiting for the GPU (decision 32). Off until
-        # checked bit for bit (scripts/diagnostics/train_exact.py).
+        # summary's sentence ends are found without waiting for the GPU (decision 32). Checked bit
+        # for bit under deterministic training (scripts/diagnostics/train_exact.py; decision 46).
         self.host_anchors = HOST_ANCHORS
         if stream == "lang":
             s = load_lang(data_dir)

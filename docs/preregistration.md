@@ -709,12 +709,13 @@ bound (a stronger cipher solver could do better), and is not itself a test.
   `fc3d34037b8a36784dfc519d85414ec2f43d35e5cff6f80b42978e6441355217`.
 - **State vectors:** `configs/stats-frozen-v2.yaml`, sha256
   `4a4debc1b92e7d3a6b8957869c7b7bbd08ca4614616d88c34b3a511a451ea99c`.
-- **Model training,** each for a fixed number of steps: `configs/lang-50k-steps.yaml`, sha256
-  `ee4d0b4c5fee227378f1d1856e032083559fb48ff4a903bf1302c2ae15875576`;
+- **Model training,** each for a fixed number of steps, in PyTorch's deterministic mode, so a
+  trained model reproduces bit for bit: `configs/lang-50k-steps.yaml`, sha256
+  `eeb913b21d574335b4d211e5bab888fa8a5f5380e1f1ff2b59766eb2537b8356`;
   `configs/grid-frame-model.yaml`, sha256
-  `142f0c50835a0a26228a6f021d8a17ec46c14c68f9a190a8ea2fbe77388e5930`; and for state vectors
+  `f61081842593d74182b55df5961d40437c98e0bc735fc7e8c15ed65ab2e71355`; and for state vectors
   `configs/state-frame-model.yaml`, sha256
-  `ba43b8b3198ced10591c770074668bdac360aafec56e6042bf31a77e239289b0`.
+  `325ec350a5bd0fcff165575fa8b8c4e0e355c7d4f3663cd95ec6ecc4ed86788a`.
 - **Zero-pair baseline:** `configs/zero-pair-frozen.yaml`, sha256
   `9bc9a5078557ab4ed15b45451de4c038115408c277cae6ac812045240db1b5fe`.
 - **Cipher:** `configs/cipher.yaml`, sha256
