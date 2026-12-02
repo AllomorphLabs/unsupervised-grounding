@@ -44,7 +44,7 @@ if opts:
     cfg = replace(cfg, train_episodes=64)
 D = GridDecipherer(pair, cfg, "cuda")
 for o in opts:
-    if o in ("dedupe", "lognext_kernel"):  # read by the filter from the environment
+    if o in ("dedupe", "lognext_kernel", "prefix"):  # read by the filter from the environment
         os.environ["GROUNDING_" + o.upper()] = "1"
     elif o.startswith("sampler_kernel="):
         D.fm.sampler_kernel = int(o.split("=")[1])

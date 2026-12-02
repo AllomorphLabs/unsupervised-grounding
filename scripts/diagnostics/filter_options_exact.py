@@ -97,8 +97,8 @@ if dev == "cuda":
 if latest:
     fast = {"sampler_kernel": 5, "share_context": True, "dedupe": True}
     fast = {**fast, "lognext_kernel": True, "sampler_kernel": 6}
-    cases = [{}, {}, {"prefix": True}, fast, {**fast, "prefix": True}]
-    cases += [fast, {**fast, "prefix": True}]
+    fast = {**fast, "prefix": True}
+    cases = [{}, {**fast, "sampler_kernel": 9}, {**fast, "sampler_kernel": 9}]
 ref = None
 bad = 0
 for options in cases:

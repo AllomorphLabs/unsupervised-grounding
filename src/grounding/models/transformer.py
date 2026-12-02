@@ -379,7 +379,7 @@ class FrameModel(nn.Module):
         # Version 6 groups rows by their contexts' values, which needs the GPU's answer, so it
         # can't be recorded; it is one launch besides the draws.
         graph_ok = (
-            getattr(self, "sampler_kernel", False) != 6
+            getattr(self, "sampler_kernel", False) not in (6, 10)
             or getattr(self, "sample_groups", None) is not None
         )
         if self.joint is not None and h.is_cuda and getattr(self, "use_graph", False) and graph_ok:
@@ -405,6 +405,10 @@ class FrameModel(nn.Module):
                 from grounding.models.sampler_kernel5 import _kernel, kernel_plan
             elif self.sampler_kernel == 8:
                 from grounding.models.sampler_kernel8 import _kernel, kernel_plan
+            elif self.sampler_kernel == 9:
+                from grounding.models.sampler_kernel9 import _kernel, kernel_plan
+            elif self.sampler_kernel == 10:
+                from grounding.models.sampler_kernel10 import _kernel, kernel_plan
             else:
                 from grounding.models.sampler_kernel import _kernel, kernel_plan
 
@@ -461,6 +465,10 @@ class FrameModel(nn.Module):
                 from grounding.models.sampler_kernel6 import sample_kernel
             elif self.sampler_kernel == 8:  # hidden units on chip (sampler_kernel8)
                 from grounding.models.sampler_kernel8 import sample_kernel
+            elif self.sampler_kernel == 9:  # on chip, two rows a warp (sampler_kernel9)
+                from grounding.models.sampler_kernel9 import sample_kernel
+            elif self.sampler_kernel == 10:  # on chip, once per distinct state
+                from grounding.models.sampler_kernel10 import sample_kernel
             else:
                 from grounding.models.sampler_kernel import sample_kernel
 

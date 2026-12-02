@@ -2,26 +2,26 @@
 
 Versions 5 and 6 keep each row's 2 x 1,024 hidden units in GPU memory and reread them at each of
 the 240 frame values: about 8 GB a call, at the card's memory bandwidth. Here they never leave the
-chip. Each row is handled by one warp, each thread holding 32 first-layer and 32 second-layer
-units in registers; each value's weights (its new units' rows and its output row), and each row's
-context values and uniform draw, are copied into shared memory while the value before is computed,
-once per block of rows.
+chip. Each row is handled by one warp: its first-layer units in shared memory, its second-layer
+units in the warp's registers (32 a thread). Each value's weights (its new units' rows and its
+output row), and each row's context values and uniform draw, are copied into shared memory while
+the value before is computed, once per block of rows.
 
 Every sum is still one running fused multiply-add chain in the library's order (grid video's
-orders, ``sampler_kernel.ORDERS``): where a chain's terms are held by several threads, the running
-sum is handed from one to the next, so the order of its terms is unchanged.
+orders, ``sampler_kernel.ORDERS``):
 
 * First layer (unit u, first computed at value v): the row's ones before v, in order, in the
   frame's two halves (split at 120), then ``(half0 + half1)``; ``gelu((m + b) + c)``.
 * Second layer: 4 slices (term k to slice (k >> 3) & 3), each one running sum over its terms in
-  order, then ``(s0 + s1) + (s2 + s3)``. Thread (slice s, segment g) holds the slice's terms in
-  [128 g, 128 g + 128), and the 8 segments pass each unit's sum along, pipelined over the units.
+  order, then ``(s0 + s1) + (s2 + s3)``. Lane (unit q, slice s) runs one whole sum.
 * Output: 8 lanes (term k to lane k % 8), each one running sum in order, then combined by halving.
-  Thread (lane g, segment h) holds the lane's terms with k / 8 in [32 h, 32 h + 32).
+  Thread (lane g, segment h) holds the lane's terms with k / 8 in [32 h, 32 h + 32); the running
+  sum is handed from one segment's thread to the next, so the order of its terms is unchanged.
 
-A unit's terms are those already computed (its mask); registers for units not yet computed hold
-exactly +0, and every term is added: ``fmaf(+0, w, s)`` is ``s`` for any finite weight (a running
-sum is never -0), as the library's masked terms (zero weights) leave its sums unchanged.
+A unit's terms are those already computed (its mask). Units not yet computed hold exactly +0, and
+``fmaf(+0, w, s)`` is ``s`` for any finite weight (a running sum is never -0), as the library's
+masked terms (zero weights) leave its sums unchanged; so the second layer visits only the runs of
+8 terms that hold a computed unit, and the output layer visits every term.
 Every sample and hidden unit is meant to be the plain sampler's bit for bit
 (``scripts/diagnostics/sampler_kernel_exact.py``).
 """
@@ -41,28 +41,35 @@ def _setreg(name: str, n: int) -> str:
 
 
 SRC = (
-    (
-        r"""
+    r"""
 #define H 1024
 #define D 240
 #define SPLIT 120
 #define RPB """
-        + str(RPB)
-        + r"""
+    + str(RPB)
+    + r"""
 #define NT (RPB * 32)
-#define S2 1025
-#define WOP(k) ((k) + 8 * ((k) >> 8))
-#define WOSZ 1048
+#define S2 1028   // 16-byte rows; each quarter-warp's wide loads on distinct banks
+// The output row by lane: lane g's terms k = 8 (32 h + i) + g at g * 144 + h * 36 + i.
+#define WOT(k) (((k) & 7) * 144 + (((k) >> 8) & 3) * 36 + (((k) >> 3) & 31))
+#define WOSZ 1152
 #define OFF2 (5 * D)
-#define OFFO (OFF2 + 5 * S2)
+#define OFFO OFF2  // (second-layer rows are read through the cache)
 #define OFFC (OFFO + WOSZ)
 #define NCX 12
 #define OFFB (OFFC + RPB * NCX)  // the value's biases: B1 x 5, B2 x 5, BO
-#define BUF (OFFB + 12)
+#define OFFM (OFFB + 12)         // per slice, which runs of 8 terms hold a computed unit
+#define BUF (OFFM + 4 + ((OFFM + 4) & 3 ? 4 - ((OFFM + 4) & 3) : 0))  // 16-byte multiple
+#define A1S 1028                 // a row's first-layer units in shared memory
 #define FULL 0xffffffffu
 
 __device__ __forceinline__ float gelu(float s) {
     return s * 0.5f * (1.0f + erff(s * 0.70710678118654752440f));
+}
+
+__device__ __forceinline__ void cpa16(float* dst, const float* src) {
+    unsigned d = (unsigned)__cvta_generic_to_shared(dst);
+    asm volatile("cp.async.cg.shared.global [%0], [%1], 16;\n" ::"r"(d), "l"(src));
 }
 
 __device__ __forceinline__ void cpa(float* dst, const float* src) {
@@ -71,28 +78,25 @@ __device__ __forceinline__ void cpa(float* dst, const float* src) {
 }
 
 // Value vn's staging into buffer b, by copies that run while the block goes on: the weights for
-// every row; then, per row, the contexts of the value's new units, the output's context and the
-// row's uniform draw.
+// every row; per row, the contexts of the value's new units, the output's context and the row's
+// uniform draw; the biases; and each slice's runs of terms to visit.
 #define STAGE(vn, b)                                                                          \
     {                                                                                         \
-        const int na_ = nut[2 * (vn)], nb_ = nut[2 * (vn) + 1];                               \
+        const int na_ = NU[2 * (vn)], nb_ = NU[2 * (vn) + 1];                                 \
         float* buf_ = sm + (b) * BUF;                                                         \
-        const int* gu = gt + (vn) * 10;                                                       \
-        for (int e = tid; e < na_ * D; e += NT) {                                             \
-            int c = e / D, k = e - c * D;                                                     \
-            cpa(buf_ + e, W1 + (long)gu[c] * D + k);                                          \
+        const int* g1u = G1 + (vn) * 8;                                                       \
+        const int* g2u = G2 + (vn) * 8;                                                       \
+        for (int e = tid; e < na_ * (D / 4); e += NT) {                                       \
+            int c = e / (D / 4), k = 4 * (e - c * (D / 4));                                   \
+            cpa16(buf_ + c * D + k, W1 + (long)g1u[c] * D + k);                               \
         }                                                                                     \
-        for (int e = tid; e < nb_ * H; e += NT) {                                             \
-            int c = e >> 10, k = e & 1023;                                                    \
-            cpa(buf_ + OFF2 + c * S2 + k, W2 + (long)gu[5 + c] * H + k);                      \
-        }                                                                                     \
-        for (int e = tid; e < H; e += NT) cpa(buf_ + OFFO + WOP(e), WO + (long)(vn) * H + e); \
+        for (int e = tid; e < H; e += NT) cpa(buf_ + OFFO + WOT(e), WO + (long)(vn) * H + e); \
         for (int e = tid; e < RPB * NCX; e += NT) {                                           \
             int rr = e / NCX, f = e - rr * NCX, rw = rows[rr];                                \
             const float* src = nullptr;                                                       \
             if (rw >= 0) {                                                                    \
-                if (f < 5) { if (f < na_) src = C1T + (long)gu[f] * n + rw; }                 \
-                else if (f < 10) { if (f - 5 < nb_) src = C2T + (long)gu[f] * n + rw; }       \
+                if (f < 5) { if (f < na_) src = C1T + (long)g1u[f] * n + rw; }                \
+                else if (f < 10) { if (f - 5 < nb_) src = C2T + (long)g2u[f - 5] * n + rw; }  \
                 else if (f == 10) src = COT + (long)(vn) * n + rw;                            \
                 else src = U + (long)(vn) * n + rw;                                           \
             }                                                                                 \
@@ -100,10 +104,19 @@ __device__ __forceinline__ void cpa(float* dst, const float* src) {
         }                                                                                     \
         if (tid < 11) {                                                                       \
             const float* src = nullptr;                                                       \
-            if (tid < 5) { if (tid < na_) src = B1 + gu[tid]; }                               \
-            else if (tid < 10) { if (tid - 5 < nb_) src = B2 + gu[tid]; }                     \
+            if (tid < 5) { if (tid < na_) src = B1 + g1u[tid]; }                              \
+            else if (tid < 10) { if (tid - 5 < nb_) src = B2 + g2u[tid - 5]; }                \
             else src = BO + (vn);                                                             \
             if (src) cpa(buf_ + OFFB + tid, src);                                             \
+        }                                                                                     \
+        if (tid >= 32 && tid < 36) {                                                          \
+            const int sl = tid - 32;                                                          \
+            unsigned mk = 0u;                                                                 \
+            for (int m = 0; m < 32; ++m) {                                                    \
+                const int k0 = 32 * m + 8 * sl, a = k0 % 240, z = (k0 + 7) % 240;             \
+                if (a <= (vn) || z <= (vn) || a > z) mk |= 1u << m;                           \
+            }                                                                                 \
+            ((unsigned*)(buf_ + OFFM))[sl] = mk;                                              \
         }                                                                                     \
         asm volatile("cp.async.commit_group;\n" ::);                                          \
     }
@@ -121,26 +134,23 @@ extern "C" __global__ void __launch_bounds__(NT, 1) sample8(
     float* __restrict__ A1out, float* __restrict__ A2out,           // rows x H (debug)
     int n, int use_live, int debug)
 {
-    extern __shared__ float sm[];                  // two staging buffers, then the tables
-    unsigned* xbs = (unsigned*)(sm + 2 * BUF);     // RPB x 8: each row's values drawn so far
-    int* gt = (int*)(xbs + RPB * 8);               // D x 10: each value's new units, both layers
-    int* nut = gt + D * 10;                        // D x 2: how many
-    int* rows = nut + D * 2;                       // RPB: the block's rows
+    extern __shared__ float sm[];                  // two staging buffers, then each row's state
+    float* a1s = sm + 2 * BUF;                     // RPB x A1S: first-layer units
+    unsigned* xbs = (unsigned*)(a1s + RPB * A1S);  // RPB x 8: each row's values drawn so far
+    int* rows = (int*)(xbs + RPB * 8);             // RPB: the block's rows
     const int tid = threadIdx.x, j = tid & 31, r = tid >> 5;
     const int slot = blockIdx.x * RPB + r;
     const int row = slot < n ? PERM[slot] : -1;
     const bool alive = row >= 0 && !(use_live && !LIVE[row]);
-    for (int e = tid; e < D * 10; e += NT) {
-        int v = e / 10, f = e - v * 10;
-        gt[e] = f < 5 ? G1[v * 8 + f] : G2[v * 8 + f - 5];
-    }
-    for (int e = tid; e < D * 2; e += NT) nut[e] = NU[e];
+    float* a1r = a1s + r * A1S;
+    for (int i = j; i < A1S; i += 32) a1r[i] = 0.0f;
     if (j == 0) rows[r] = row;
     if (j < 8) xbs[r * 8 + j] = 0u;
-    const int s1 = j >> 3, g1 = j & 7, g2 = j >> 2, h2 = j & 3;
-    float A1[32], A2[32];
+    const int g2 = j >> 2, h2 = j & 3;             // output: lane group, segment
+    const int q2 = j >> 2, s2 = j & 3;             // second layer: unit, slice
+    float A2[32];
     #pragma unroll
-    for (int i = 0; i < 32; ++i) { A1[i] = 0.0f; A2[i] = 0.0f; }
+    for (int i = 0; i < 32; ++i) A2[i] = 0.0f;
     if (!__syncthreads_or(alive)) {
         for (int v = 0; v < D; ++v)
             if (j == 0 && row >= 0) XT[(long)v * n + row] = 0.0f;
@@ -150,10 +160,8 @@ extern "C" __global__ void __launch_bounds__(NT, 1) sample8(
     asm volatile("cp.async.wait_group 0;\n" ::);
     __syncthreads();
     for (int v = 0; v < D; ++v) {
-        const int nu1 = nut[2 * v], nu2 = nut[2 * v + 1];
-        const int* gu = gt + v * 10;
+        const int nu1 = NU[2 * v], nu2 = NU[2 * v + 1];
         const float* W1s = sm + (v & 1) * BUF;
-        const float* W2s = W1s + OFF2;
         const float* WOs = W1s + OFFO;
         const float* CX = W1s + OFFC + r * NCX;  // this row's contexts and draw
         if (v + 1 < D) STAGE(v + 1, (v + 1) & 1)
@@ -175,46 +183,65 @@ extern "C" __global__ void __launch_bounds__(NT, 1) sample8(
                 }
             }
             const float other = __shfl_down_sync(FULL, part, 1);
-            float a1v = 0.0f;
             if (j < 2 * nu1 && !(j & 1)) {
-                const int u = gu[j >> 1];
-                a1v = gelu(((part + other) + W1s[OFFB + (j >> 1)]) + CX[j >> 1]);
+                const int u = G1[v * 8 + (j >> 1)];
+                a1r[u] = gelu(((part + other) + W1s[OFFB + (j >> 1)]) + CX[j >> 1]);
             }
-            for (int c = 0; c < nu1; ++c) {
-                const float val = __shfl_sync(FULL, a1v, 2 * c);
-                const int u = gu[c];
-                if (j == 8 * ((u >> 3) & 3) + (u >> 7)) {
-                    const int idx = 8 * ((u & 127) >> 5) + (u & 7);
-                    SETREG_A1
-                }
-            }
-            // -- 2. second layer: 4 slices x 8 segments, each unit's sum passed along ------------
+            __syncwarp();
+            // -- 2. second layer: lane (unit q2, slice s2) runs the whole sum ------------------
             float acc = 0.0f;
-            for (int t = 0; t < nu2 + 7; ++t) {
-                const float in = __shfl_up_sync(FULL, acc, 1);
-                const int q = t - g1;
-                float a = g1 == 0 ? 0.0f : in;
-                if (q >= 0 && q < nu2) {
-                    const float* w = W2s + q * S2 + 128 * g1 + 8 * s1;
-                    float wv[32];  // every weight first, so no multiply-add waits on a load
-                    #pragma unroll
-                    for (int i = 0; i < 32; ++i) wv[i] = w[32 * (i >> 3) + (i & 7)];
-                    #pragma unroll
-                    for (int i = 0; i < 32; ++i) a = fmaf(A1[i], wv[i], a);
-                }
-                acc = a;
-                // Lanes 7, 15, 23, 31 now hold unit (t - 7)'s four slice sums.
-                const float p0 = __shfl_sync(FULL, acc, 7), p1 = __shfl_sync(FULL, acc, 15);
-                const float p2 = __shfl_sync(FULL, acc, 23), p3 = __shfl_sync(FULL, acc, 31);
-                const int qd = t - 7;
-                if (qd >= 0 && qd < nu2) {
-                    const int u = gu[5 + qd];
-                    if (j == 4 * (u & 7) + ((u >> 3) >> 5)) {
-                        const float m = (p0 + p1) + (p2 + p3);
-                        const float val = gelu((m + W1s[OFFB + 5 + qd]) + CX[5 + qd]);
-                        const int idx = (u >> 3) & 31;
-                        SETREG_A2
+            if (q2 < nu2) {
+                unsigned mk = ((const unsigned*)(W1s + OFFM))[s2];
+                const float* w = W2 + (long)G2[v * 8 + q2] * H + 8 * s2;
+                const float* a = a1r + 8 * s2;
+                // The next run's loads are issued before this run's multiply-adds.
+                if (mk) {
+                    int m = __ffs(mk) - 1;
+                    mk &= mk - 1;
+                    float4 x0 = *(const float4*)(a + 32 * m);
+                    float4 x1 = *(const float4*)(a + 32 * m + 4);
+                    float4 w0 = __ldg((const float4*)(w + 32 * m));
+                    float4 w1 = __ldg((const float4*)(w + 32 * m + 4));
+                    while (true) {
+                        const bool more = mk != 0u;
+                        float4 y0, y1, u0, u1;
+                        if (more) {
+                            const int mn = __ffs(mk) - 1;
+                            mk &= mk - 1;
+                            y0 = *(const float4*)(a + 32 * mn);
+                            y1 = *(const float4*)(a + 32 * mn + 4);
+                            u0 = __ldg((const float4*)(w + 32 * mn));
+                            u1 = __ldg((const float4*)(w + 32 * mn + 4));
+                        }
+                        acc = fmaf(x0.x, w0.x, acc);
+                        acc = fmaf(x0.y, w0.y, acc);
+                        acc = fmaf(x0.z, w0.z, acc);
+                        acc = fmaf(x0.w, w0.w, acc);
+                        acc = fmaf(x1.x, w1.x, acc);
+                        acc = fmaf(x1.y, w1.y, acc);
+                        acc = fmaf(x1.z, w1.z, acc);
+                        acc = fmaf(x1.w, w1.w, acc);
+                        if (!more) break;
+                        x0 = y0;
+                        x1 = y1;
+                        w0 = u0;
+                        w1 = u1;
                     }
+                }
+            }
+            // Lane 4 q holds unit q's slice sums from lanes 4 q .. 4 q + 3.
+            const float p1 = __shfl_down_sync(FULL, acc, 1);
+            const float p2 = __shfl_down_sync(FULL, acc, 2);
+            const float p3 = __shfl_down_sync(FULL, acc, 3);
+            float a2v = 0.0f;
+            if (s2 == 0 && q2 < nu2)
+                a2v = gelu((((acc + p1) + (p2 + p3)) + W1s[OFFB + 5 + q2]) + CX[5 + q2]);
+            for (int q = 0; q < nu2; ++q) {
+                const float val = __shfl_sync(FULL, a2v, 4 * q);
+                const int u = G2[v * 8 + q];
+                if (j == 4 * (u & 7) + ((u >> 3) >> 5)) {
+                    const int idx = (u >> 3) & 31;
+                    SETREG_A2
                 }
             }
             // -- 3. output: lane g2, segments h2 = 0 to 3 in turn --------------------------------
@@ -223,10 +250,16 @@ extern "C" __global__ void __launch_bounds__(NT, 1) sample8(
                 const float in = __shfl_up_sync(FULL, o, 1);
                 if (h2 == hs) {
                     float a = hs == 0 ? 0.0f : in;
-                    const float* w = WOs + 264 * hs + g2;  // WOP(8 * (32 hs + i) + g2)
+                    const float* w = WOs + 144 * g2 + 36 * hs;  // WOT(8 * (32 hs + i) + g2)
                     float wv[32];
                     #pragma unroll
-                    for (int i = 0; i < 32; ++i) wv[i] = w[8 * i];
+                    for (int i = 0; i < 32; i += 4) {
+                        const float4 f = *(const float4*)(w + i);
+                        wv[i] = f.x;
+                        wv[i + 1] = f.y;
+                        wv[i + 2] = f.z;
+                        wv[i + 3] = f.w;
+                    }
                     #pragma unroll
                     for (int i = 0; i < 32; ++i) a = fmaf(A2[i], wv[i], a);
                     o = a;
@@ -235,8 +268,8 @@ extern "C" __global__ void __launch_bounds__(NT, 1) sample8(
             float G[8];
             #pragma unroll
             for (int g = 0; g < 8; ++g) G[g] = __shfl_sync(FULL, o, 4 * g + 3);
-            float q0 = G[0] + G[4], q1 = G[1] + G[5], q2 = G[2] + G[6], q3 = G[3] + G[7];
-            q0 = q0 + q2;
+            float q0 = G[0] + G[4], q1 = G[1] + G[5], q2_ = G[2] + G[6], q3 = G[3] + G[7];
+            q0 = q0 + q2_;
             q1 = q1 + q3;
             const float m = q0 + q1;
             const float l = ((m + W1s[OFFB + 10]) + CX[10]);
@@ -253,22 +286,18 @@ extern "C" __global__ void __launch_bounds__(NT, 1) sample8(
         __syncthreads();
     }
     if (debug && row >= 0) {
+        for (int i = j; i < H; i += 32) A1out[(long)row * H + i] = a1r[i];
         #pragma unroll
-        for (int i = 0; i < 32; ++i) {
-            A1out[(long)row * H + 128 * g1 + 32 * (i >> 3) + 8 * s1 + (i & 7)] = A1[i];
-            A2out[(long)row * H + 8 * (32 * h2 + i) + g2] = A2[i];
-        }
+        for (int i = 0; i < 32; ++i) A2out[(long)row * H + 8 * (32 * h2 + i) + g2] = A2[i];
     }
 }
 """
-    )
-    .replace("SETREG_A1", _setreg("A1", 32))
-    .replace("SETREG_A2", _setreg("A2", 32))
-)
+).replace("SETREG_A2", _setreg("A2", 32))
 
 _KERNEL: dict = {}
-BUF = 5 * 240 + 5 * 1025 + 1048 + RPB * 12 + 12
-SMEM = (2 * BUF + RPB * 8 + 240 * 12 + RPB) * 4  # staging buffers and tables, in bytes
+BUF = 5 * 240 + 1152 + RPB * 12 + 12 + 4
+BUF += -BUF % 4
+SMEM = (2 * BUF + RPB * 1028 + RPB * 8 + RPB) * 4  # staging buffers and each row's state, bytes
 
 
 def _kernel():

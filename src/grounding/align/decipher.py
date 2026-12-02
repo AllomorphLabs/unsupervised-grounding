@@ -367,19 +367,18 @@ def _gather_prefix(x: torch.Tensor, src: torch.Tensor, P: int, out: torch.Tensor
     if "k" not in _PREFIX:
         _PREFIX["k"] = torch.cuda._compile_kernel(
             r"""
-extern "C" __global__ void gather_prefix(const float* __restrict__ x, float* __restrict__ out,
+extern "C" __global__ void gather_prefix(const float4* __restrict__ x, float4* __restrict__ out,
                                          const long long* __restrict__ src, long long n,
-                                         int H, int T, int P, int D) {
+                                         int H, int T, int P, int D4) {
+    // One 16-byte piece a thread: each (row, head) block's first P positions are contiguous.
     long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n) return;
-    int d = i % D;
-    long long r1 = i / D;
-    int p = r1 % P;
-    long long r2 = r1 / P;
-    int h = r2 % H;
-    long long r = r2 / H;
-    long long s = src[r];
-    out[((r * H + h) * T + p) * D + d] = x[((s * H + h) * T + p) * D + d];
+    const int e = i % (P * D4);
+    const long long rh = i / (P * D4);
+    const int h = rh % H;
+    const long long r = rh / H;
+    const long long s = src[r];
+    out[(r * H + h) * T * D4 + e] = x[(s * H + h) * T * D4 + e];
 }
 """,
             "gather_prefix",
@@ -388,12 +387,12 @@ extern "C" __global__ void gather_prefix(const float* __restrict__ x, float* __r
     R, D = shp[0], shp[-1]
     T = shp[-2]
     H = shp[1] if x.dim() == 4 else 1
-    n = R * H * P * D
+    n = R * H * P * (D // 4)  # D is a multiple of 4 (cache rows of 32, frames of 240)
     if n:
         _PREFIX["k"](
             grid=((n + 255) // 256, 1, 1),
             block=(256, 1, 1),
-            args=[x, out, src.contiguous(), n, H, T, P, D],
+            args=[x, out, src.contiguous(), n, H, T, P, D // 4],
         )
     return out
 
@@ -803,6 +802,12 @@ class Fit:
         # GROUNDING_PREFIX=1, off until checked bit for bit). ``pw``: every particle's written
         # positions are below it, known without waiting for the GPU.
         prefix_on = os.environ.get("GROUNDING_PREFIX") == "1" and hist.is_cuda and inc
+        # (16-byte copies: frames and the cache's rows must be multiples of 4 values)
+        prefix_on = (
+            prefix_on
+            and d % 4 == 0
+            and D.fm.backbone.cfg.width % (4 * D.fm.backbone.cfg.heads) == 0
+        )
         pw = 1
         upto = None
         if inc:
