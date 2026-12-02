@@ -3511,3 +3511,18 @@ trained models, none tuned on or looked at.
   0.53 by chance and the stone 0.31 against 0.17; no variant reproduced them. The variants raised the method's own match score (0.63 to 0.65 and 0.76) without
   changing accuracy: the geometry settles on a reading of its own that isn't the true one.
 - *Frozen:* the first settings, since neither variant did better (`configs/zero-pair-frozen.yaml`).
+
+**122. The state-vector confirmation: the re-frozen method selects the true reading on lured pair 0 (65.8% up to symmetry).**
+- *Why:* the state-vector method re-frozen with the grid's changes (`configs/stats-frozen-v2.yaml`:
+  deterministic word counts and a second seed for the two leading finalists) had to select the
+  true reading on lured pair 0, a rule fixed before the run (entry 117); it gates only the
+  state-vector freeze.
+- *Passed* (`runs/pilot-lured/pair-000/align/confirm-v2`, 132 minutes). The search selected
+  finalist 1 (selection score 20.27, from its second seed; the first scored 20.12), the true
+  reading with the agents' words swapped, an exact symmetry of this world: **65.8% of 15,729
+  held-out sentences right up to symmetry** (chance 0.04%). Its twin, the true reading as
+  numbered, came second (20.10; 65.9%): the two readings related by the symmetry finished first
+  and second, 0.17 apart, the tie an exact symmetry predicts. The other six finalists decode 0-3%
+  (18.99-19.72). Objects are read at 0.72-0.80 and hunger at 0.64 (agent places are swapped by
+  the symmetry, so their exact rates, 0.26, don't count against it). In line with the earlier
+  frozen state-vector method on lured pair 1 (entry 87: 62.9%).

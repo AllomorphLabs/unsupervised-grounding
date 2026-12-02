@@ -181,7 +181,9 @@ with pass rules fixed before the runs (entry 117), on:
   0.03%). Every fact was read correctly 95-99% of the time except one agent's hunger (72%): a fit
   can lose one fact while scoring as well as a fit that keeps it, which the selection score can't
   detect. Accuracy was reported, not gated;
-- lured pair 0, for state vectors: [TBD].
+- lured pair 0, for state vectors: it selected the true reading, with the agents' words swapped (an
+  exact symmetry), decoding 65.8% of held-out sentences up to symmetry (chance 0.04%); the true
+  reading as numbered came second, 0.17 behind.
 
 **Calibration world:** the frozen grid method runs once on calibration pairs 0-2, fixed in advance
 to pass if it selects the true reading (up to symmetry) on at least 2 of the 3 pairs; a failure
