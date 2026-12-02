@@ -44,6 +44,7 @@ Status is **Decided** (code follows it), **Proposed** (current plan, not yet con
 | 36 | The language model trains for a fixed 50,000 steps, not a time limit | Decided |
 | 37 | The two leading finalists are fitted again from a second seed | Decided |
 | 38 | The scrambled world: every consequence drawn at a rate shared by all entities | Decided (scoring Open) |
+| 39 | Grammar only: every word redrawn at random, keeping kinds, frequencies and frames | Decided |
 
 ## 1. Python 3.15, PyTorch, uv
 
@@ -435,3 +436,14 @@ The proposal's scrambled-world control has "the same entities, randomised causal
 The consequences are drawn afresh at every step, not from a table fixed per world: a fixed random table would be a world with its own consistent rules, which a language model could learn as well as the base world's, and then it could not serve as H1's baseline for predicting consequences. With every rate shared, every relabelling of the agents, of the objects and of the places is a symmetry (tested on the tiny world: all 24). Grid video gives every object a broken appearance, since any object can break (`World.breakable`); worlds that aren't scrambled are drawn exactly as before.
 
 **Open:** which symmetry group its alignment is scored up to. Scored against its own group, every relabelling counts as correct and accuracy up to symmetry would be near 100% by construction. The proposed rule is to score it up to the base world's group, so that "accuracy up to symmetry" means the same thing for the control as for the condition it is compared with in H2. This has to be fixed in the pre-registration.
+
+## 39. Grammar only: every word redrawn at random, keeping kinds, frequencies and frames
+
+The proposal's grammar-only control is "invented syntax with random words and no world behind it", the baseline for H1's state probes: probes that read world state from the language model must beat it, or what they read could be grammar alone.
+
+**Decided (Shane): word frequencies are kept.** A grammar-only stream (`grammar_only: true` in the corpus config; `grounding.render.lang.control`) is rendered from a world's episodes as usual, and then every stem is replaced, each on its own:
+
+- an agent, object or place by one of the same kind, drawn with that kind's frequencies in the whole stream;
+- a verb by one seen in the same sentence frame (the sentence with its stems blanked, its suffixes kept), drawn with its frequency there, so every sentence stays grammatical: a verb that takes a place keeps a place.
+
+Suffixes, sentence lengths and order, and episode boundaries are unchanged, and the vocabulary is the ordinary one, so the English-distance rules hold. Nothing in a sentence then depends on the world's state or on any other sentence. The hidden labels stay those of the episodes the stream was rendered from, which is what the probes are scored against. The redrawing uses its own random part (`grammar`, appended to the language stream's parts), so ordinary corpora are bit-identical to before (checked against the previous code for state vectors, grid video and an overlap pair).

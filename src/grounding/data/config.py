@@ -19,7 +19,8 @@ class CorpusConfig:
     observation stream is drawn: ``state`` (state vectors) or ``grid`` (grid video).
     ``obs_world`` and ``obs_world_args``, for the overlap sweep (H4; decision 33), draw the
     observation stream from a different world than the language stream; by default both use
-    ``world`` and ``world_args``.
+    ``world`` and ``world_args``. ``grammar_only`` makes the language stream the grammar-only
+    control (technical decision 39): the same syntax, with every word drawn at random.
     """
 
     world: str
@@ -33,6 +34,7 @@ class CorpusConfig:
     world_args: dict[str, Any] = field(default_factory=dict)
     obs_world: str | None = None
     obs_world_args: dict[str, Any] | None = None
+    grammar_only: bool = False
 
     def __post_init__(self) -> None:
         if self.episodes < 1:
