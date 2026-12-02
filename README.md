@@ -79,6 +79,12 @@ Scoring reads each pair's hidden ground truth, which the training and alignment 
 - **Open.** The code has been public since the first commit. The simulator, renderers, datasets, trained models and results, null results included, will be published here.
 - **From scratch.** No pretrained weights or tokenisers are used, so nothing outside the experiment can leak into it, and no word of the invented language resembles English.
 
+## Licence
+
+- **Code:** [MIT](LICENSE).
+- **Documents** in [`docs/`](docs/), including the proposal and the pre-registration: [CC BY 4.0](LICENSE-docs). Share and adapt them freely, with credit to AllomorphLabs. Quotations from other authors' works remain theirs.
+- **Data and trained models**, when released: CC BY 4.0.
+
 ## Credits
 
 - The invented language is checked against English using word-frequency data from [wordfreq](https://github.com/rspeer/wordfreq) by Robyn Speer, licensed under [CC-BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
