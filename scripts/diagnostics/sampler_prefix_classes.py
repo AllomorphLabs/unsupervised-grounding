@@ -81,7 +81,6 @@ f.run(batches, seed=7)
 n = sum(s[0] for s in stats)
 print(f"{len(stats)} sampler calls, {n} live rows in all")
 print(f"distinct contexts: {100 * sum(s[1] for s in stats) / n:.1f}% of rows")
-print(
-    f"distinct (context, prefix) states, averaged over values: {100 * sum(s[2] for s in stats) / n:.1f}%"
-)
+share = 100 * sum(s[2] for s in stats) / n
+print(f"distinct (context, prefix) states, averaged over values: {share:.1f}%")
 print(f"distinct (context, whole frame): {100 * sum(s[3] for s in stats) / n:.1f}%")

@@ -73,7 +73,7 @@ TCLK = torch.zeros(nb * 32, dtype=torch.int64, device="cuda")
 args = [kp[x] for x in ("W1", "B1", "W2", "B2", "WO", "BO")] + [C1T, C2T, COT, U]
 args += [kp[x] for x in ("G1", "G2", "I2", "O2", "I3", "O3")]
 args += [kp["G1"], A1, A2, ONES, NONE, XT, TCLK, n, d, H, 0, split, int(halves), lanes]
-for rep in range(2):
+for _rep in range(2):
     TCLK.zero_()
     st, en = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
     st.record()
