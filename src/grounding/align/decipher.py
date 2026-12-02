@@ -884,11 +884,7 @@ class Fit:
                 )
             # The candidates first: the sampler is the step's longest GPU job, and the many small
             # ones below (which draw no random numbers) are queued while it runs (decision 32).
-            # Particles with one label have bit-identical contexts (copies made by indexing):
-            # the sampler's version 6 computes their shared states once.
-            D.fm.sample_groups = inv if dedupe else None
             cand = D.fm.sample_next(h, gen, repeat=M, live=rt)
-            D.fm.sample_groups = None
             q = torch.where(rt, q_real, q_one)
             q = torch.where(L >= D.ctx, torch.ones_like(q), q)
             # Each frame's unit view, computed once per step (it was computed up to four times).
@@ -2006,10 +2002,10 @@ _FORK_FREE = ("iterations", "exact_objects_from")
 
 def _speed_options(fm) -> None:
     """Exact speed options for the frame model (decision 32), switched on by environment
-    variables while they await the whole-search check: ``GROUNDING_SAMPLER_KERNEL`` (3 or 4: the
-    sampler kernel) and ``GROUNDING_SHARE_CONTEXT`` (the sampler's context projections shared
-    across a particle's candidates). Each gives the same numbers bit for bit; none is a setting of
-    the method, so none is in its configuration."""
+    variables while they await the whole-search check: ``GROUNDING_SAMPLER_KERNEL`` (1: the
+    sampler kernel, ``models.sampler_kernel``) and ``GROUNDING_SHARE_CONTEXT`` (the sampler's
+    context projections shared across a particle's candidates). Each gives the same numbers bit
+    for bit; none is a setting of the method, so none is in its configuration."""
     k = os.environ.get("GROUNDING_SAMPLER_KERNEL")
     if k:
         fm.sampler_kernel = int(k)

@@ -7,12 +7,12 @@ seed, on the device given (``cpu`` first; ``cuda`` only when the GPU is free). E
 fingerprinted (log-likelihood and every particle path) and compared with the pass with every
 option off, which is the committed code's path. Exits with an error if any differs.
 
-Options: ``share_context`` (the sampler's context projections computed once per context and
-repeated) and, on the GPU only, ``sampler_fused`` (the sampler's element-wise chains fused) and
-``sampler_kernel`` (the sampler as one kernel, skipping the rows of finished episodes), and on
-both, ``dedupe`` (per-particle work done once per distinct particle), and on the GPU,
-``lognext_kernel`` (the edit proposals' frame-model pass by our own kernel). ``latest`` runs only
-the newest: every option on, with version 5 of the sampler kernel and with version 6, twice each.
+Options: on both devices, ``share_context`` (the sampler's context projections computed once per
+context and repeated) and ``dedupe`` (per-particle work done once per distinct particle); on the
+GPU only, ``sampler_kernel`` (the sampler as one kernel, skipping the rows of finished episodes),
+``lognext_kernel`` (the edit proposals' frame-model pass by our own kernel) and ``prefix`` (only
+the cache positions written so far copied and attended to); then every option on, twice.
+``latest`` runs only the committed path and every option on, twice.
 
     uv run python scripts/diagnostics/filter_options_exact.py cpu [episodes] [latest]
 """
@@ -41,7 +41,7 @@ from grounding.runs.record import read_record
 
 dev = sys.argv[1] if len(sys.argv) > 1 else "cpu"
 episodes = int(sys.argv[2]) if len(sys.argv) > 2 else 64
-latest = "latest" in sys.argv[3:]  # only the newest options, alone and together
+latest = "latest" in sys.argv[3:]  # only every option on, against the committed path
 R = Path(__file__).resolve().parents[2]
 pair = R / "runs/pilot-grid-facts/pair-001"
 cfg = DecipherConfig.from_yaml(R / "configs/tuning/one-variant-edits.yaml")
@@ -68,7 +68,7 @@ def digest(x, h):
 
 
 def run(**options):
-    for k in ("share_context", "sampler_fused", "sampler_kernel"):
+    for k in ("share_context", "sampler_kernel"):
         setattr(D.fm, k, options.get(k, False))
     # Options read from the environment by the filter itself.
     os.environ["GROUNDING_DEDUPE"] = "1" if options.get("dedupe") else ""
@@ -87,18 +87,17 @@ def run(**options):
     return h.hexdigest()[:16], ll, time.perf_counter() - t
 
 
-cases = [{}, {}, {"share_context": True}]
+cases = [{}, {}, {"share_context": True}, {"dedupe": True}]
 if dev == "cuda":
-    cases += [{"sampler_fused": True}, {"sampler_fused": True, "share_context": True}]
     cases += [{"sampler_kernel": True}, {"sampler_kernel": True, "share_context": True}]
-cases += [{"dedupe": True}]
+    cases += [{"lognext_kernel": True}, {"prefix": True}]
+# Every option on (GPU only), twice.
+fast = {"sampler_kernel": True, "share_context": True, "dedupe": True}
+fast = {**fast, "lognext_kernel": True, "prefix": True}
 if dev == "cuda":
-    cases += [{"sampler_kernel": True, "share_context": True, "dedupe": True}]
+    cases += [fast, fast]
 if latest:
-    fast = {"sampler_kernel": 5, "share_context": True, "dedupe": True}
-    fast = {**fast, "lognext_kernel": True, "sampler_kernel": 6}
-    fast = {**fast, "prefix": True}
-    cases = [{}, {**fast, "sampler_kernel": 9}, {**fast, "sampler_kernel": 9}]
+    cases = [{}, fast, fast]
 ref = None
 bad = 0
 for options in cases:

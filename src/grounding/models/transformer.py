@@ -232,31 +232,6 @@ class JointHead(nn.Module):
         return self.out(a) + self.co(h)
 
 
-_SAMPLER_KERNELS: dict = {}
-
-
-def _sampler_kernels() -> dict:
-    """The fused sampler's two kernels, compiled on first use. Each writes out PyTorch's own
-    float32 formulas in its own order: ``(m + b) + c`` as two adds; GELU as
-    ``x * 0.5 * (1 + erf(x * sqrt(1/2)))``; the sigmoid as ``1 / (1 + exp(-l))``; the draw as
-    ``u < sigmoid``. No product is followed by an add of its own result, so no multiply-add can
-    change the rounding."""
-    if not _SAMPLER_KERNELS:
-        from torch.cuda.jiterator import _create_jit_fn
-
-        _SAMPLER_KERNELS["hidden"] = _create_jit_fn(
-            "template <typename T> T hidden(T m, T b, T c) {"
-            " T s = (m + b) + c;"
-            " return s * T(0.5) * (T(1) + erf(s * T(0.70710678118654752440))); }"
-        )
-        _SAMPLER_KERNELS["draw"] = _create_jit_fn(
-            "template <typename T> T draw(T m, T b, T c, T u) {"
-            " T l = (m + b) + c;"
-            " return u < T(1) / (T(1) + exp(-l)) ? T(1) : T(0); }"
-        )
-    return _SAMPLER_KERNELS
-
-
 class FrameModel(nn.Module):
     """Next-frame prediction: each value an independent yes/no, or, with
     ``cfg.joint``, whole frames value by value."""
@@ -359,8 +334,11 @@ class FrameModel(nn.Module):
         ``scripts/diagnostics/filter_options_exact.py`` checks). Otherwise the contexts are
         repeated first, as before.
 
+        With ``sampler_kernel`` set (and a shape whose library orders are known), the sampler is
+        one GPU kernel (``sampler_kernel``; decision 32); otherwise the plain loop.
+
         ``live``: per context, whether its frames will be used; only the sampler kernel uses it,
-        to skip the work for those that won't (``sampler_kernel.sample_kernel``).
+        to skip the work for those that won't (their frames are zeros).
 
         With ``use_graph`` set and ``h`` on a GPU, the value-by-value loop is recorded once as a
         CUDA graph and replayed: the same operations in the same order, launched as one job
@@ -376,13 +354,7 @@ class FrameModel(nn.Module):
                 self.sampler_kernel = False
         if not (self.joint is not None and getattr(self, "sampler_kernel", False)):
             live = None
-        # Version 6 groups rows by their contexts' values, which needs the GPU's answer, so it
-        # can't be recorded; it is one launch besides the draws.
-        graph_ok = (
-            getattr(self, "sampler_kernel", False) not in (6, 10)
-            or getattr(self, "sample_groups", None) is not None
-        )
-        if self.joint is not None and h.is_cuda and getattr(self, "use_graph", False) and graph_ok:
+        if self.joint is not None and h.is_cuda and getattr(self, "use_graph", False):
             return self._sample_graph(h, generator, repeat, live)
         return self._sample_eager(h, generator, repeat, live)
 
@@ -399,34 +371,19 @@ class FrameModel(nn.Module):
             generator = torch.cuda.default_generators[h.device.index or 0]
         self._sample_plan()  # built outside the recording: building it waits for the GPU
         if getattr(self, "sampler_kernel", False):
-            if self.sampler_kernel == 4:
-                from grounding.models.sampler_kernel4 import _kernel, kernel_plan
-            elif self.sampler_kernel == 5:
-                from grounding.models.sampler_kernel5 import _kernel, kernel_plan
-            elif self.sampler_kernel == 8:
-                from grounding.models.sampler_kernel8 import _kernel, kernel_plan
-            elif self.sampler_kernel == 9:
-                from grounding.models.sampler_kernel9 import _kernel, kernel_plan
-            elif self.sampler_kernel == 10:
-                from grounding.models.sampler_kernel10 import _kernel, kernel_plan
-            else:
-                from grounding.models.sampler_kernel import _kernel, kernel_plan
+            from grounding.models.sampler_kernel import compile_for, kernel_plan
 
             kernel_plan(self)  # likewise, and the kernel compiled before recording
-            _kernel()
+            compile_for(self)
         order = getattr(self, "sampler_order", "plain")
         if order == "degree":
             self._sorted_plan()
-        groups = getattr(self, "sample_groups", None)
-        key = (h.shape, h.device, id(generator), order, repeat, live is None, groups is None)
+        key = (h.shape, h.device, id(generator), order, repeat, live is None)
         graphs = self.__dict__.setdefault("_graphs", {})
         if key not in graphs:
             graphs.clear()  # one generator at a time: a fit makes a new one for each pass
             static_h = h.clone()
             static_live = None if live is None else live.clone()
-            # Version 6's context groups, read from the model during recording: a fixed buffer.
-            static_groups = None if groups is None else groups.clone()
-            self.sample_groups = static_groups
             # Warm up on a side stream with a throwaway generator, so the real one's draws are
             # untouched, as recording requires.
             spare = torch.Generator(device=h.device).manual_seed(0)
@@ -438,11 +395,8 @@ class FrameModel(nn.Module):
             graph = torch.cuda.CUDAGraph()
             with torch.cuda.graph(graph):
                 static_x = self._sample_eager(static_h, generator, repeat, static_live)
-            self.sample_groups = groups
-            graphs[key] = (graph, static_h, static_x, static_live, static_groups)
-        graph, static_h, static_x, static_live, static_groups = graphs[key]
-        if groups is not None:
-            static_groups.copy_(groups)
+            graphs[key] = (graph, static_h, static_x, static_live)
+        graph, static_h, static_x, static_live = graphs[key]
         static_h.copy_(h)
         if live is not None:
             static_live.copy_(live)
@@ -457,24 +411,9 @@ class FrameModel(nn.Module):
                 h = h.repeat_interleave(repeat, 0)
             return self._sample_sorted(h, generator)
         if self.joint is not None and h.is_cuda and getattr(self, "sampler_kernel", False):
-            if self.sampler_kernel == 4:  # the on-chip version (sampler_kernel4)
-                from grounding.models.sampler_kernel4 import sample_kernel
-            elif self.sampler_kernel == 5:  # the persistent version (sampler_kernel5)
-                from grounding.models.sampler_kernel5 import sample_kernel
-            elif self.sampler_kernel == 6:  # once per distinct state (sampler_kernel6)
-                from grounding.models.sampler_kernel6 import sample_kernel
-            elif self.sampler_kernel == 8:  # hidden units on chip (sampler_kernel8)
-                from grounding.models.sampler_kernel8 import sample_kernel
-            elif self.sampler_kernel == 9:  # on chip, two rows a warp (sampler_kernel9)
-                from grounding.models.sampler_kernel9 import sample_kernel
-            elif self.sampler_kernel == 10:  # on chip, once per distinct state
-                from grounding.models.sampler_kernel10 import sample_kernel
-            else:
-                from grounding.models.sampler_kernel import sample_kernel
+            from grounding.models.sampler_kernel import sample_kernel
 
             return sample_kernel(self, h, generator, repeat, live=live)
-        if self.joint is not None and h.is_cuda and getattr(self, "sampler_fused", False):
-            return self._sample_fused(h, generator, repeat)
         n = h.shape[0] * repeat
         x = torch.zeros(n, self.frame_size, device=h.device)
         if self.joint is None:
@@ -495,34 +434,6 @@ class FrameModel(nn.Module):
             x[:, v] = (
                 torch.rand(n, device=h.device, generator=generator) < torch.sigmoid(logit)
             ).float()
-        return x
-
-    def _sample_fused(
-        self, h: torch.Tensor, generator: torch.Generator | None, repeat: int = 1
-    ) -> torch.Tensor:
-        """``_sample_eager``'s plain loop with its element-wise chains fused (decision 32): each
-        hidden unit's adds and GELU in one GPU kernel, and each value's adds, sigmoid, comparison
-        with its random draw and conversion to 0 or 1 in another. The same operations in the same
-        order on the same numbers, the matrix products and random draws left to PyTorch, so every
-        sample is bit for bit the same (``scripts/diagnostics/sampler_fused_exact.py``); about
-        half as many kernels per value."""
-        k = _sampler_kernels()
-        n = h.shape[0] * repeat
-        x = torch.zeros(n, self.frame_size, device=h.device)
-        j = self.joint
-        c1, c2, co = self._contexts(h, repeat)
-        plan, wo = self._sample_plan()
-        a1 = torch.zeros(n, j.l1.weight.shape[0], device=h.device)
-        a2 = torch.zeros(n, j.l2.weight.shape[0], device=h.device)
-        bias = j.out.bias
-        for v in range(self.frame_size):
-            g1, w1g, b1g, g2, w2g, b2g = plan[v]
-            if g1 is not None:
-                a1[:, g1] = k["hidden"](x @ w1g.T, b1g, c1[:, g1])
-            if g2 is not None:
-                a2[:, g2] = k["hidden"](a1 @ w2g.T, b2g, c2[:, g2])
-            u = torch.rand(n, device=h.device, generator=generator)
-            x[:, v] = k["draw"](a2 @ wo[v], bias[v], co[:, v], u)
         return x
 
     def _sample_plan(self):
