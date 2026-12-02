@@ -37,7 +37,7 @@ extern "C" __global__ void row_max(const float* __restrict__ G, const float* __r
     int tid = threadIdx.x + threadIdx.y * 32;
     const float* g = G + (long)row * K;
     float h = hsq[row];
-    float m = -INFINITY;
+    float m = -__int_as_float(0x7f800000);  // minus infinity
     for (int k = tid; k < K; k += 512) {
         float t = tterm(g[k], h, m2h[k], logp[k]);
         if (isnan(t) || t > m) m = isnan(m) ? m : t;

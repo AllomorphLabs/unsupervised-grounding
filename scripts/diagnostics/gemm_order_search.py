@@ -83,9 +83,9 @@ kernel = torch.cuda._compile_kernel(SRC, "hyp")
 HYPS = [
     (S, v, sub, fma, comb)
     for S, v, sub, fma, comb in itertools.product(
-        (1, 2, 4, 8, 16, 32, 64, 128), (1, 2, 4, 8, 16, 32), (0, 1), (1, 0), (0, 1, 2)
+        (1, 2, 4, 8, 16, 32, 64, 128), (1, 2, 4, 8, 16, 32, 64, 128), (0, 1), (1, 0), (0, 1, 2)
     )
-    if not (S == 1 and comb) and not (v == 1 and sub)
+    if not (S == 1 and comb) and not (v == 1 and sub) and not (sub and v > 32)
 ]
 COMB = ("halving", "in order", "doubling")
 
