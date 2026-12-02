@@ -33,6 +33,8 @@ from __future__ import annotations
 
 import torch
 
+from grounding.models.sampler_kernel4 import _ranges
+
 ROWS = 32  # rows per block: one warp's worth, so each column read is one transaction
 
 SRC = r"""
@@ -76,7 +78,7 @@ extern "C" __global__ void layer1(const float* __restrict__ XT, const float* __r
 extern "C" __global__ void layer2(const float* __restrict__ A1T, const float* __restrict__ W2,
                                   const float* __restrict__ B2, const float* __restrict__ C2T,
                                   const int* __restrict__ G2,
-                                  const unsigned char* __restrict__ NZ2,
+                                  const int* __restrict__ I2, const int* __restrict__ O2,
                                   const int* __restrict__ LIVE, float* __restrict__ A2T,
                                   int n, int H, int v, int use_live) {
     __shared__ float part[4][8][32];
@@ -90,14 +92,18 @@ extern "C" __global__ void layer2(const float* __restrict__ A1T, const float* __
     float acc[8];
     for (int q = 0; q < 8; ++q) acc[q] = 0.0f;
     if (ok) {
-        const unsigned char* nz = NZ2 + (long)v * H;
-        for (int base = sl * 8; base < H; base += 32) {
-            for (int k = base; k < base + 8 && k < H; ++k) {
-                if (!nz[k]) continue;
-                float a = A1T[(long)k * n + row];
-                for (int q = 0; q < nu; ++q) {
-                    float wk = W2[(long)g[q] * H + k];
-                    if (wk != 0.0f) acc[q] = fmaf(a, wk, acc[q]);
+        // The contiguous ranges of terms with non-zero weights; this slice's runs of 8 in each.
+        for (int iv = O2[v]; iv < O2[v + 1]; ++iv) {
+            int a0 = I2[2 * iv], z = I2[2 * iv + 1];
+            int run = a0 >> 3;
+            run += (sl - (run & 3) + 4) & 3;
+            for (; run * 8 < z; run += 4) {
+                int k0 = max(a0, run * 8), k1 = min(z, run * 8 + 8);
+                #pragma unroll 8
+                for (int k = k0; k < k1; ++k) {
+                    float a = A1T[(long)k * n + row];
+                    for (int q = 0; q < nu; ++q)
+                        acc[q] = fmaf(a, __ldg(W2 + (long)g[q] * H + k), acc[q]);
                 }
             }
         }
@@ -116,7 +122,8 @@ extern "C" __global__ void layer2(const float* __restrict__ A1T, const float* __
 // The logit at value v and its draw. Block: 32 rows x 8 lane warps, combined by halving.
 extern "C" __global__ void out_draw(const float* __restrict__ A2T, const float* __restrict__ WO,
                                     const float* __restrict__ BO, const float* __restrict__ COT,
-                                    const float* __restrict__ U, const int* __restrict__ LIVE,
+                                    const float* __restrict__ U, const int* __restrict__ I3,
+                                    const int* __restrict__ O3, const int* __restrict__ LIVE,
                                     float* __restrict__ XT, int n, int H, int v, int use_live) {
     __shared__ float part[8][32];
     int lane = threadIdx.x, ln = threadIdx.y;
@@ -125,9 +132,11 @@ extern "C" __global__ void out_draw(const float* __restrict__ A2T, const float* 
     float acc = 0.0f;
     if (ok) {
         const float* w = WO + (long)v * H;
-        for (int k = ln; k < H; k += 8) {
-            float wk = w[k];
-            if (wk != 0.0f) acc = fmaf(A2T[(long)k * n + row], wk, acc);
+        for (int iv = O3[v]; iv < O3[v + 1]; ++iv) {
+            int a0 = I3[2 * iv], z = I3[2 * iv + 1];
+            #pragma unroll 4
+            for (int k = a0 + ((ln - a0 % 8) + 8) % 8; k < z; k += 8)
+                acc = fmaf(A2T[(long)k * n + row], __ldg(w + k), acc);
         }
     }
     part[ln][lane] = acc;
@@ -167,12 +176,11 @@ def kernel_plan(fm) -> dict:
         return cached[1]
     plan, wo = fm._sample_plan()
     d, H = fm.frame_size, j.l1.weight.shape[0]
-    if d > 256:
-        raise ValueError("the sampler kernels hold frames of up to 256 values")
     G1 = torch.full((d, 8), -1, dtype=torch.int32)
     G2 = torch.full((d, 8), -1, dtype=torch.int32)
     W2 = (j.l2.weight * j.l2.mask).contiguous()
-    NZ2 = torch.zeros(d, H, dtype=torch.uint8)
+    I2, O2, I3, O3 = [], [0], [], [0]
+    W2c, WOc = W2.cpu(), wo.cpu()
     n1 = 0
     for v in range(d):
         g1, _, _, g2, _, _ = plan[v]
@@ -183,8 +191,10 @@ def kernel_plan(fm) -> dict:
                 G[v, : len(g)] = g.cpu().int()
         if g1 is not None:
             n1 = max(n1, len(g1))
-        if g2 is not None:
-            NZ2[v] = (W2[g2] != 0).any(0).cpu().to(torch.uint8)
+        nz = (W2c[g2.cpu()] != 0).any(0) if g2 is not None else torch.zeros(H, dtype=torch.bool)
+        for starts, offsets, mask in ((I2, O2, nz), (I3, O3, WOc[v] != 0)):
+            starts += _ranges(mask)
+            offsets.append(len(starts) // 2)
     dev = j.l1.weight.device
     kp = {
         "W1": (j.l1.weight * j.l1.mask).contiguous(),
@@ -195,7 +205,10 @@ def kernel_plan(fm) -> dict:
         "BO": j.out.bias.contiguous(),
         "G1": G1.to(dev),
         "G2": G2.to(dev),
-        "NZ2": NZ2.to(dev),
+        "I2": torch.tensor(I2, dtype=torch.int32, device=dev),
+        "O2": torch.tensor(O2, dtype=torch.int32, device=dev),
+        "I3": torch.tensor(I3, dtype=torch.int32, device=dev),
+        "O3": torch.tensor(O3, dtype=torch.int32, device=dev),
         "n1": n1,
     }
     fm._kplan = (version, kp)
@@ -236,12 +249,12 @@ def sample_kernel(fm, h: torch.Tensor, generator, repeat: int = 1, debug: bool =
         k["layer2"](
             grid=grid,
             block=(32, 4, 1),
-            args=[A1T, kp["W2"], kp["B2"], C2T, kp["G2"], kp["NZ2"], L, A2T, n, H, v, use],
+            args=[A1T, kp["W2"], kp["B2"], C2T, kp["G2"], kp["I2"], kp["O2"], L, A2T, n, H, v, use],
         )
         k["out_draw"](
             grid=grid,
             block=(32, 8, 1),
-            args=[A2T, kp["WO"], kp["BO"], COT, U, L, XT, n, H, v, use],
+            args=[A2T, kp["WO"], kp["BO"], COT, U, kp["I3"], kp["O3"], L, XT, n, H, v, use],
         )
     X = XT.T.contiguous()
     return (X, A1T.T.contiguous(), A2T.T.contiguous()) if debug else X
