@@ -103,7 +103,7 @@ extern "C" __global__ void layer2(const float* __restrict__ A1T, const float* __
     }
     for (int q = 0; q < nu; ++q) part[sl][q][lane] = acc[q];
     __syncthreads();
-    if (ok && sl < nu / 4 + 1) {
+    if (ok) {  // every slice warp writes the units q = sl, sl + 4, ...
         for (int q = sl; q < nu; q += 4) {
             float m = (part[0][q][lane] + part[1][q][lane]) + (part[2][q][lane] + part[3][q][lane]);
             int u = g[q];
