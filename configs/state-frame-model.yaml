@@ -1,0 +1,19 @@
+# The state-vector frame model for the frozen method: configs/pilot-models.yaml trained for a fixed
+# 20,000 steps (as decision 36 does for grid video); the time limit is only a guard. The pilot's
+# state-vector frame models all finished their 20,000 steps in under 7 of the old 10 minutes, so
+# the model is unchanged.
+model:
+  layers: 4
+  width: 128
+  heads: 4
+  dropout: 0.0
+  joint: true  # frame model only: whole next frames (technical decision 18)
+  joint_hidden: 256
+train:
+  steps: 20000
+  batch_size: 32
+  lr: 0.0003
+  warmup: 200
+  weight_decay: 0.1
+  eval_every: 500
+  max_minutes: 1000  # a guard only: never reached

@@ -53,14 +53,18 @@ class Event(NamedTuple):
 
 @dataclass(frozen=True)
 class Habit:
-    """Agent ``agent`` is ``weight`` times as likely to choose moving to ``place``.
+    """Agent ``agent`` is ``weight`` times as likely to choose moving to ``place``; with
+    ``origin`` set, only when moving from that place.
 
-    Weights are exact fractions, so graded habits (1.1, 1.25, ...) stay exact.
+    Weights are exact fractions, so graded habits (1.1, 1.25, ...) stay exact. A habit tied to an
+    origin can break a symmetry of the dynamics while leaving how often each place is visited
+    unchanged (the frequency-matched near-symmetry, ``worlds.ring(mirror_flow=...)``).
     """
 
     agent: int
     place: int
     weight: Fraction
+    origin: int | None = None
 
     def __post_init__(self) -> None:
         if isinstance(self.weight, float):
@@ -145,7 +149,7 @@ def actions(world: World, state: State, agent: int) -> list[tuple[Event, Fractio
     for q in world.neighbours[here]:
         weight = one
         for h in world.habits:
-            if h.agent == agent and h.place == q:
+            if h.agent == agent and h.place == q and (h.origin is None or h.origin == here):
                 weight *= h.weight
         acts.append((Event("go", agent, place=q), weight))
     if held is None:

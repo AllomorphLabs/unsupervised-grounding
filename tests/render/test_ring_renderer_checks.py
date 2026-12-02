@@ -36,8 +36,11 @@ WORLDS = {
     "base": ring,
     "smaller": lambda: ring(drop=("pear",)),
     "richer": lambda: ring(extra_place=True),
+    "flow": lambda: ring(mirror_flow=3),
 }
 CASES = [(w, s) for w in WORLDS for s in ("agent swap", "place mirror", "object swap")]
+# In the flow world the mirror is broken by design; the renderers must still keep the others.
+CASES = [c for c in CASES if c != ("flow", "place mirror")]
 
 
 def _case(world_name: str, name: str):
