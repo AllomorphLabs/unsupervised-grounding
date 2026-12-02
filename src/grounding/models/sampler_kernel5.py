@@ -16,11 +16,14 @@ unit is meant to be the plain sampler's bit for bit
 
 from __future__ import annotations
 
+import os
+
 import torch
 
 from grounding.models.sampler_kernel import kernel_plan
 
-BLOCKS = 16  # blocks in flight: 16 x 256 KB of hidden units fits the 4 MB cache
+# Blocks in flight: 16 x 256 KB of hidden units fits the 4 MB cache; more keeps more of the GPU busy.
+BLOCKS = int(os.environ.get("GROUNDING_K5_BLOCKS", "16"))
 
 SRC = r"""
 __device__ __forceinline__ float gelu(float s) {

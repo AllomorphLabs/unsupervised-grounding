@@ -17,6 +17,7 @@ GPU only; seconds.
 """
 
 import itertools
+import sys
 
 import torch
 from torch.profiler import ProfilerActivity, profile
@@ -82,7 +83,8 @@ extern "C" __global__ void hyp(const float* __restrict__ A, const float* __restr
 colsum = torch.cuda._compile_kernel(SRC, "colsum")
 hyp = torch.cuda._compile_kernel(SRC, "hyp")
 gen = torch.Generator(device="cuda").manual_seed(0)
-rows, K, D = 2048, 23183, 64
+rows = int(sys.argv[1]) if len(sys.argv) > 1 else 2048  # a chunk's rows (the last is shorter)
+K, D = 23183, 64
 t = torch.randn(rows, K, device="cuda", generator=gen) * 3
 r = torch.softmax(t, 1)  # responsibilities: rows sum to 1
 zc = torch.randn(rows, D, device="cuda", generator=gen)
