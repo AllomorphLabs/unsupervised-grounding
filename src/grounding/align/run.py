@@ -34,7 +34,7 @@ from grounding.runs.seeds import part_rngs
 
 KINDS = ("model", "raw")
 # Parts of the "align" seed. Only ever append (see part_rngs).
-ALIGN_PARTS = (*KINDS, "episodes", "decipher")
+ALIGN_PARTS = (*KINDS, "episodes", "decipher", "h1")
 
 
 @dataclass(frozen=True)

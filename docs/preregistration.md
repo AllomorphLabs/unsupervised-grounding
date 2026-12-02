@@ -214,8 +214,9 @@ Result: [TBD].
     pairs told apart).
   - *Causal consequences,* measured by the model's own predictions rather than a fitted probe: after
     each sentence whose step has an unsaid consequence (a drop: whether a "breaks" sentence
-    follows), the share of cases in which the model's most probable next sentence states the
-    consequence that followed. This departs from the proposal's "causal-consequence probes",
+    follows), the share of cases in which the model's prediction matches what followed: it
+    predicts the break when it gives the sentence saying the object breaks a probability above one
+    half; up to 2,000 held-out drops per model. This departs from the proposal's "causal-consequence probes",
     because a probe fitted on true labels can learn the rule itself (in the base world only one
     object breaks, so the dropped object's word alone predicts it), and would then measure the
     world rather than the model.
