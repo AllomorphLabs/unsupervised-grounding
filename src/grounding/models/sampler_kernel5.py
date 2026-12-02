@@ -10,8 +10,8 @@ block) stay in the GPU's 4 MB cache rather than being reread from memory.
 Each sum is formed exactly as version 3 forms it, in the library's orders for the model's shape
 (``sampler_kernel.ORDERS``: for grid video, the frame's two halves for the first layer, 4 slices in
 runs of 8 for the second and 8 lanes for the output; for state vectors, one sum, two halves and 16
-lanes), from the same ranges of non-zero terms, and the first layer reads only each row's ones. Every sample and hidden
-unit is meant to be the plain sampler's bit for bit
+lanes), from the same ranges of non-zero terms, and the first layer reads only each row's ones.
+Every sample and hidden unit is meant to be the plain sampler's bit for bit
 (``scripts/diagnostics/sampler_kernel_exact.py``).
 """
 
@@ -102,15 +102,22 @@ extern "C" __global__ void sample5(
             // 2. second layer: warp w takes slice w % 4 for units w / 4, w / 4 + 2, ...
             {
                 const int sl = w & 3, q0 = w >> 2;
+                // Running sums in registers: a fixed, unrolled loop over the 4 slots (indexing
+                // them by a variable bound put them in local memory); each slot's weight row.
                 float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+                const float* wr[4];
+                #pragma unroll
+                for (int j = 0; j < 4; ++j)
+                    wr[j] = W2 + (long)(q0 + 2 * j < nu2 ? g2[q0 + 2 * j] : 0) * H;
                 if (ok && halves) {  // two halves of the units, each one running sum
                     int h0 = sl * (H / 2), h1 = (sl + 1) * (H / 2);
                     for (int iv = O2[v]; sl < 2 && iv < O2[v + 1]; ++iv) {
                         int k0 = max(I2[2 * iv], h0), k1 = min(I2[2 * iv + 1], h1);
                         for (int k = k0; k < k1; ++k) {
                             float av = a1[k * 32 + lane];
-                            for (int j = 0, q = q0; q < nu2; ++j, q += 2)
-                                acc[j] = fmaf(av, __ldg(W2 + (long)g2[q] * H + k), acc[j]);
+                            #pragma unroll
+                            for (int j = 0; j < 4; ++j)
+                                if (q0 + 2 * j < nu2) acc[j] = fmaf(av, __ldg(wr[j] + k), acc[j]);
                         }
                     }
                 } else if (ok) {
@@ -123,13 +130,17 @@ extern "C" __global__ void sample5(
                             #pragma unroll 8
                             for (int k = k0; k < k1; ++k) {
                                 float av = a1[k * 32 + lane];
-                                for (int j = 0, q = q0; q < nu2; ++j, q += 2)
-                                    acc[j] = fmaf(av, __ldg(W2 + (long)g2[q] * H + k), acc[j]);
+                                #pragma unroll
+                                for (int j = 0; j < 4; ++j)
+                                    if (q0 + 2 * j < nu2)
+                                        acc[j] = fmaf(av, __ldg(wr[j] + k), acc[j]);
                             }
                         }
                     }
                 }
-                for (int j = 0, q = q0; q < nu2; ++j, q += 2) part[sl][q][lane] = acc[j];
+                #pragma unroll
+                for (int j = 0; j < 4; ++j)
+                    if (q0 + 2 * j < nu2) part[sl][q0 + 2 * j][lane] = acc[j];
             }
             __syncthreads();
             if (w == 0 && ok) {

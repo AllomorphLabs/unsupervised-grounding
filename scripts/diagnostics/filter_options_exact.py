@@ -12,8 +12,7 @@ repeated) and, on the GPU only, ``sampler_fused`` (the sampler's element-wise ch
 ``sampler_kernel`` (the sampler as one kernel, skipping the rows of finished episodes), and on
 both, ``dedupe`` (per-particle work done once per distinct particle), and on the GPU,
 ``lognext_kernel`` (the edit proposals' frame-model pass by our own kernel). ``latest`` runs only
-the newest: version 5 of the sampler kernel with the others, and the pass kernel alone and with
-them.
+the newest: every option on, with version 5 of the sampler kernel and with version 6, twice each.
 
     uv run python scripts/diagnostics/filter_options_exact.py cpu [episodes] [latest]
 """
@@ -96,7 +95,8 @@ if dev == "cuda":
     cases += [{"sampler_kernel": True, "share_context": True, "dedupe": True}]
 if latest:
     fast = {"sampler_kernel": 5, "share_context": True, "dedupe": True}
-    cases = [{}, {}, {"lognext_kernel": True}, fast, {**fast, "lognext_kernel": True}]
+    fast = {**fast, "lognext_kernel": True}
+    cases = [{}, {}, fast, {**fast, "sampler_kernel": 6}, fast, {**fast, "sampler_kernel": 6}]
 ref = None
 bad = 0
 for options in cases:

@@ -362,7 +362,13 @@ class FrameModel(nn.Module):
                 self.sampler_kernel = False
         if not (self.joint is not None and getattr(self, "sampler_kernel", False)):
             live = None
-        if self.joint is not None and h.is_cuda and getattr(self, "use_graph", False):
+        # Version 6 groups rows by their contexts' values, which needs the GPU's answer, so it
+        # can't be recorded; it is one launch besides the draws.
+        graph_ok = (
+            getattr(self, "sampler_kernel", False) != 6
+            or getattr(self, "sample_groups", None) is not None
+        )
+        if self.joint is not None and h.is_cuda and getattr(self, "use_graph", False) and graph_ok:
             return self._sample_graph(h, generator, repeat, live)
         return self._sample_eager(h, generator, repeat, live)
 
@@ -391,12 +397,16 @@ class FrameModel(nn.Module):
         order = getattr(self, "sampler_order", "plain")
         if order == "degree":
             self._sorted_plan()
-        key = (h.shape, h.device, id(generator), order, repeat, live is None)
+        groups = getattr(self, "sample_groups", None)
+        key = (h.shape, h.device, id(generator), order, repeat, live is None, groups is None)
         graphs = self.__dict__.setdefault("_graphs", {})
         if key not in graphs:
             graphs.clear()  # one generator at a time: a fit makes a new one for each pass
             static_h = h.clone()
             static_live = None if live is None else live.clone()
+            # Version 6's context groups, read from the model during recording: a fixed buffer.
+            static_groups = None if groups is None else groups.clone()
+            self.sample_groups = static_groups
             # Warm up on a side stream with a throwaway generator, so the real one's draws are
             # untouched, as recording requires.
             spare = torch.Generator(device=h.device).manual_seed(0)
@@ -408,8 +418,11 @@ class FrameModel(nn.Module):
             graph = torch.cuda.CUDAGraph()
             with torch.cuda.graph(graph):
                 static_x = self._sample_eager(static_h, generator, repeat, static_live)
-            graphs[key] = (graph, static_h, static_x, static_live)
-        graph, static_h, static_x, static_live = graphs[key]
+            self.sample_groups = groups
+            graphs[key] = (graph, static_h, static_x, static_live, static_groups)
+        graph, static_h, static_x, static_live, static_groups = graphs[key]
+        if groups is not None:
+            static_groups.copy_(groups)
         static_h.copy_(h)
         if live is not None:
             static_live.copy_(live)
@@ -428,6 +441,8 @@ class FrameModel(nn.Module):
                 from grounding.models.sampler_kernel4 import sample_kernel
             elif self.sampler_kernel == 5:  # the persistent version (sampler_kernel5)
                 from grounding.models.sampler_kernel5 import sample_kernel
+            elif self.sampler_kernel == 6:  # once per distinct state (sampler_kernel6)
+                from grounding.models.sampler_kernel6 import sample_kernel
             else:
                 from grounding.models.sampler_kernel import sample_kernel
 

@@ -21,14 +21,25 @@ import torch
 import torch.nn.functional as F
 
 from grounding.data.load import load_obs
-from grounding.models import sampler_kernel, sampler_kernel4, sampler_kernel5
+from grounding.models import (
+    sampler_kernel,
+    sampler_kernel4,
+    sampler_kernel5,
+    sampler_kernel6,
+)
 from grounding.models.train import load_model
 
 R = Path(__file__).resolve().parents[2]
-pair = Path(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1] not in ("3", "4", "5") else None
+pair = Path(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1] not in ("3", "4", "5", "6") else None
 pair = pair or R / "runs/pilot-grid-facts/pair-001"
-version = next((int(a) for a in sys.argv[1:] if a in ("3", "4", "5")), 3)  # which kernel
-sample_kernel = {3: sampler_kernel, 4: sampler_kernel4, 5: sampler_kernel5}[version].sample_kernel
+version = next((int(a) for a in sys.argv[1:] if a in ("3", "4", "5", "6")), 3)  # which kernel
+sample_kernel = {
+    3: sampler_kernel,
+    4: sampler_kernel4,
+    5: sampler_kernel5,
+    6: sampler_kernel6,
+    7: sampler_kernel7,
+}[version].sample_kernel
 fm = load_model(pair / "models/obs-joint", "cuda")
 fm.eval()
 j = fm.joint
@@ -66,6 +77,9 @@ contexts = {
     )
     for s in range(2)
 }
+# Copies of one context, as particles after resampling (each context 4 times, as in the filter,
+# where about 1 row in 15 has a distinct context).
+contexts["copies"] = contexts["random 1"][: n // 4].repeat_interleave(4, 0).contiguous()
 obs = load_obs(pair / "data")
 if obs.frames.shape[1] == d:
     frames = torch.as_tensor(np.asarray(obs.frames[: 64 * 20], dtype=np.float32), device="cuda")
@@ -109,11 +123,11 @@ for name, h in contexts.items():
             print(line, flush=True)
 
 
-def timing(kernel, reps=20):
+def timing(kernel, reps=20, name="random 0"):
     fm.sampler_kernel, fm.use_graph = (version if kernel else False), True
     fm.__dict__.pop("_graphs", None)
     g = torch.Generator(device="cuda").manual_seed(0)
-    h = contexts["random 0"][: n // 4]
+    h = contexts[name][: n // 4]
     for _ in range(3):
         fm.sample_next(h, g, repeat=4)
     torch.cuda.synchronize()
@@ -133,9 +147,10 @@ direct = plain(h, 5, 4)[0]
 same = torch.equal(via_graph, direct)
 bad += not same
 print(f"through the graph: {'identical' if same else 'DIFFERENT'}", flush=True)
-for _ in range(2):
-    p, k = timing(False), timing(True)
-    print(f"plain {p:.1f} ms a call, kernel {k:.1f} ms ({p / k:.2f}x)", flush=True)
+for name in ("random 0", "copies", "real"):
+    for _ in range(2):
+        p, k = timing(False, name=name), timing(True, name=name)
+        print(f"{name}: plain {p:.1f} ms a call, kernel {k:.1f} ms ({p / k:.2f}x)", flush=True)
 if bad:
     sys.exit(f"{bad} comparisons differ")
 print("all identical")

@@ -855,7 +855,11 @@ class Fit:
                 e_stay = self.emit_words(
                     tok[t], cur, cur, no, no_actor, views=(u_cur, u_cur), rows=ep, focus=focus
                 )
+            # Particles with one label have bit-identical contexts (copies made by indexing):
+            # the sampler's version 6 computes their shared states once.
+            D.fm.sample_groups = inv if dedupe else None
             cand = D.fm.sample_next(h, gen, repeat=M, live=rt)
+            D.fm.sample_groups = None
             ok_c = D.valid(cand)
             aw = D.actor_word(cand, self.places_t)
             u_cand = D.view(cand)
