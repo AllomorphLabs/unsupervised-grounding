@@ -780,7 +780,11 @@ calibration world before registration.
   forge's words exchanged, an exact symmetry), decoding 78.5% of held-out sentences up to symmetry
   (chance 0.03%). Three of the six finalists were images of the true reading under the world's
   symmetries.
-- Pairs 1 and 2: [TBD].
+- Pair 1: passed. The selected reading was the true reading with both the agents' words and the
+  quay's and the forge's words exchanged (an exact symmetry), decoding 78.5% of held-out
+  sentences up to symmetry (chance 0.02%); selection score 50.88, against 50.16 for the next
+  finalist.
+- Pair 2: [TBD].
 
 **Rehearsal at main size.** The main worlds are larger than any world the method was developed on.
 Before registration the frozen method was run once, unchanged, on one pair in each format of a

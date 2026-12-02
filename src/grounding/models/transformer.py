@@ -355,6 +355,11 @@ class FrameModel(nn.Module):
         if generator is None:
             generator = torch.cuda.default_generators[h.device.index or 0]
         self._sample_plan()  # built outside the recording: building it waits for the GPU
+        if getattr(self, "sampler_kernel", False):
+            from grounding.models.sampler_kernel import _kernel, kernel_plan
+
+            kernel_plan(self)  # likewise, and the kernel compiled before recording
+            _kernel()
         order = getattr(self, "sampler_order", "plain")
         if order == "degree":
             self._sorted_plan()
@@ -387,6 +392,10 @@ class FrameModel(nn.Module):
             if repeat > 1:
                 h = h.repeat_interleave(repeat, 0)
             return self._sample_sorted(h, generator)
+        if self.joint is not None and h.is_cuda and getattr(self, "sampler_kernel", False):
+            from grounding.models.sampler_kernel import sample_kernel
+
+            return sample_kernel(self, h, generator, repeat)
         if self.joint is not None and h.is_cuda and getattr(self, "sampler_fused", False):
             return self._sample_fused(h, generator, repeat)
         n = h.shape[0] * repeat

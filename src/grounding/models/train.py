@@ -22,6 +22,7 @@ seed reserved for training, so every pair has an independent training seed.
 import argparse
 import json
 import math
+import os
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -53,6 +54,10 @@ class TrainConfig:
     # The learning-rate schedule's length, if not ``steps``: training can stop partway through a
     # longer schedule, as the time limit used to stop the language model (decision 36).
     schedule_steps: int | None = None
+    # PyTorch's deterministic algorithms, so that training reproduces itself bit for bit on the GPU
+    # (without them, additions done in whatever order the GPU finishes, as in an embedding's
+    # gradient, make two runs differ in the last bits).
+    deterministic: bool = False
 
 
 @dataclass(frozen=True)
@@ -175,6 +180,10 @@ def train(
     out.mkdir(parents=True, exist_ok=True)
     dev = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
 
+    if cfg.train.deterministic and dev.type == "cuda":
+        # cuBLAS needs a fixed workspace to be deterministic; set before its first use here.
+        os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+        torch.use_deterministic_algorithms(True)
     root = read_record(pair / "data").seed
     seed = training_seed(root, stream)
     torch.manual_seed(seed)

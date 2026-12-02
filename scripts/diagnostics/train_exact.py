@@ -11,6 +11,7 @@ computer's memory, so a step needn't wait for the GPU mid-way).
 
     uv run python scripts/diagnostics/train_exact.py cpu 20
     uv run python scripts/diagnostics/train_exact.py cuda 300
+    uv run python scripts/diagnostics/train_exact.py cuda 300 deterministic
 """
 
 import shutil
@@ -26,11 +27,12 @@ import grounding.models.train as T
 
 dev = sys.argv[1] if len(sys.argv) > 1 else "cpu"
 steps = int(sys.argv[2]) if len(sys.argv) > 2 else 20
+det = len(sys.argv) > 3 and sys.argv[3] == "deterministic"  # training in deterministic mode
 R = Path(__file__).resolve().parents[2]
 pair = R / "runs/pilot-grid-facts/pair-001"
 cfg = T.ModelsConfig.from_yaml(R / "configs/lang-50k-steps.yaml")
-cfg = replace(cfg, train=replace(cfg.train, steps=steps, eval_every=10**9))
-scratch = R / "runs/scratch" / f"train-exact-{dev}"
+cfg = replace(cfg, train=replace(cfg.train, steps=steps, eval_every=10**9, deterministic=det))
+scratch = R / "runs/scratch" / f"train-exact-{dev}{'-det' if det else ''}"
 
 
 def run(label, host_anchors, prof=False):

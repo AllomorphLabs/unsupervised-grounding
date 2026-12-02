@@ -3528,3 +3528,16 @@ trained models, none tuned on or looked at.
   fall to 0.26-0.64, because the selected reading has them the other way round: the rates that
   matter are those under the symmetry.) In line with the earlier frozen state-vector method on
   lured pair 1 (entry 87: 62.9%; places 96-97%, hunger 97%, objects 89-91%).
+
+**123. Calibration pair 1 passes: the true reading up to an exact symmetry, 78.5%.**
+- *Why:* the frozen grid method (`configs/grid-frozen-v2.yaml`) runs once on each of the three
+  calibration pairs and passes if it selects the true reading up to symmetry on at least 2 of the
+  3 (pre-registration, Section 6.4). Pair 0 passed (entry 117).
+- *Passed* (`runs/calibration-grid-facts/pair-001/align/frozen-v2`, 317 minutes). The search
+  selected finalist 6 (selection score 50.88; its second seed scored lower and the first fit was
+  kept), the true reading with the agents' words exchanged and the quay's and the forge's words
+  exchanged, both exact symmetries of the calibration world: **78.5% of held-out sentences right
+  up to symmetry** (chance 0.02%; 1.1% as numbered). The runner-up, finalist 3, scored 50.16,
+  and its second seed lower still (49.51).
+- *Time:* screening 35 minutes, six finalists 3.6 hours, the two leaders' second seeds about 1.1
+  hours. About 24% of the search was split moves and about 36% plain fit iterations (33 s each).
