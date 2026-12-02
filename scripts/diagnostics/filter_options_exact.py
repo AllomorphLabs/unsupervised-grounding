@@ -8,7 +8,8 @@ fingerprinted (log-likelihood and every particle path) and compared with the pas
 option off, which is the committed code's path. Exits with an error if any differs.
 
 Options: ``share_context`` (the sampler's context projections computed once per context and
-repeated) and, on the GPU only, ``sampler_fused`` (the sampler's element-wise chains fused).
+repeated) and, on the GPU only, ``sampler_fused`` (the sampler's element-wise chains fused) and
+``sampler_kernel`` (the sampler as one kernel, skipping the rows of finished episodes).
 
     uv run python scripts/diagnostics/filter_options_exact.py cpu [episodes]
 """
@@ -62,7 +63,7 @@ def digest(x, h):
 
 
 def run(**options):
-    for k in ("share_context", "sampler_fused"):
+    for k in ("share_context", "sampler_fused", "sampler_kernel"):
         setattr(D.fm, k, options.get(k, False))
     D.fm.__dict__.pop("_graphs", None)
     f.__dict__.update(state)
@@ -80,6 +81,7 @@ def run(**options):
 cases = [{}, {}, {"share_context": True}]
 if dev == "cuda":
     cases += [{"sampler_fused": True}, {"sampler_fused": True, "share_context": True}]
+    cases += [{"sampler_kernel": True}, {"sampler_kernel": True, "share_context": True}]
 ref = None
 bad = 0
 for options in cases:

@@ -424,12 +424,13 @@ class CountedFrames:
 
     @torch.no_grad()
     def sample_next(
-        self, h: torch.Tensor, generator: torch.Generator | None = None, repeat: int = 1
+        self, h: torch.Tensor, generator: torch.Generator | None = None, repeat: int = 1, live=None
     ):
         """As ``FrameModel.sample_next``: with ``repeat``, that many per context, in the order of
         ``h.repeat_interleave(repeat, 0)``."""
         if repeat > 1:
             h = h.repeat_interleave(repeat, 0)
+        del live  # every frame is drawn: the counted sampler has no work to skip
         idx = self._source(h)
         lo, hi = self.row_start[idx], self.row_end[idx]
         r = torch.rand(len(h), device=self.dev, generator=generator, dtype=lo.dtype)
@@ -804,7 +805,7 @@ class Fit:
                 e_stay = self.emit_words(
                     tok[t], cur, cur, no, no_actor, views=(u_cur, u_cur), rows=ep, focus=focus
                 )
-            cand = D.fm.sample_next(h, gen, repeat=M)
+            cand = D.fm.sample_next(h, gen, repeat=M, live=rt)
             ok_c = D.valid(cand)
             aw = D.actor_word(cand, self.places_t)
             u_cand = D.view(cand)

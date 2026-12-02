@@ -325,7 +325,11 @@ class FrameModel(nn.Module):
 
     @torch.no_grad()
     def sample_next(
-        self, h: torch.Tensor, generator: torch.Generator | None = None, repeat: int = 1
+        self,
+        h: torch.Tensor,
+        generator: torch.Generator | None = None,
+        repeat: int = 1,
+        live: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """One next frame per context ``h`` (shape ``(n, width)``); with ``repeat``, that many
         next frames per context, in the order of ``h.repeat_interleave(repeat, 0)``.
@@ -336,14 +340,19 @@ class FrameModel(nn.Module):
         ``scripts/diagnostics/filter_options_exact.py`` checks). Otherwise the contexts are
         repeated first, as before.
 
+        ``live``: per context, whether its frames will be used; only the sampler kernel uses it,
+        to skip the work for those that won't (``sampler_kernel.sample_kernel``).
+
         With ``use_graph`` set and ``h`` on a GPU, the value-by-value loop is recorded once as a
         CUDA graph and replayed: the same operations in the same order, launched as one job
         instead of about 6,000 (entry 82)."""
         if repeat > 1 and not (self.joint is not None and getattr(self, "share_context", False)):
             h, repeat = h.repeat_interleave(repeat, 0), 1
+        if not (self.joint is not None and getattr(self, "sampler_kernel", False)):
+            live = None
         if self.joint is not None and h.is_cuda and getattr(self, "use_graph", False):
-            return self._sample_graph(h, generator, repeat)
-        return self._sample_eager(h, generator, repeat)
+            return self._sample_graph(h, generator, repeat, live)
+        return self._sample_eager(h, generator, repeat, live)
 
     def _contexts(self, h: torch.Tensor, repeat: int):
         """The joint head's three context projections, one row per sampled frame."""
@@ -351,7 +360,9 @@ class FrameModel(nn.Module):
         c = (j.c1(h), j.c2(h), j.co(h))
         return c if repeat == 1 else tuple(x.repeat_interleave(repeat, 0) for x in c)
 
-    def _sample_graph(self, h: torch.Tensor, generator: torch.Generator | None, repeat: int = 1):
+    def _sample_graph(
+        self, h: torch.Tensor, generator: torch.Generator | None, repeat: int = 1, live=None
+    ):
         if generator is None:
             generator = torch.cuda.default_generators[h.device.index or 0]
         self._sample_plan()  # built outside the recording: building it waits for the GPU
@@ -363,30 +374,33 @@ class FrameModel(nn.Module):
         order = getattr(self, "sampler_order", "plain")
         if order == "degree":
             self._sorted_plan()
-        key = (h.shape, h.device, id(generator), order, repeat)
+        key = (h.shape, h.device, id(generator), order, repeat, live is None)
         graphs = self.__dict__.setdefault("_graphs", {})
         if key not in graphs:
             graphs.clear()  # one generator at a time: a fit makes a new one for each pass
             static_h = h.clone()
+            static_live = None if live is None else live.clone()
             # Warm up on a side stream with a throwaway generator, so the real one's draws are
             # untouched, as recording requires.
             spare = torch.Generator(device=h.device).manual_seed(0)
             side = torch.cuda.Stream(device=h.device)
             side.wait_stream(torch.cuda.current_stream(h.device))
             with torch.cuda.stream(side):
-                self._sample_eager(static_h, spare, repeat)
+                self._sample_eager(static_h, spare, repeat, static_live)
             torch.cuda.current_stream(h.device).wait_stream(side)
             graph = torch.cuda.CUDAGraph()
             with torch.cuda.graph(graph):
-                static_x = self._sample_eager(static_h, generator, repeat)
-            graphs[key] = (graph, static_h, static_x)
-        graph, static_h, static_x = graphs[key]
+                static_x = self._sample_eager(static_h, generator, repeat, static_live)
+            graphs[key] = (graph, static_h, static_x, static_live)
+        graph, static_h, static_x, static_live = graphs[key]
         static_h.copy_(h)
+        if live is not None:
+            static_live.copy_(live)
         graph.replay()
         return static_x.clone()
 
     def _sample_eager(
-        self, h: torch.Tensor, generator: torch.Generator | None, repeat: int = 1
+        self, h: torch.Tensor, generator: torch.Generator | None, repeat: int = 1, live=None
     ) -> torch.Tensor:
         if self.joint is not None and getattr(self, "sampler_order", "plain") == "degree":
             if repeat > 1:
@@ -395,7 +409,7 @@ class FrameModel(nn.Module):
         if self.joint is not None and h.is_cuda and getattr(self, "sampler_kernel", False):
             from grounding.models.sampler_kernel import sample_kernel
 
-            return sample_kernel(self, h, generator, repeat)
+            return sample_kernel(self, h, generator, repeat, live=live)
         if self.joint is not None and h.is_cuda and getattr(self, "sampler_fused", False):
             return self._sample_fused(h, generator, repeat)
         n = h.shape[0] * repeat

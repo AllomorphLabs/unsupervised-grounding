@@ -46,8 +46,9 @@ extern "C" __global__ void sample_frames(
     const float* __restrict__ CO,                                 // n x D
     const float* __restrict__ U,                                  // D x n random draws
     const int* __restrict__ G1, const int* __restrict__ G2,       // D x GMAX unit lists, -1 pad
+    const int* __restrict__ LIVE,                                 // n: 0 = row's frame unused
     float* __restrict__ X, float* __restrict__ A1out, float* __restrict__ A2out,
-    int n, int D, int H, int debug)
+    int n, int D, int H, int debug, int use_live)
 {
     __shared__ float x[ROWS][DMAX];
     __shared__ float a1[ROWS][HMAX];
@@ -55,6 +56,18 @@ extern "C" __global__ void sample_frames(
     __shared__ float part[ROWS][GMAX][8];
     int row0 = blockIdx.x * ROWS;
     int tid = threadIdx.x;
+    if (use_live) {
+        // A block whose rows are all unused writes zeros and stops; its draws were made anyway.
+        bool any = false;
+        for (int r = 0; r < ROWS; ++r) any |= (row0 + r < n) && LIVE[row0 + r];
+        if (!any) {
+            for (int i = tid; i < ROWS * D; i += blockDim.x) {
+                int row = row0 + i / D;
+                if (row < n) X[(long)row * D + i % D] = 0.0f;
+            }
+            return;
+        }
+    }
     for (int i = tid; i < ROWS * DMAX; i += blockDim.x) x[i / DMAX][i % DMAX] = 0.0f;
     for (int i = tid; i < ROWS * HMAX; i += blockDim.x) {
         a1[i / HMAX][i % HMAX] = 0.0f;
@@ -196,9 +209,13 @@ def kernel_plan(fm) -> dict:
 
 
 @torch.no_grad()
-def sample_kernel(fm, h: torch.Tensor, generator, repeat: int = 1, debug: bool = False):
+def sample_kernel(fm, h: torch.Tensor, generator, repeat: int = 1, debug: bool = False, live=None):
     """``fm.sample_next(h, generator, repeat)`` computed by the kernel. With ``debug``, also the
-    final hidden units of both layers, for checking."""
+    final hidden units of both layers, for checking.
+
+    ``live``: per context, whether its sampled frames will be used. Blocks of rows none of whose
+    frames will be used are skipped and return zeros. Every random draw is still made, so the
+    used rows' samples, and every later draw, are unchanged."""
     kp = kernel_plan(fm)
     c1, c2, co = (c.contiguous() for c in fm._contexts(h, repeat))
     n, d, H = c1.shape[0], fm.frame_size, c1.shape[1]
@@ -206,6 +223,10 @@ def sample_kernel(fm, h: torch.Tensor, generator, repeat: int = 1, debug: bool =
     for v in range(d):  # one call per value, as the plain sampler draws
         U[v] = torch.rand(n, device=h.device, generator=generator)
     X = torch.empty(n, d, device=h.device)
+    if live is None:
+        L, use_live = kp["G1"], 0  # any int tensor: unread
+    else:
+        L, use_live = live.to(torch.int32).repeat_interleave(repeat, 0).contiguous(), 1
     A1 = torch.empty(n, H, device=h.device) if debug else X
     A2 = torch.empty(n, H, device=h.device) if debug else X
     _kernel()(
@@ -224,6 +245,7 @@ def sample_kernel(fm, h: torch.Tensor, generator, repeat: int = 1, debug: bool =
             U,
             kp["G1"],
             kp["G2"],
+            L,
             X,
             A1,
             A2,
@@ -231,6 +253,7 @@ def sample_kernel(fm, h: torch.Tensor, generator, repeat: int = 1, debug: bool =
             d,
             H,
             int(debug),
+            use_live,
         ],
     )
     return (X, A1, A2) if debug else X
