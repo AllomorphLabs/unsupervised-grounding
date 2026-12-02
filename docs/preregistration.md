@@ -49,7 +49,9 @@ violation rate removes its confusion and leaves the others unchanged; (d) above 
 confusions are predicted by the computed symmetries and near-symmetries. *Falsified if*
 model-attributable errors above the noise floor fall outside the predicted symmetries and
 near-symmetries; or confusion does not rise as violation rate falls; or a confusion persists after
-its symmetry is broken beyond the registered amount.
+its symmetry is broken beyond the registered amount. "In proportion" is tested as a monotone
+relationship (a rank correlation); no functional form is registered. Section 5.3 sets out which
+outcomes support, contradict or leave each part unresolved.
 
 **H4. Alignment degrades gracefully as the described and observed worlds diverge, including when
 each describes things the other lacks.** *Prediction:* accuracy on the facts both worlds share
@@ -154,10 +156,14 @@ symmetry.
   episodes it was rendered from.
 - *Cipher of a language stream:* a second base-world language stream in the same vocabulary, from
   independent episodes, with every token replaced through a random one-to-one substitution.
-- *Co-occurrence alignment:* the frozen method run on raw word and frame statistics, with no trained
-  model.
-- *Lookup-table world model:* the frozen method with the world model replaced by counts of the state
-  changes seen in the observation stream.
+- *Co-occurrence alignment:* the frozen method with the world model replaced by counted transitions
+  of the observation stream and the language model removed, so raw words are matched against raw
+  frame statistics, with no trained model (`configs/grid-frozen-v2-cooccurrence.yaml`,
+  `configs/stats-frozen-v2-cooccurrence.yaml`). With no sentence summaries, the split moves do not
+  run.
+- *Lookup-table world model:* the frozen method with the world model replaced by counted transitions
+  of the observation stream, the language model kept (`configs/grid-frozen-v2-lookup.yaml`,
+  `configs/stats-frozen-v2-lookup.yaml`).
 - *Symmetry-free world:* the noise-floor world. *Identical worlds:* overlap level 1.
 
 **Richness ladder** (for H4's richness clause). Three identical-world conditions that differ only in
@@ -591,6 +597,8 @@ and is not itself a test.
 - **Zero-pair baseline:** `configs/zero-pair-frozen.yaml`, sha256
   `9bc9a5078557ab4ed15b45451de4c038115408c277cae6ac812045240db1b5fe`.
 - **Cipher:** `configs/cipher.yaml`.
+- **Controls:** `configs/grid-frozen-v2-cooccurrence.yaml`, `configs/grid-frozen-v2-lookup.yaml` and
+  their state-vector counterparts, each the frozen configuration with only the models changed.
 
 Every run records its configuration, seeds and commit, and reproduces exactly from them; GPU
 operations whose results would otherwise depend on execution order are made deterministic.

@@ -582,6 +582,8 @@ positive ones. Further limits of this design:
   removing its summaries, not against a simpler language model.
 - Partial overlap is tested only up to one missing object or kind of event per world, the size the
   method's readings admit.
+- Corpus size is fixed. How much asymmetry alignment needs should depend on how much data it sees,
+  so the registered 10% threshold holds for this corpus size only.
 
 **Open questions.** How large and rich must a world be before results transfer to real models? Is
 violation rate or symmetry cost the better measure of a near-symmetry? Do larger models resolve
