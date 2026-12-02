@@ -10,7 +10,8 @@ block) stay in the GPU's 4 MB cache rather than being reread from memory.
 Each sum is formed exactly as version 3 forms it (the library's orders: the frame's two halves for
 the first layer; 4 slices in runs of 8 for the second; 8 lanes for the output), from the same
 ranges of non-zero terms, and the first layer reads only each row's ones. Every sample and hidden
-unit is meant to be the plain sampler's bit for bit (``scripts/diagnostics/sampler_kernel_exact.py``).
+unit is meant to be the plain sampler's bit for bit
+(``scripts/diagnostics/sampler_kernel_exact.py``).
 """
 
 from __future__ import annotations
