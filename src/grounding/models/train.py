@@ -295,12 +295,18 @@ def train(
             rows = rows.pin_memory().to(dev, non_blocking=True)
             cols = cols.pin_memory().to(dev, non_blocking=True)
             if step < warm:
-                with torch.autocast("cuda", dtype=torch.bfloat16, enabled=tc.amp):
-                    loss = model.loss(tok, anchors=(rows, cols))
-                opt.zero_grad(set_to_none=False)
-                loss.backward()
-                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-                opt.step()
+                # The eager steps before recording run on a side stream, as CUDA graph
+                # recording requires (autograd must not hold on to the default stream).
+                side = torch.cuda.Stream()
+                side.wait_stream(torch.cuda.current_stream())
+                with torch.cuda.stream(side):
+                    with torch.autocast("cuda", dtype=torch.bfloat16, enabled=tc.amp):
+                        loss = model.loss(tok, anchors=(rows, cols))
+                    opt.zero_grad(set_to_none=False)
+                    loss.backward()
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                    opt.step()
+                torch.cuda.current_stream().wait_stream(side)
             else:
                 loss = stepper(tok, rows, cols)
         else:
