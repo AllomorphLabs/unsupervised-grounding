@@ -30,9 +30,11 @@ SWAPS = {
     "object swap": Relabel((0, 1), (0, 1, 3, 2), (0, 1, 2, 3)),
 }
 WEIGHTS = ("11/10", "3/2", "2", "3", "5")
+HEAVY = ("10", "20", "50", "6/5", "5/4", "5/2", "9/4")  # take rates only: the object swap needs heavier weights to reach the upper range
 SWEEPS = [(f"mirror_flow {w}", {"mirror_flow": Fraction(w)}, "place mirror") for w in WEIGHTS]
 SWEEPS += [(f"takes {w}", {"takes": (1, 1, Fraction(w), 1)}, "object swap") for w in WEIGHTS]
 SWEEPS += [(f"drops {w}", {"drops": (1, 1, Fraction(w), 1)}, "object swap") for w in WEIGHTS]
+SWEEPS += [(f"takes {w}", {"takes": (1, 1, Fraction(w), 1)}, "object swap") for w in HEAVY]
 if len(sys.argv) > 2:
     SWEEPS = [s for s in SWEEPS if s[0].startswith(sys.argv[2])]
 

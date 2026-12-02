@@ -4,7 +4,8 @@ Each of the ring world's three symmetries (agent swap, place mirror, object swap
 renderers: rendering a relabelled episode gives the original output with only the entities'
 words or colours exchanged, so neither renderer can tell the interchangeable entities apart. The
 same is checked for the richness ladder's smaller world (no pear) and richer world (a fifth place,
-the cairn, off the ford).
+the cairn, off the ford), the near-symmetry worlds (for their unbroken symmetries), and the
+rehearsal world.
 """
 
 from collections import Counter
@@ -16,7 +17,7 @@ from grounding.render.grid.frames import EpisodeRenderer, GridKey, place_cells
 from grounding.render.lang.grammar import Language, make_vocab
 from grounding.sim.symmetry import Relabel
 from grounding.sim.world import sample_initial, step
-from grounding.sim.worlds import ring
+from grounding.sim.worlds import rehearsal, ring
 
 
 def _symmetries(objects: int, places: int) -> dict[str, Relabel]:
@@ -37,14 +38,25 @@ WORLDS = {
     "smaller": lambda: ring(drop=("pear",)),
     "richer": lambda: ring(extra_place=True),
     "flow": lambda: ring(mirror_flow=3),
+    "takes": lambda: ring(takes=(1, 1, 10, 1)),
 }
+# The rehearsal world (a diamond: the mill and the bridge mirror each other; the coin and the bell
+# swap) is checked the same way, with its own symmetries.
+REHEARSAL = {
+    "agent swap": Relabel((1, 0), (0, 1, 2, 3), (0, 1, 2, 3)),
+    "place mirror": Relabel((0, 1), (0, 1, 2, 3), (0, 2, 1, 3)),
+    "object swap": Relabel((0, 1), (0, 1, 3, 2), (0, 1, 2, 3)),
+}
+WORLDS["rehearsal"] = rehearsal
 CASES = [(w, s) for w in WORLDS for s in ("agent swap", "place mirror", "object swap")]
-# In the flow world the mirror is broken by design; the renderers must still keep the others.
-CASES = [c for c in CASES if c != ("flow", "place mirror")]
+# In the flow and takes worlds one symmetry is broken by design; the renderers must keep the others.
+CASES = [c for c in CASES if c not in {("flow", "place mirror"), ("takes", "object swap")}]
 
 
 def _case(world_name: str, name: str):
     world = WORLDS[world_name]()
+    if world_name == "rehearsal":
+        return world, REHEARSAL[name]
     return world, _symmetries(len(world.objects), len(world.places))[name]
 
 
