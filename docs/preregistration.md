@@ -376,7 +376,11 @@ stopped early or extended on the basis of its results.
 - **Accuracy:** the share of held-out sentences decoded to exactly the true state, with every fact
   correct. **Up to symmetry:** a sentence counts as correct if the decoded state equals any image of
   the true state under the world's automorphism group (the base group for the scrambled world). For
-  the overlap sweep, computed on the facts both worlds share.
+  the overlap sweep, computed on the facts both worlds share, and up to every relabelling generated
+  by both worlds' automorphisms (entities matched by name): where the two worlds differ, each can
+  make entities interchangeable that the other tells apart (at level 4 the language world's well
+  and ford, the observation world's jar, bead and pin), and neither stream can then tell them
+  apart.
 - **Swap:** for an exact symmetry, whether a pair's selected reading is the true reading composed with
   that symmetry, read from the reading itself (which word names which entity), so there are no ties.
   Only pairs whose selected reading is an image of the true reading under the automorphism group are
@@ -580,7 +584,8 @@ The reading space admits only relabellings within each kind of entity (with at m
 word or entity), so confusions across kinds cannot occur by construction; (d) tests which
 within-kind relabellings occur.
 
-- *Predicted pairs:* entity pairs exchanged by an automorphism of the condition's world; by the
+- *Predicted pairs:* entity pairs exchanged by an automorphism of the condition's world (in the
+  overlap sweep, of either world); by the
   relabelling the condition's world breaks by design (at any level, since (b) predicts its
   confusion); or by any other near-symmetry (finite symmetry cost) whose violation rate is below
   the 10% threshold, as listed in the transposition table (Section 2.3).
