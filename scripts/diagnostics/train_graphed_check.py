@@ -32,7 +32,7 @@ scratch = R / "runs/scratch/train-graphed"
 
 def run(label, graphed):
     cfg = replace(
-        base, train=replace(base.train, steps=steps, eval_every=steps // 2, graphed=graphed)
+        base, train=replace(base.train, steps=steps, eval_every=steps - 1, graphed=graphed)
     )
     out = scratch / label
     shutil.rmtree(out, ignore_errors=True)
@@ -40,7 +40,8 @@ def run(label, graphed):
     s = T.train(pair, "lang", cfg, "cuda", out=out)
     wall = time.perf_counter() - t
     rows = [json.loads(x) for x in (out / "metrics.jsonl").read_text().splitlines()]
-    # Steps between the first and last evaluation, timed by the metrics' own clock.
+    # Steps between the first and last evaluation, timed by the metrics' own clock (one
+    # evaluation, the last, falls inside: keep the steps many).
     ms = (
         1000
         * 60
