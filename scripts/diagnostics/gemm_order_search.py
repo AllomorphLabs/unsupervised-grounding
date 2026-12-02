@@ -113,7 +113,9 @@ for v in range(1, d):
     g2 = plan[v][3]
     if g2 is not None and plan[v][0] is not None:
         sizes.setdefault(len(g2), v)
-for size, v in sorted(sizes.items()):
+# The first product is also tested late in the frame, where its units have most terms.
+late = [v for v in (130, 200, d - 1) if v < d and plan[v][0] is not None]
+for size, v in sorted(sizes.items()) + [(None, v) for v in late]:
     a1, a2 = state_at(v)
     w2g = plan[v][4]
     with profile(activities=[ProfilerActivity.CUDA]) as prof:
@@ -142,7 +144,15 @@ for size, v in sorted(sizes.items()):
         rows = min(M, 1024)  # enough outputs to tell orders apart, and fast
         A, ref = A[:rows].contiguous(), ref[:rows]
         scores = []
-        for S, vv, sub, fma, comb in HYPS:
+        # Also contiguous chunks: K split into S runs of ceil(K / S) (as a kernel splitting the
+        # sum across S slices of the K dimension would), for S up to 8.
+        chunked = [
+            (S, -(-K // S), 0, fma, comb)
+            for S in range(2, 9)
+            for fma in (1, 0)
+            for comb in (0, 1, 2)
+        ]
+        for S, vv, sub, fma, comb in HYPS + chunked:
             out = torch.empty(rows, N, device="cuda")
             kernel(
                 grid=((rows * N + 127) // 128, 1, 1),
