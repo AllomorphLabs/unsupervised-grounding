@@ -52,6 +52,7 @@ Status is **Decided** (code follows it), **Proposed** (current plan, not yet con
 | 44 | A rehearsal world checks the frozen method at main size | Decided |
 | 45 | Overlap pairs are scored up to both worlds' symmetries | Decided |
 | 46 | Models train in deterministic mode | Decided |
+| 47 | The language model's training step is graphed | Proposed |
 
 ## 1. Python 3.15, PyTorch, uv
 
@@ -523,3 +524,16 @@ Two trainings of the same language model, with the same seeds, code and data, en
 **Decided (Shane):** the training configs set `deterministic: true` (`TrainConfig.deterministic`): PyTorch's deterministic algorithms, with cuBLAS's fixed workspace. Two trainings then agree bit for bit. It cost about 5% a step (143-150 ms against 138-140 over 300 steps, with evaluation), which finding the summary's sentence ends without waiting for the GPU (exact under this mode: every weight equal) more than recovers (137 ms). The world models are checked the same way (`scripts/diagnostics/train_obs_det.py`).
 
 The calibration pairs' models were trained before this, without it. A model trained in deterministic mode is a draw from the same procedure, which differed between runs only in the last bits, so the calibration check stands.
+
+## 47. The language model's training step is graphed
+
+A language model's training step took about 93 ms for a 6.5-million-parameter model whose arithmetic needs well under 20 ms: a profile showed about 1,130 kernel launches a step, and 32 calls to `randperm` a step (choosing each episode's sentence ends for the summary), each run through the computer's side and so a wait for the GPU. Training is about a sixth of the compute budget.
+
+**Proposed** (Shane accepted the change in random draws, 2 December), behind `TrainConfig.graphed`, until its check (`scripts/diagnostics/train_graphed_check.py`) and a full-length comparison pass: each training step is recorded once per padded batch length as a CUDA graph and replayed.
+
+- Batches are padded to a multiple of 64 tokens (capped at the model's context), so a few graphs cover every step. Padding comes after every real token, so causal attention and the loss, which ignores padding, are the same mathematics; only the rounding of the larger shapes differs.
+- The summary's sentence ends (16 an episode, chosen uniformly at random without replacement) are drawn on the computer's side by their own seeded generator and padded to a fixed count with an anchor whose next tokens are all padding, which adds nothing to the loss. This draws different random sentence ends from the plain step's `randperm`: equivalent to another seed, not another method.
+- The optimiser is AdamW in its capturable form, with the learning rate held on the GPU and set each step.
+- The first 3 steps run eagerly, then each length's step is recorded and replayed; every step runs once. Training stays deterministic, and a graphed run reproduces itself bit for bit.
+
+It is accepted if graphed training reproduces itself and its losses are within the spread between training seeds, and adopted only for models trained after that; the calibration pairs' models stand as trained.
