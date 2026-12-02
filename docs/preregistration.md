@@ -91,19 +91,24 @@ probabilities are exact rationals.
 the well; two agents with identical rules; four objects: a jar (breaks when dropped), a pear
 (edible), and a bead and a pin with identical roles. It has 129,024 reachable states.
 
-**Automorphisms.** A relabelling σ of agents, objects and places is an automorphism if
-P(σe, σs′ | σs) = P(e, s′ | s) for every state s, event e and next state s′. Computed exhaustively,
+**Automorphisms.** A relabelling $\sigma$ of agents, objects and places is an automorphism if
+
+$$P(\sigma e, \sigma s' \mid \sigma s) = P(e, s' \mid s)$$
+
+for every state $s$, event $e$ and next state $s'$. Computed exhaustively,
 the base world's automorphism group has exactly 8 elements: every combination of the agent swap
 (A ↔ B), the place mirror through the well and the ford (meadow ↔ tower) and the object swap
 (bead ↔ pin).
 
-**Near-symmetries.** For a relabelling σ, with states weighted by w(s), the expected share of time
-in s under episodes of uniformly random length from 20 to 60 steps:
+**Near-symmetries.** For a relabelling $\sigma$, with states weighted by $w(s)$, the expected share
+of time in $s$ under episodes of uniformly random length from 20 to 60 steps:
 
-- violation rate v(σ) = Σ_s w(s) · TV(P(· | s), σP(· | σ⁻¹s)), the primary score;
-- symmetry cost c(σ) = Σ_s w(s) · KL(P(· | s) ‖ σP(· | σ⁻¹s)), in nats, the secondary score.
+- the violation rate, the primary score:
+  $v(\sigma) = \sum_s w(s)\, \mathrm{TV}\big(P(\cdot \mid s),\, \sigma P(\cdot \mid \sigma^{-1}s)\big)$;
+- the symmetry cost, in nats, the secondary score:
+  $c(\sigma) = \sum_s w(s)\, \mathrm{KL}\big(P(\cdot \mid s) \,\|\, \sigma P(\cdot \mid \sigma^{-1}s)\big)$.
 
-Each symmetry is broken by one switch, leaving the other two exact (v = 0):
+Each symmetry is broken by one switch, leaving the other two exact ($v = 0$):
 
 | World | Switch | Relabelling broken | Violation rate | Symmetry cost |
 |---|---|---|---|---|
@@ -239,7 +244,7 @@ For each pair:
 **Exact symmetries (132 pairs, state vectors).** The base world's three exact symmetries are each
 tested for a swap rate of 50% on the same pairs, with Holm correction across the three. With exact
 binomial two one-sided tests and bounds of 35% and 65%, power is at least 80% from 132 pairs at the
-strictest Holm level (α = 0.05/3 per side) if the true rate is 50%; 132 is chosen from the exact power
+strictest Holm level ($\alpha = 0.05/3$ per side) if the true rate is 50%; 132 is chosen from the exact power
 function at a value from which power stays above the target. Without correction 100 pairs would
 suffice.
 
@@ -312,7 +317,7 @@ stopped early or extended on the basis of its results.
 
 ## 5. Analysis plan
 
-All tests are at α = 0.05, one-sided where a direction is registered.
+All tests are at $\alpha = 0.05$, one-sided where a direction is registered.
 
 ### 5.1 H1
 
@@ -371,7 +376,7 @@ small, practically meaningless advantage would not.
 
 **(a) Exact symmetries.** For each of the base world's three exact symmetries, the swap rate across
 the 132 state-vector pairs is tested for equivalence to 50% by two one-sided exact binomial tests
-with bounds of 35% and 65%, α = 0.05 per side, Holm-corrected across the three symmetries
+with bounds of 35% and 65%, $\alpha = 0.05$ per side, Holm-corrected across the three symmetries
 (equivalently, the Clopper-Pearson interval at the matching level lies inside the bounds). A swap
 rate outside 35-65% means one naming is chosen nearly twice as often as the other, which would show
 that the data or the method systematically favours one assignment; a preference smaller than that
@@ -382,7 +387,7 @@ passes if at least 95% of its 300 scored episodes take the same naming of the sy
 
 **(a′) Pooled grid swap rate.** Over the grid pairs of every condition in which the agent swap is
 exact (the ladder and the overlap sweep), after an exact Fisher-Freeman-Halton test that swap counts
-do not differ between those worlds (pooled only if it does not reject at α = 0.05): the same
+do not differ between those worlds (pooled only if it does not reject at $\alpha = 0.05$): the same
 equivalence test if the pooled count reaches the required power, otherwise reported as supporting
 evidence.
 
