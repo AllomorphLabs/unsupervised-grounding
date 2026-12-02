@@ -47,6 +47,9 @@ Status is **Decided** (code follows it), **Proposed** (current plan, not yet con
 | 39 | Grammar only: every word redrawn at random, keeping kinds, frequencies and frames | Decided |
 | 40 | How H1's probes and continuation test are run | Decided |
 | 41 | Main conditions derive each pair's seed from the condition's name | Decided |
+| 42 | Near-symmetries of three kinds and two mechanisms, matched on symmetry cost | Decided |
+| 43 | A near-symmetry must have finite symmetry cost | Decided |
+| 44 | A rehearsal world checks the frozen method at main size | Decided |
 
 ## 1. Python 3.15, PyTorch, uv
 
@@ -469,3 +472,38 @@ The pre-registration fixes H1's comparisons and thresholds (30 November): state 
 Pair *k* of every corpus config used root seed *k*. With several main conditions, pair 0 of every ladder level, intervention and overlap level would then share its vocabulary draw, token numbering, observation key and random streams, which correlates pairs across conditions and breaks the exchangeability that the registered permutation tests across conditions assume (raised by an independent review of the pre-registration).
 
 **Decided (Shane):** a corpus config may set `seed_namespace`; pair *k*'s root seed is then the first 32 bits of SHA-256("*namespace*:*k*") (`CorpusConfig.pair_root`). Every main condition sets it to its own name, and `grounding.data.make` refuses to build a main condition without it. Pilot and calibration configs leave it unset, so every existing pair regenerates exactly as before. Everything downstream (models, alignment) already derives its seeds from the pair's recorded root seed.
+
+## 42. Near-symmetries of three kinds and two mechanisms, matched on symmetry cost
+
+An independent review of the pre-registration pointed out that a graded result on the ladder alone could not say whether confusion depends on the world or on the place mirror in particular, nor whether it comes from the dynamics or from word frequencies, since the ladder's habit makes the meadow's word more frequent.
+
+**Decided (Shane):** H3 (b) keeps its framing and is tested across three kinds of entity and two ways of breaking.
+
+- **Flow mirror** (`ring(mirror_flow=w)`): both agents, leaving the meadow, prefer the ford, and leaving the tower, prefer the well, by weight *w*. This drifts one way round the ring. It needs habits tied to the place moved from (`Habit.origin`). How often the meadow and the tower are visited, and gone to, stays exactly equal (computed by `scripts/worlds/near_symmetry_kinds.py`), so word frequencies cannot tell them apart.
+- **Object ladder** (`ring(takes=(1, 1, w, 1))`): agents take the bead more readily than the pin. Weights on how readily objects are dropped reach lower violation rates for the same weight; take weights above about 20 level off near 15%.
+- **Levels matched on cost.** Each kind has a level at symmetry costs of about 0.001, 0.02 and 0.16:
+
+  | Kind | Weights | Symmetry costs |
+  |---|---|---|
+  | Flow mirror | 11/10, 3/2, 3 | 0.0012, 0.0217, 0.1587 |
+  | Object ladder | 5/4, 9/4, 10 | 0.0014, 0.0205, 0.1578 |
+  | Ladder | 11/10, 3/2, 3, 5 | 0.0012, 0.0217, 0.161, 0.334 |
+  | Interventions | 5/4, 2, 5 | 0.0024, 0.0245, 0.134 |
+
+  At matched cost the violation rates differ, so the two scores make different predictions.
+- **Pair counts.** 15 pairs per level of the ladder, the flow mirror and the object ladder; 10 per intervention level. Every symmetry not broken by design stays exact, which is checked by renderer-check tests for the flow and object worlds.
+- **Tests and power.** A simulation of the pooled rank test and the one-curve test is reported in the pre-registration (Section 3.3).
+
+## 43. A near-symmetry must have finite symmetry cost
+
+The table of every same-kind transposition in every main world (`scripts/worlds/transpositions.py`) showed that exchanging two objects with different rules has a low violation rate: jar and bead 4.3% in the base world, pear and bead 2.4%. The same holds for the well and the ford (6.4%). The events that tell them apart (a break, eating, feeding) are rare per step. Under the registered rule, any relabelling below 10% is a predicted confusion, so H3 (d) would have excused nearly every object confusion. Each of these relabellings has infinite symmetry cost: the relabelled world gives probability 0 to an event the world produces, so one such event settles it.
+
+**Decided (Shane):** a relabelling counts as a near-symmetry only if its symmetry cost is finite. H3 (d)'s predicted pairs are then those exchanged by an automorphism, by the relabelling a condition breaks by design, or by a finite-cost relabelling with a violation rate below 10%. This narrows what is excused, so it tightens the test. It also refines the proposal's definition ("a relabelling that almost commutes with the dynamics"), and the proposal and pre-registration state it.
+
+## 44. A rehearsal world checks the frozen method at main size
+
+The main worlds (129,024 reachable states) are larger than any world the method was developed on, so the frozen method's cost and reach at that size are unknown before the main conditions run.
+
+**Decided (Shane):** a rehearsal world (`worlds.rehearsal`) is built to the main worlds' make-up (two interchangeable agents, four places, four objects with one fragile and one edible, one feeding place) but to a different shape: a diamond, with different names. It has 8 automorphisms (`tests/sim/test_rehearsal.py`). One pair in each format (`configs/rehearsal-grid.yaml`, `configs/rehearsal-state.yaml`) is run once with the frozen method, unchanged; the result is reported and is not a test. The rehearsal world is used for nothing else.
+
+The state-vector world model trains for a fixed number of steps (`configs/state-frame-model.yaml`), like the language model (decision 36), so its training does not depend on how fast the GPU runs.

@@ -43,7 +43,7 @@ Every main result needs these alongside it:
 - **Scrambled world:** the same entities with randomised causal rules.
 - **Grammar only:** invented syntax with random words and no world behind it.
 - **Symmetry-free world:** sets the noise floor for H3.
-- **Cipher of a language stream:** the upper bound on alignment, recovered by classic substitution decipherment; the same-kind-of-data case the 2026 proof covers.
+- **Cipher of a language stream:** a same-modality reference for alignment (not an upper bound), recovered by classic substitution decipherment; the same-kind-of-data case the 2026 proof covers.
 - **Identical worlds:** the easiest point on the H4 overlap sweep.
 
 ## Terms
@@ -51,7 +51,7 @@ Every main result needs these alongside it:
 Use these consistently in code and docs:
 
 - **Automorphism / symmetry group:** relabellings of agents, objects and places that commute with the dynamics. Where the dynamics are random, they must also preserve transition probabilities.
-- **Near-symmetry:** a relabelling that almost commutes with the dynamics.
+- **Near-symmetry:** a relabelling that almost commutes with the dynamics and has finite symmetry cost (it never makes a possible event impossible).
 - **Violation rate:** how often relabelling and stepping disagree. This is the primary score for near-symmetries.
 - **Symmetry cost:** how much less likely the world's own trajectories become when relabelled. The secondary score for near-symmetries, after Xu & Kanan (2026).
 - **Noise floor:** the confusion rate measured on the symmetry-free world.
