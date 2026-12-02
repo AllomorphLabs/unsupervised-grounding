@@ -7,9 +7,10 @@ kernel carries blocks of 32 rows through all the values, each block with only it
 and the number of blocks in flight (``BLOCKS``) can be set so that their hidden units (256 KB a
 block) stay in the GPU's 4 MB cache rather than being reread from memory.
 
-Each sum is formed exactly as version 3 forms it (the library's orders: the frame's two halves for
-the first layer; 4 slices in runs of 8 for the second; 8 lanes for the output), from the same
-ranges of non-zero terms, and the first layer reads only each row's ones. Every sample and hidden
+Each sum is formed exactly as version 3 forms it, in the library's orders for the model's shape
+(``sampler_kernel.ORDERS``: for grid video, the frame's two halves for the first layer, 4 slices in
+runs of 8 for the second and 8 lanes for the output; for state vectors, one sum, two halves and 16
+lanes), from the same ranges of non-zero terms, and the first layer reads only each row's ones. Every sample and hidden
 unit is meant to be the plain sampler's bit for bit
 (``scripts/diagnostics/sampler_kernel_exact.py``).
 """
@@ -20,11 +21,11 @@ import os
 
 import torch
 
-from grounding.models.sampler_kernel import kernel_plan
+from grounding.models.sampler_kernel import ORDERS, kernel_plan
 
-# Blocks in flight: 16 x 256 KB of hidden units fits the 4 MB cache; more keep more of the GPU
-# busy.
-BLOCKS = int(os.environ.get("GROUNDING_K5_BLOCKS", "16"))
+# Blocks in flight. 16 x 256 KB of hidden units would fit the 4 MB cache, but every block in
+# flight at once was fastest measured (2.0x the plain sampler against 0.3x at 16).
+BLOCKS = int(os.environ.get("GROUNDING_K5_BLOCKS", "1000000"))
 
 SRC = r"""
 __device__ __forceinline__ float gelu(float s) {
@@ -45,7 +46,7 @@ extern "C" __global__ void sample5(
     float* __restrict__ A1, float* __restrict__ A2,                 // n_blocks x H x 32
     int* __restrict__ ONES, int* __restrict__ NONE,                 // n_blocks x D x 32; n
     float* __restrict__ XT,                                          // values x n
-    int n, int D, int H, int use_live, int split)
+    int n, int D, int H, int use_live, int split, int halves, int lanes)
 {
     __shared__ float part[8][8][32];   // [warp][unit][lane]
     __shared__ int nu1s, nu2s;
@@ -102,7 +103,17 @@ extern "C" __global__ void sample5(
             {
                 const int sl = w & 3, q0 = w >> 2;
                 float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-                if (ok) {
+                if (ok && halves) {  // two halves of the units, each one running sum
+                    int h0 = sl * (H / 2), h1 = (sl + 1) * (H / 2);
+                    for (int iv = O2[v]; sl < 2 && iv < O2[v + 1]; ++iv) {
+                        int k0 = max(I2[2 * iv], h0), k1 = min(I2[2 * iv + 1], h1);
+                        for (int k = k0; k < k1; ++k) {
+                            float av = a1[k * 32 + lane];
+                            for (int j = 0, q = q0; q < nu2; ++j, q += 2)
+                                acc[j] = fmaf(av, __ldg(W2 + (long)g2[q] * H + k), acc[j]);
+                        }
+                    }
+                } else if (ok) {
                     for (int iv = O2[v]; iv < O2[v + 1]; ++iv) {
                         int a0 = I2[2 * iv], z = I2[2 * iv + 1];
                         int run = a0 >> 3;
@@ -124,37 +135,45 @@ extern "C" __global__ void sample5(
             if (w == 0 && ok) {
                 for (int q = 0; q < nu2; ++q) {
                     int u = g2[q];
-                    float m = (part[0][q][lane] + part[1][q][lane])
-                            + (part[2][q][lane] + part[3][q][lane]);
+                    float m = halves ? part[0][q][lane] + part[1][q][lane]
+                                     : (part[0][q][lane] + part[1][q][lane])
+                                       + (part[2][q][lane] + part[3][q][lane]);
                     a2[u * 32 + lane] = gelu((m + B2[u]) + C2T[(long)u * n + row]);
                 }
             }
             __syncthreads();
-            // 3. output: warp w is lane group w (term k to group k % 8)
-            {
+            // 3. output: lane groups (term k to group k % lanes); warp w takes groups w, w + 8
+            for (int gr = w, slot = 0; gr < lanes; gr += 8, ++slot) {
                 float acc = 0.0f;
                 if (ok) {
                     const float* wo = WO + (long)v * H;
                     for (int iv = O3[v]; iv < O3[v + 1]; ++iv) {
                         int a0 = I3[2 * iv], z = I3[2 * iv + 1];
                         #pragma unroll 4
-                        for (int k = a0 + ((w - a0 % 8) + 8) % 8; k < z; k += 8)
+                        for (int k = a0 + ((gr - a0 % lanes) + lanes) % lanes; k < z; k += lanes)
                             acc = fmaf(a2[k * 32 + lane], __ldg(wo + k), acc);
                     }
                 }
-                part[w][0][lane] = acc;
+                part[w][slot][lane] = acc;
             }
             __syncthreads();
             if (w == 0 && row < n) {
                 float val = 0.0f;
                 if (ok) {
-                    float p0 = part[0][0][lane] + part[4][0][lane];
-                    float p1 = part[1][0][lane] + part[5][0][lane];
-                    float p2 = part[2][0][lane] + part[6][0][lane];
-                    float p3 = part[3][0][lane] + part[7][0][lane];
-                    p0 = p0 + p2;
-                    p1 = p1 + p3;
-                    float l = ((p0 + p1) + BO[v]) + COT[(long)v * n + row];
+                    float m;
+                    if (lanes == 8) {  // halving
+                        float p0 = part[0][0][lane] + part[4][0][lane];
+                        float p1 = part[1][0][lane] + part[5][0][lane];
+                        float p2 = part[2][0][lane] + part[6][0][lane];
+                        float p3 = part[3][0][lane] + part[7][0][lane];
+                        p0 = p0 + p2;
+                        p1 = p1 + p3;
+                        m = p0 + p1;
+                    } else {  // in order: group gr is part[gr % 8][gr / 8]
+                        m = part[0][0][lane];
+                        for (int gr = 1; gr < lanes; ++gr) m = m + part[gr % 8][gr / 8][lane];
+                    }
+                    float l = ((m + BO[v]) + COT[(long)v * n + row]);
                     val = U[(long)v * n + row] < 1.0f / (1.0f + expf(-l)) ? 1.0f : 0.0f;
                     if (val != 0.0f) {
                         int m = NONE[row];
@@ -185,6 +204,7 @@ def sample_kernel(fm, h: torch.Tensor, generator, repeat: int = 1, debug: bool =
     same arguments and results)."""
     kp = kernel_plan(fm)
     k = _kernel()
+    split, halves, lanes = ORDERS[(fm.frame_size, fm.joint.l1.weight.shape[0])]
     c1, c2, co = fm._contexts(h, repeat)
     n, d, H = c1.shape[0], fm.frame_size, c1.shape[1]
     C1T, C2T, COT = c1.T.contiguous(), c2.T.contiguous(), co.T.contiguous()
@@ -231,7 +251,9 @@ def sample_kernel(fm, h: torch.Tensor, generator, repeat: int = 1, debug: bool =
             d,
             H,
             use,
-            (d + 1) // 2,
+            split,
+            int(halves),
+            lanes,
         ],
     )
     X = XT.T.contiguous()

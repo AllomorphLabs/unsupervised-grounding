@@ -13,6 +13,7 @@ pass's time is the real one.
 """
 
 import json
+import os
 import sys
 import time
 from collections import defaultdict
@@ -43,7 +44,12 @@ if opts:
     cfg = replace(cfg, train_episodes=64)
 D = GridDecipherer(pair, cfg, "cuda")
 for o in opts:
-    setattr(D.fm, o, True)
+    if o in ("dedupe", "lognext_kernel"):  # read by the filter from the environment
+        os.environ["GROUNDING_" + o.upper()] = "1"
+    elif o.startswith("sampler_kernel="):
+        D.fm.sampler_kernel = int(o.split("=")[1])
+    else:
+        setattr(D.fm, o, True)
 eps = sample(D.lang, read_record(pair / "data").seed, cfg)
 lm = load_model(pair / "models" / cfg.lang_model, "cuda")
 batches = make_batches(D.lang, eps["fit"], cfg, lm, "cuda")

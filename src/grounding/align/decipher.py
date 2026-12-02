@@ -779,6 +779,14 @@ class Fit:
         # or draws a start frame, gets a label of its own.
         dedupe = os.environ.get("GROUNDING_DEDUPE") == "1"
         pid = ar.clone()
+        # The edit proposals' frame-model pass by our own kernel, whose sums don't depend on the
+        # number of rows, so with ``dedupe`` it runs once per distinct particle
+        # (GROUNDING_LOGNEXT_KERNEL=1; models.lognext_kernel; off until checked bit for bit).
+        lognext_on = os.environ.get("GROUNDING_LOGNEXT_KERNEL") == "1" and hist.is_cuda
+        if lognext_on:
+            from grounding.models import lognext_kernel
+
+            lognext_on = lognext_kernel.supported(D.fm, hist)
         all_moved = torch.ones(R * M, dtype=torch.bool, device=dev)
         ep_m = ep.repeat_interleave(M, 0)  # the episode of each candidate
         edits_on = cfg.edit_proposals and hasattr(D, "edits")
@@ -889,12 +897,21 @@ class Fit:
                     E, okE = Eu[inv], okEu[inv]
                     Ef = E.reshape(R * ne, d)
                     u_E = u_Eu.reshape(U, ne, -1)[inv].reshape(R * ne, -1)
-                    lpE = D.fm.log_prob_next(h.repeat_interleave(ne, 0), Ef).reshape(R, ne)
+                    if lognext_on:
+                        lg = lognext_kernel.logits(D.fm, h[rep], Efu)
+                        lg = lg.reshape(U, ne, d)[inv].reshape(R * ne, d)
+                        lpE = lognext_kernel.log_prob(lg, Ef).reshape(R, ne)
+                    else:
+                        lpE = D.fm.log_prob_next(h.repeat_interleave(ne, 0), Ef).reshape(R, ne)
                 else:
                     E, okE = D.edits(cur)  # R x ne x d, R x ne
                     ne = E.shape[1]
                     Ef = E.reshape(R * ne, d)
-                    lpE = D.fm.log_prob_next(h.repeat_interleave(ne, 0), Ef).reshape(R, ne)
+                    if lognext_on:
+                        lg = lognext_kernel.logits(D.fm, h, Ef)
+                        lpE = lognext_kernel.log_prob(lg, Ef).reshape(R, ne)
+                    else:
+                        lpE = D.fm.log_prob_next(h.repeat_interleave(ne, 0), Ef).reshape(R, ne)
                     vE = D.valid(Ef)
                     if vE is not None:
                         okE = okE & vE.reshape(R, ne)

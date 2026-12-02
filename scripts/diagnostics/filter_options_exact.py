@@ -10,9 +10,12 @@ option off, which is the committed code's path. Exits with an error if any diffe
 Options: ``share_context`` (the sampler's context projections computed once per context and
 repeated) and, on the GPU only, ``sampler_fused`` (the sampler's element-wise chains fused) and
 ``sampler_kernel`` (the sampler as one kernel, skipping the rows of finished episodes), and on
-both, ``dedupe`` (per-particle work done once per distinct particle).
+both, ``dedupe`` (per-particle work done once per distinct particle), and on the GPU,
+``lognext_kernel`` (the edit proposals' frame-model pass by our own kernel). ``latest`` runs only
+the newest: version 5 of the sampler kernel with the others, and the pass kernel alone and with
+them.
 
-    uv run python scripts/diagnostics/filter_options_exact.py cpu [episodes]
+    uv run python scripts/diagnostics/filter_options_exact.py cpu [episodes] [latest]
 """
 
 import hashlib
@@ -39,6 +42,7 @@ from grounding.runs.record import read_record
 
 dev = sys.argv[1] if len(sys.argv) > 1 else "cpu"
 episodes = int(sys.argv[2]) if len(sys.argv) > 2 else 64
+latest = "latest" in sys.argv[3:]  # only the newest options, alone and together
 R = Path(__file__).resolve().parents[2]
 pair = R / "runs/pilot-grid-facts/pair-001"
 cfg = DecipherConfig.from_yaml(R / "configs/tuning/one-variant-edits.yaml")
@@ -69,6 +73,7 @@ def run(**options):
         setattr(D.fm, k, options.get(k, False))
     # Options read from the environment by the filter itself.
     os.environ["GROUNDING_DEDUPE"] = "1" if options.get("dedupe") else ""
+    os.environ["GROUNDING_LOGNEXT_KERNEL"] = "1" if options.get("lognext_kernel") else ""
     D.fm.__dict__.pop("_graphs", None)
     f.__dict__.update(state)
     if dev == "cuda":
@@ -89,6 +94,9 @@ if dev == "cuda":
 cases += [{"dedupe": True}]
 if dev == "cuda":
     cases += [{"sampler_kernel": True, "share_context": True, "dedupe": True}]
+if latest:
+    fast = {"sampler_kernel": 5, "share_context": True, "dedupe": True}
+    cases = [{}, {}, {"lognext_kernel": True}, fast, {**fast, "lognext_kernel": True}]
 ref = None
 bad = 0
 for options in cases:
