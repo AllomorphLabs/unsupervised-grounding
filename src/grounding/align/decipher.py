@@ -231,7 +231,14 @@ def _index_add(t: torch.Tensor, dim: int, index, source, deterministic: bool) ->
         torch.use_deterministic_algorithms(prev, warn_only=warn)
 
 
-def make_batches(lang: LangStream, eps: np.ndarray, cfg: DecipherConfig, lm, dev) -> list[Batch]:
+def make_batches(
+    lang: LangStream, eps: np.ndarray, cfg: DecipherConfig, lm, dev, cache: dict | None = None
+) -> list[Batch]:
+    """Padded batches of whole episodes, with the language model's summaries at each sentence end.
+
+    ``cache``: summaries already computed for this pair's language model, by episode, used as they
+    are and added to (decision 32). The model runs on one episode at a time, so an episode's
+    summaries don't depend on what else is computed; a cached copy is the same bit for bit."""
     starts = np.append(lang.episode_start, len(lang.tokens))
     stop, epi, V = lang.words.index(STOP), lang.words.index(EPISODE), len(lang.words)
     out = []
@@ -249,9 +256,15 @@ def make_batches(lang: LangStream, eps: np.ndarray, cfg: DecipherConfig, lm, dev
             sents.append(s)
             ends.append(starts[e] + end)
             if lm is not None:
+                key = (int(e), len(end))
+                if cache is not None and key in cache:
+                    zs.append(cache[key].to(dev))
+                    continue
                 with torch.no_grad():
                     t_ = torch.tensor(toks.astype(np.int64), device=dev)[None]
                     zs.append(lm.summaries(t_)[0, torch.tensor(end, device=dev)].float())
+                if cache is not None:
+                    cache[key] = zs[-1].cpu()
         T = max(map(len, sents))
         tok = np.full((T, len(chunk), cfg.sentence_tokens), V, np.int64)
         real = np.zeros((T, len(chunk)), bool)
@@ -1899,7 +1912,16 @@ def decipher_pair(
     eps = sample(D.lang, root, cfg)
     # lang_model "none": no language model and so no summaries (the no-neural-model control).
     lm = None if cfg.lang_model == NO_LM else load_model(pair / "models" / cfg.lang_model, dev)
-    batches = {k: make_batches(D.lang, v, cfg, lm, dev) for k, v in eps.items()}
+    # The summaries of episodes already summarised for this pair's language model (by any search
+    # on the pair) are reused; see make_batches.
+    cache_file = pair / "models" / cfg.lang_model / "summaries.pt"
+    cache = None
+    if lm is not None:
+        cache = torch.load(cache_file, weights_only=True) if cache_file.exists() else {}
+    before = len(cache) if cache is not None else 0
+    batches = {k: make_batches(D.lang, v, cfg, lm, dev, cache) for k, v in eps.items()}
+    if cache is not None and len(cache) > before:
+        torch.save(cache, cache_file)
     mu, sd = standardise(batches["fit"])
     standardise(batches["select"], mu, sd)
     standardise(batches["score"], mu, sd)
