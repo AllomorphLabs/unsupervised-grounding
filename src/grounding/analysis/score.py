@@ -286,7 +286,7 @@ def symmetry_group(pair: Path) -> list[Relabel]:
     it is compared with (H2)."""
     spec = _world_spec(pair)
     if spec["name"] == "scrambled":
-        spec = {**spec, "name": spec.pop("base", "ring")}
+        spec["name"] = spec.pop("base", "ring")
     return automorphisms(make_world(**spec))
 
 
