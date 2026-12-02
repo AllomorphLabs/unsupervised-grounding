@@ -540,6 +540,7 @@ class CountedFrames:
     # that had any is redone without it (``Fit.run``), so the numbers are the same either way.
     fast_source = False
     misses: torch.Tensor | None = None
+    FAST_MISSES = 64  # (a pass on pair 1 had at most 16 in a call)
 
     def __init__(self, obs, device: str, chunk: int = 4096, deterministic: bool = False):
         f0, f1, w = _transitions(obs, ~obs.held_out)
@@ -600,7 +601,17 @@ class CountedFrames:
         code = (h.long() * self.bits).sum(1)
         idx = torch.searchsorted(self.codes, code).clamp(max=len(self.codes) - 1)
         if self.fast_source:
-            self.misses += (self.codes[idx] != code).sum()
+            # Without waiting for the GPU: up to ``FAST_MISSES`` frames not found (sorted to the
+            # front) are searched for as below, every call; more than that are counted in
+            # ``misses``, and the pass is redone the plain way. Frames of 0s and 1s have
+            # whole-number distances, exact whatever the order of the sums, and argmin takes the
+            # first nearest, so each gets the same source.
+            miss = self.codes[idx] != code
+            sel = torch.argsort((~miss).to(torch.int8), stable=True)[: self.FAST_MISSES]
+            x = h[sel]
+            dist = x.sum(1, keepdim=True) + self.src.sum(1)[None] - 2 * x @ self.src.T
+            idx[sel] = torch.where(miss[sel], dist.argmin(1), idx[sel])
+            self.misses += (miss.sum() - len(sel)).clamp(min=0)
             return idx
         miss = torch.nonzero(self.codes[idx] != code).flatten()
         fast = os.environ.get("GROUNDING_SMOOTH_FAST") == "1" and len(miss) and self._binary
@@ -1361,7 +1372,7 @@ class Fit:
         on = on and not _plain
         self._call_graphs = _CallGraphs() if on else None
         fm = self.D.fm
-        fast = on and isinstance(fm, CountedFrames)
+        fast = on and isinstance(fm, CountedFrames) and fm._binary
         if fast:
             fm.fast_source, fm.misses = True, torch.zeros((), dtype=torch.long, device=self.D.dev)
         try:
