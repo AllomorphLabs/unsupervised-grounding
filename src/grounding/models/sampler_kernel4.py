@@ -18,10 +18,12 @@ as the GPU's matrix library splits it for the plain sampler's products (see ``sa
 3. second layer x output: per row and lane (term ``k`` to lane ``k % 8``), likewise; combined by
    halving; then the draw.
 
-The terms each thread visits come from index lists made once per model, the same for every
-thread, so the loops have no data-dependent branches. A term with a zero weight or a zero frame
-value adds exactly zero, so leaving it out changes nothing. Every sample and hidden unit is meant
-to be the plain sampler's bit for bit (``scripts/diagnostics/sampler_kernel_exact.py``).
+The terms with non-zero weights form a few contiguous ranges of units at each value (the network's
+masks give unit k a degree of k mod the frame size), listed once per model; each thread walks them
+directly, with unit-stride reads and no index loads, the same for every thread. A term with a
+zero weight or a zero frame value adds exactly zero, so leaving it out changes nothing. Every
+sample and hidden unit is meant to be the plain sampler's bit for bit
+(``scripts/diagnostics/sampler_kernel_exact.py``).
 """
 
 from __future__ import annotations
@@ -47,8 +49,9 @@ extern "C" __global__ void sample4(
     const float* __restrict__ CO,                                 // n x D
     const float* __restrict__ U,                                  // D x n random draws
     const int* __restrict__ G1, const int* __restrict__ G2,       // D x GMAX new units, -1 pad
-    const int* __restrict__ I2, const int* __restrict__ O2,       // slice lists: O2[(v*4+s)..+1]
-    const int* __restrict__ I3, const int* __restrict__ O3,       // lane lists: O3[(v*8+l)..+1]
+    const int* __restrict__ I2, const int* __restrict__ O2,       // ranges of non-zero terms:
+    const int* __restrict__ I3, const int* __restrict__ O3,       // value v's are I[2i], I[2i+1]
+                                                                  // for O[v] <= i < O[v + 1]
     const int* __restrict__ LIVE,
     float* __restrict__ X, float* __restrict__ A1out, float* __restrict__ A2out,
     int n, int D, int H, int debug, int use_live)
@@ -111,12 +114,16 @@ extern "C" __global__ void sample4(
             int u = g2[q];
             if (r < ROWS && u >= 0 && live[r]) {
                 const float* w = W2 + (long)u * H;
-                int b = O2[v * 4 + s], e = O2[v * 4 + s + 1];
                 float acc = 0.0f;
-                #pragma unroll 8
-                for (int i = b; i < e; ++i) {
-                    int k = I2[i];
-                    acc = fmaf(a1[r][k], __ldg(w + k), acc);
+                for (int iv = O2[v]; iv < O2[v + 1]; ++iv) {
+                    int a = I2[2 * iv], z = I2[2 * iv + 1];
+                    int run = a >> 3;
+                    run += (s - (run & 3) + 4) & 3;  // this slice's first run of 8 in the range
+                    for (; run * 8 < z; run += 4) {
+                        int k0 = max(a, run * 8), k1 = min(z, run * 8 + 8);
+                        #pragma unroll
+                        for (int k = k0; k < k1; ++k) acc = fmaf(a1[r][k], __ldg(w + k), acc);
+                    }
                 }
                 p2[r][q][s] = acc;
             }
@@ -135,12 +142,12 @@ extern "C" __global__ void sample4(
             int r = tid / 8, l = tid % 8;
             if (live[r]) {
                 const float* w = WO + (long)v * H;
-                int b = O3[v * 8 + l], e = O3[v * 8 + l + 1];
                 float acc = 0.0f;
-                #pragma unroll 8
-                for (int i = b; i < e; ++i) {
-                    int k = I3[i];
-                    acc = fmaf(a2[r][k], __ldg(w + k), acc);
+                for (int iv = O3[v]; iv < O3[v + 1]; ++iv) {
+                    int a = I3[2 * iv], z = I3[2 * iv + 1];
+                    #pragma unroll 4
+                    for (int k = a + ((l - a % 8) + 8) % 8; k < z; k += 8)
+                        acc = fmaf(a2[r][k], __ldg(w + k), acc);
                 }
                 p3[r][l] = acc;
             }
@@ -186,10 +193,24 @@ def _kernel():
     return _KERNEL["k"]
 
 
+def _ranges(mask: torch.Tensor) -> list[int]:
+    """The runs of True in ``mask`` as flat [start, end) pairs, in order."""
+    out, start = [], None
+    for k, on in enumerate(mask.tolist()):
+        if on and start is None:
+            start = k
+        elif not on and start is not None:
+            out += [start, k]
+            start = None
+    if start is not None:
+        out += [start, len(mask)]
+    return out
+
+
 def kernel_plan(fm) -> dict:
-    """Masked weights, each value's new units, and the index lists of non-zero terms (second
-    product per value and slice; third per value and lane); kept while the weights are
-    unchanged."""
+    """Masked weights, each value's new units, and the ranges of terms with non-zero weights (the
+    second product's per value, over its new units; the third's per value); kept while the
+    weights are unchanged."""
     j = fm.joint
     version = tuple(p._version for p in (j.l1.weight, j.l1.bias, j.l2.weight, j.l2.bias))
     version += (j.out.weight._version, j.out.bias._version, j.l1.weight.device)
@@ -213,15 +234,9 @@ def kernel_plan(fm) -> dict:
                     raise ValueError("more than 8 new units at one value")
                 G[v, : len(g)] = g.cpu().int()
         nz = (W2c[g2.cpu()] != 0).any(0) if g2 is not None else torch.zeros(H, dtype=torch.bool)
-        for s in range(4):
-            ks = [k for k in range(H) if (k // 8) % 4 == s and nz[k]]
-            I2 += ks
-            O2.append(len(I2))
-        nzo = WOc[v] != 0
-        for lane in range(8):
-            ks = [k for k in range(lane, H, 8) if nzo[k]]
-            I3 += ks
-            O3.append(len(I3))
+        for starts, offsets, mask in ((I2, O2, nz), (I3, O3, WOc[v] != 0)):
+            starts += _ranges(mask)
+            offsets.append(len(starts) // 2)
     dev = j.l1.weight.device
 
     def ints(a):
