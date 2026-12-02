@@ -423,7 +423,13 @@ class CountedFrames:
         return idx
 
     @torch.no_grad()
-    def sample_next(self, h: torch.Tensor, generator: torch.Generator | None = None):
+    def sample_next(
+        self, h: torch.Tensor, generator: torch.Generator | None = None, repeat: int = 1
+    ):
+        """As ``FrameModel.sample_next``: with ``repeat``, that many per context, in the order of
+        ``h.repeat_interleave(repeat, 0)``."""
+        if repeat > 1:
+            h = h.repeat_interleave(repeat, 0)
         idx = self._source(h)
         lo, hi = self.row_start[idx], self.row_end[idx]
         r = torch.rand(len(h), device=self.dev, generator=generator, dtype=lo.dtype)
