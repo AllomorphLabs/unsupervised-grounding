@@ -642,6 +642,9 @@ met.
 outputs will be released with the results. Every run can be regenerated from its recorded
 configuration, seeds and code commit.
 
+**Use of AI tools.** AI tools assisted with code, analysis and drafting; the author takes full
+responsibility for the content.
+
 ## References
 
 - Abdou, Kulmizev, Hershcovich, Frank, Pavlick & Søgaard (2021). [Can language models encode perceptual structure without grounding? A case study in color](https://aclanthology.org/2021.conll-1.9/). *CoNLL 2021*.

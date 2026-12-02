@@ -670,6 +670,8 @@ calibration world before registration.
   and has been since the project's first commit, so its whole development history, including the
   experiment log of every attempt, can be checked against this document. Corpus seeds, trained
   models and alignment outputs are released there with the results.
+- **Use of AI tools.** AI tools assisted with code, analysis and drafting; the author takes full
+  responsibility for the content.
 - **Departures from the proposal's wording,** each decided before registration: consequences are
   measured from the model's own predictions rather than a fitted probe (Section 5.1), and the cipher
   is deciphered against a trigram model rather than by the main method, since a cipher has no frames
