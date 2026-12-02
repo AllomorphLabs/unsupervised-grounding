@@ -73,6 +73,7 @@ def run(**options):
     # Options read from the environment by the filter itself.
     os.environ["GROUNDING_DEDUPE"] = "1" if options.get("dedupe") else ""
     os.environ["GROUNDING_LOGNEXT_KERNEL"] = "1" if options.get("lognext_kernel") else ""
+    os.environ["GROUNDING_PREFIX"] = "1" if options.get("prefix") else ""
     D.fm.__dict__.pop("_graphs", None)
     f.__dict__.update(state)
     if dev == "cuda":
@@ -95,8 +96,9 @@ if dev == "cuda":
     cases += [{"sampler_kernel": True, "share_context": True, "dedupe": True}]
 if latest:
     fast = {"sampler_kernel": 5, "share_context": True, "dedupe": True}
-    fast = {**fast, "lognext_kernel": True}
-    cases = [{}, {}, fast, {**fast, "sampler_kernel": 6}, fast, {**fast, "sampler_kernel": 6}]
+    fast = {**fast, "lognext_kernel": True, "sampler_kernel": 6}
+    cases = [{}, {}, {"prefix": True}, fast, {**fast, "prefix": True}]
+    cases += [fast, {**fast, "prefix": True}]
 ref = None
 bad = 0
 for options in cases:

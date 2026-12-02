@@ -287,18 +287,28 @@ class FrameModel(nn.Module):
 
     @torch.no_grad()
     def context_at(
-        self, cache, frames: torch.Tensor, pos: torch.Tensor, rows: torch.Tensor
+        self,
+        cache,
+        frames: torch.Tensor,
+        pos: torch.Tensor,
+        rows: torch.Tensor,
+        upto: int | None = None,
     ) -> torch.Tensor:
         """The hidden state after adding frame ``frames[i]`` at position ``pos[i]`` of history
         ``rows[i]``, whose earlier frames' keys and values are in ``cache``; this frame's are
         written there too. The model is causal, so this is what ``context`` would give at that
-        position for the whole history, up to the order of floating-point sums."""
+        position for the whole history, up to the order of floating-point sums.
+
+        ``upto``: if given, every ``pos`` is below it, and attention reads only the cache's first
+        ``upto`` positions. Masked positions add nothing, so the result is the same bit for bit
+        (``scripts/diagnostics/filter_options_exact.py``), as long as the positions left out hold
+        finite numbers."""
         bb = self.backbone
         x = self.embed(frames) + bb.pos(pos)  # m x w
         m, w = x.shape
         heads = bb.cfg.heads
         hd = w // heads
-        length = cache[0][0].shape[2]
+        length = cache[0][0].shape[2] if upto is None else upto
         # Each history sees its own frames up to and including this one.
         see = torch.arange(length, device=x.device)[None] <= pos[:, None]  # m x length
         mask = see[:, None, None, :]  # m x 1 x 1 x length
@@ -307,7 +317,11 @@ class FrameModel(nn.Module):
             q, k, v = (z.view(m, heads, hd) for z in (q, k, v))
             K[rows, :, pos] = k
             V[rows, :, pos] = v
-            a = F.scaled_dot_product_attention(q[:, :, None], K[rows], V[rows], attn_mask=mask)
+            if upto is None:
+                Kr, Vr = K[rows], V[rows]
+            else:
+                Kr, Vr = K[rows, :, :upto], V[rows, :, :upto]
+            a = F.scaled_dot_product_attention(q[:, :, None], Kr, Vr, attn_mask=mask)
             x = x + block.proj(a[:, :, 0].reshape(m, w))
             x = x + block.mlp(block.norm2(x))
         return bb.norm(x)

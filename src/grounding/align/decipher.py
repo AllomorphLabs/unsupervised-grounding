@@ -357,6 +357,47 @@ COUNTS = "counts"  # frame_model value: counted transitions instead of a trained
 NO_LM = "none"  # lang_model value: no language model, so no summaries
 
 
+_PREFIX: dict = {}
+
+
+def _gather_prefix(x: torch.Tensor, src: torch.Tensor, P: int, out: torch.Tensor) -> torch.Tensor:
+    """``out[:, ..., :P, :] = x[src, ..., :P, :]`` for a tensor laid out (rows, heads, positions,
+    values) or (rows, positions, values), in one pass; ``out``'s later positions are left as they
+    are (decision 32). A copy, so exact."""
+    if "k" not in _PREFIX:
+        _PREFIX["k"] = torch.cuda._compile_kernel(
+            r"""
+extern "C" __global__ void gather_prefix(const float* __restrict__ x, float* __restrict__ out,
+                                         const long long* __restrict__ src, long long n,
+                                         int H, int T, int P, int D) {
+    long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    int d = i % D;
+    long long r1 = i / D;
+    int p = r1 % P;
+    long long r2 = r1 / P;
+    int h = r2 % H;
+    long long r = r2 / H;
+    long long s = src[r];
+    out[((r * H + h) * T + p) * D + d] = x[((s * H + h) * T + p) * D + d];
+}
+""",
+            "gather_prefix",
+        )
+    shp = x.shape
+    R, D = shp[0], shp[-1]
+    T = shp[-2]
+    H = shp[1] if x.dim() == 4 else 1
+    n = R * H * P * D
+    if n:
+        _PREFIX["k"](
+            grid=((n + 255) // 256, 1, 1),
+            block=(256, 1, 1),
+            args=[x, out, src.contiguous(), n, H, T, P, D],
+        )
+    return out
+
+
 class CountedFrames:
     """A frame "model" with no neural network, for the no-neural-model baseline: next frames are
     drawn from the frame stream's own counted transitions out of the current frame. A frame never
@@ -757,9 +798,20 @@ class Fit:
         traj[:, 0] = hist[:, 0].to(torch.uint8)
         moved_t = torch.zeros(R, Tm, dtype=torch.bool, device=dev)
         inc = cfg.context_cache and hasattr(D.fm, "context_at")
+        # Only the positions written so far are copied when resampling, into second buffers
+        # swapped with the first, and attention reads only them (decision 32;
+        # GROUNDING_PREFIX=1, off until checked bit for bit). ``pw``: every particle's written
+        # positions are below it, known without waiting for the GPU.
+        prefix_on = os.environ.get("GROUNDING_PREFIX") == "1" and hist.is_cuda and inc
+        pw = 1
+        upto = None
         if inc:
             cache = D.fm.context_cache(R, D.ctx)
             h = D.fm.context_at(cache, hist[:, 0], torch.zeros_like(L), ar)
+            if prefix_on:  # zeros, so positions never written are finite
+                spare = [[torch.zeros_like(K), torch.zeros_like(V)] for K, V in cache]
+        if prefix_on:
+            hist2 = torch.zeros_like(hist)
         else:
             h = D.fm.context(hist[:, :1])[:, 0]
         if G is not None:
@@ -812,7 +864,10 @@ class Fit:
                 if inc:
                     idx = torch.nonzero(un).flatten()
                     h = h.clone()
-                    h[idx] = D.fm.context_at(cache, hist[idx, 0], torch.zeros_like(idx), idx)
+                    upto = pw if prefix_on else None
+                    h[idx] = D.fm.context_at(
+                        cache, hist[idx, 0], torch.zeros_like(idx), idx, upto=upto
+                    )
                 else:
                     h = torch.where(un[:, None], D.fm.context(hist[:, :1])[:, 0], h)
             cur = hist[ar, L - 1]
@@ -822,6 +877,13 @@ class Fit:
                 rep = torch.full((int(inv.max()) + 1,), R, device=dev).scatter_reduce(
                     0, inv, ar, "amin"
                 )
+            # The candidates first: the sampler is the step's longest GPU job, and the many small
+            # ones below (which draw no random numbers) are queued while it runs (decision 32).
+            # Particles with one label have bit-identical contexts (copies made by indexing):
+            # the sampler's version 6 computes their shared states once.
+            D.fm.sample_groups = inv if dedupe else None
+            cand = D.fm.sample_next(h, gen, repeat=M, live=rt)
+            D.fm.sample_groups = None
             q = torch.where(rt, q_real, q_one)
             q = torch.where(L >= D.ctx, torch.ones_like(q), q)
             # Each frame's unit view, computed once per step (it was computed up to four times).
@@ -855,11 +917,6 @@ class Fit:
                 e_stay = self.emit_words(
                     tok[t], cur, cur, no, no_actor, views=(u_cur, u_cur), rows=ep, focus=focus
                 )
-            # Particles with one label have bit-identical contexts (copies made by indexing):
-            # the sampler's version 6 computes their shared states once.
-            D.fm.sample_groups = inv if dedupe else None
-            cand = D.fm.sample_next(h, gen, repeat=M, live=rt)
-            D.fm.sample_groups = None
             ok_c = D.valid(cand)
             aw = D.actor_word(cand, self.places_t)
             u_cand = D.view(cand)
@@ -999,16 +1056,33 @@ class Fit:
             if recent_on:
                 last_prev = torch.where(mv[:, None], cur, last_prev)[src]
                 u_last = torch.where(mv[:, None], u_cur, u_last)[src]
-            hist, L, traj, moved_t = hist[src], L[src], traj[src], moved_t[src]
+            if prefix_on:
+                # Written positions: below ``pw``, and this step's moves at position L - 1.
+                new = _gather_prefix(hist, src, min(pw + 1, D.ctx), hist2)
+                hist, hist2 = new, hist
+                L, traj, moved_t = L[src], traj[src], moved_t[src]
+            else:
+                hist, L, traj, moved_t = hist[src], L[src], traj[src], moved_t[src]
             if dedupe:
                 pid = torch.where(mv, ar + (2 * t + 1) * R, pid)[src]
             if inc:
-                cache = [[K[src], V[src]] for K, V in cache]
+                if prefix_on:
+                    new = [
+                        [_gather_prefix(K, src, pw, K2), _gather_prefix(V, src, pw, V2)]
+                        for (K, V), (K2, V2) in zip(cache, spare, strict=True)
+                    ]
+                    cache, spare = new, cache
+                    lmax = L.max()
+                else:
+                    cache = [[K[src], V[src]] for K, V in cache]
                 h = h[src]
                 idx = torch.nonzero(mv[src]).flatten()
+                if prefix_on:
+                    pw = int(lmax)  # computed before the wait above, so no further wait
+                    upto = pw
                 if len(idx):
                     p_ = L[idx] - 1
-                    h[idx] = D.fm.context_at(cache, hist[idx, p_], p_, idx)
+                    h[idx] = D.fm.context_at(cache, hist[idx, p_], p_, idx, upto=upto)
             else:
                 h = D.fm.context(hist[:, : int(L.max())])[ar, L - 1] if mv.any() else h[src]
         return ll, traj, moved_t
