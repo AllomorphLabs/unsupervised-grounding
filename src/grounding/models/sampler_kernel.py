@@ -85,7 +85,7 @@ extern "C" __global__ void layer2(const float* __restrict__ A1T, const float* __
                                   const int* __restrict__ G2,
                                   const int* __restrict__ I2, const int* __restrict__ O2,
                                   const int* __restrict__ LIVE, float* __restrict__ A2T,
-                                  int n, int H, int v, int use_live) {
+                                  int n, int H, int v, int use_live, int halves) {
     __shared__ float part[4][8][32];
     int lane = threadIdx.x, sl = threadIdx.y;
     int row = blockIdx.x * 32 + lane;
@@ -96,7 +96,18 @@ extern "C" __global__ void layer2(const float* __restrict__ A1T, const float* __
     bool ok = row < n && !(use_live && !LIVE[row]);
     float acc[8];
     for (int q = 0; q < 8; ++q) acc[q] = 0.0f;
-    if (ok) {
+    if (ok && halves) {
+        // Two halves of the units, each one running sum (warps 0 and 1; 2 and 3 add nothing).
+        int h0 = sl * (H / 2), h1 = (sl + 1) * (H / 2);
+        for (int iv = O2[v]; sl < 2 && iv < O2[v + 1]; ++iv) {
+            int k0 = max(I2[2 * iv], h0), k1 = min(I2[2 * iv + 1], h1);
+            for (int k = k0; k < k1; ++k) {
+                float a = A1T[(long)k * n + row];
+                for (int q = 0; q < nu; ++q)
+                    acc[q] = fmaf(a, __ldg(W2 + (long)g[q] * H + k), acc[q]);
+            }
+        }
+    } else if (ok) {
         // The contiguous ranges of terms with non-zero weights; this slice's runs of 8 in each.
         for (int iv = O2[v]; iv < O2[v + 1]; ++iv) {
             int a0 = I2[2 * iv], z = I2[2 * iv + 1];
@@ -117,7 +128,9 @@ extern "C" __global__ void layer2(const float* __restrict__ A1T, const float* __
     __syncthreads();
     if (ok) {  // every slice warp writes the units q = sl, sl + 4, ...
         for (int q = sl; q < nu; q += 4) {
-            float m = (part[0][q][lane] + part[1][q][lane]) + (part[2][q][lane] + part[3][q][lane]);
+            float m = halves ? part[0][q][lane] + part[1][q][lane]
+                             : (part[0][q][lane] + part[1][q][lane])
+                               + (part[2][q][lane] + part[3][q][lane]);
             int u = g[q];
             A2T[(long)u * n + row] = gelu((m + B2[u]) + C2T[(long)u * n + row]);
         }
@@ -130,8 +143,9 @@ extern "C" __global__ void out_draw(const float* __restrict__ A2T, const float* 
                                     const float* __restrict__ U, const int* __restrict__ I3,
                                     const int* __restrict__ O3, const int* __restrict__ LIVE,
                                     float* __restrict__ XT, int* __restrict__ ONEST,
-                                    int* __restrict__ NONE, int n, int H, int v, int use_live) {
-    __shared__ float part[8][32];
+                                    int* __restrict__ NONE, int n, int H, int v, int use_live,
+                                    int lanes) {
+    __shared__ float part[16][32];
     int lane = threadIdx.x, ln = threadIdx.y;
     int row = blockIdx.x * 32 + lane;
     bool ok = row < n && !(use_live && !LIVE[row]);
@@ -141,7 +155,7 @@ extern "C" __global__ void out_draw(const float* __restrict__ A2T, const float* 
         for (int iv = O3[v]; iv < O3[v + 1]; ++iv) {
             int a0 = I3[2 * iv], z = I3[2 * iv + 1];
             #pragma unroll 4
-            for (int k = a0 + ((ln - a0 % 8) + 8) % 8; k < z; k += 8)
+            for (int k = a0 + ((ln - a0 % lanes) + lanes) % lanes; k < z; k += lanes)
                 acc = fmaf(A2T[(long)k * n + row], __ldg(w + k), acc);
         }
     }
@@ -149,11 +163,18 @@ extern "C" __global__ void out_draw(const float* __restrict__ A2T, const float* 
     __syncthreads();
     if (ln == 0 && row < n) {
         if (!ok) { XT[(long)v * n + row] = 0.0f; return; }
-        float p0 = part[0][lane] + part[4][lane], p1 = part[1][lane] + part[5][lane];
-        float p2 = part[2][lane] + part[6][lane], p3 = part[3][lane] + part[7][lane];
-        p0 = p0 + p2;
-        p1 = p1 + p3;
-        float l = ((p0 + p1) + BO[v]) + COT[(long)v * n + row];
+        float m;
+        if (lanes == 8) {  // halving
+            float p0 = part[0][lane] + part[4][lane], p1 = part[1][lane] + part[5][lane];
+            float p2 = part[2][lane] + part[6][lane], p3 = part[3][lane] + part[7][lane];
+            p0 = p0 + p2;
+            p1 = p1 + p3;
+            m = p0 + p1;
+        } else {  // in order
+            m = part[0][lane];
+            for (int i = 1; i < lanes; ++i) m = m + part[i][lane];
+        }
+        float l = ((m + BO[v]) + COT[(long)v * n + row]);
         float u = U[(long)v * n + row];
         float val = u < 1.0f / (1.0f + expf(-l)) ? 1.0f : 0.0f;
         XT[(long)v * n + row] = val;
@@ -175,6 +196,21 @@ def _kernel() -> dict:
         for name in ("layer1", "layer2", "out_draw"):
             _KERNEL[name] = torch.cuda._compile_kernel(SRC, name, nvcc_options=["--fmad=false"])
     return _KERNEL
+
+
+# The library's orders for the plain sampler's products, by (frame values, hidden units), as found
+# by scripts/diagnostics/gemm_order_search.py on this GPU and library: (first layer split point,
+# second layer in two halves rather than 4 slices of runs of 8, output lanes). Any other shape
+# uses the plain sampler until its orders are found and checked.
+ORDERS = {
+    (240, 1024): (120, False, 8),  # grid video, pilot-derived worlds
+    (45, 256): (45, True, 16),  # state vectors, pilot-derived worlds
+}
+
+
+def supported(fm) -> bool:
+    j = fm.joint
+    return j is not None and (fm.frame_size, j.l1.weight.shape[0]) in ORDERS
 
 
 def kernel_plan(fm) -> dict:
@@ -237,6 +273,7 @@ def sample_kernel(fm, h: torch.Tensor, generator, repeat: int = 1, debug: bool =
     and every later draw, are unchanged."""
     k = _kernel()
     kp = kernel_plan(fm)
+    split, halves, lanes = ORDERS[(fm.frame_size, fm.joint.l1.weight.shape[0])]
     c1, c2, co = fm._contexts(h, repeat)
     n, d, H = c1.shape[0], fm.frame_size, c1.shape[1]
     C1T, C2T, COT = c1.T.contiguous(), c2.T.contiguous(), co.T.contiguous()
@@ -271,17 +308,32 @@ def sample_kernel(fm, h: torch.Tensor, generator, repeat: int = 1, debug: bool =
                 d,
                 v,
                 use,
-                (d + 1) // 2,
+                split,
             ],
         )
         k["layer2"](
             grid=grid,
             block=(32, 4, 1),
-            args=[A1T, kp["W2"], kp["B2"], C2T, kp["G2"], kp["I2"], kp["O2"], L, A2T, n, H, v, use],
+            args=[
+                A1T,
+                kp["W2"],
+                kp["B2"],
+                C2T,
+                kp["G2"],
+                kp["I2"],
+                kp["O2"],
+                L,
+                A2T,
+                n,
+                H,
+                v,
+                use,
+                int(halves),
+            ],
         )
         k["out_draw"](
             grid=grid,
-            block=(32, 8, 1),
+            block=(32, lanes, 1),
             args=[
                 A2T,
                 kp["WO"],
@@ -298,6 +350,7 @@ def sample_kernel(fm, h: torch.Tensor, generator, repeat: int = 1, debug: bool =
                 H,
                 v,
                 use,
+                lanes,
             ],
         )
     X = XT.T.contiguous()

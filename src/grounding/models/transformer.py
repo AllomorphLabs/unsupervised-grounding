@@ -355,6 +355,11 @@ class FrameModel(nn.Module):
             if live is not None:
                 live = live.repeat_interleave(repeat, 0)  # one flag per row, as the contexts
             h, repeat = h.repeat_interleave(repeat, 0), 1
+        if getattr(self, "sampler_kernel", False):
+            from grounding.models.sampler_kernel import supported
+
+            if not supported(self):  # a shape whose library orders aren't known: plain sampler
+                self.sampler_kernel = False
         if not (self.joint is not None and getattr(self, "sampler_kernel", False)):
             live = None
         if self.joint is not None and h.is_cuda and getattr(self, "use_graph", False):
