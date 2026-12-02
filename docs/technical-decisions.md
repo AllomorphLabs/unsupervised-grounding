@@ -43,7 +43,7 @@ Status is **Decided** (code follows it), **Proposed** (current plan, not yet con
 | 35 | Spare words: matchings with one more or one fewer thing-word than things | Decided |
 | 36 | The language model trains for a fixed 50,000 steps, not a time limit | Decided |
 | 37 | The two leading finalists are fitted again from a second seed | Decided |
-| 38 | The scrambled world: every consequence drawn at a rate shared by all entities | Decided (scoring Open) |
+| 38 | The scrambled world: every consequence drawn at a rate shared by all entities | Decided |
 | 39 | Grammar only: every word redrawn at random, keeping kinds, frequencies and frames | Decided |
 
 ## 1. Python 3.15, PyTorch, uv
@@ -435,7 +435,7 @@ The proposal's scrambled-world control has "the same entities, randomised causal
 
 The consequences are drawn afresh at every step, not from a table fixed per world: a fixed random table would be a world with its own consistent rules, which a language model could learn as well as the base world's, and then it could not serve as H1's baseline for predicting consequences. With every rate shared, every relabelling of the agents, of the objects and of the places is a symmetry (tested on the tiny world: all 24). Grid video gives every object a broken appearance, since any object can break (`World.breakable`); worlds that aren't scrambled are drawn exactly as before.
 
-**Open:** which symmetry group its alignment is scored up to. Scored against its own group, every relabelling counts as correct and accuracy up to symmetry would be near 100% by construction. The proposed rule is to score it up to the base world's group, so that "accuracy up to symmetry" means the same thing for the control as for the condition it is compared with in H2. This has to be fixed in the pre-registration.
+**Decided (Shane): it is scored up to its base world's symmetry group**, not its own (`symmetry_group` in `grounding.analysis.score`). Scored against its own group, every relabelling would count as correct and accuracy up to symmetry would be near 100% by construction; against the base world's, "accuracy up to symmetry" is the same measure for the control as for the condition it is compared with in H2. The pre-registration states this.
 
 ## 39. Grammar only: every word redrawn at random, keeping kinds, frequencies and frames
 

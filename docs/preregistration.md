@@ -87,6 +87,16 @@ cipher of a language stream; identical worlds (overlap level 1). The lookup-tabl
 pairs of the ladder and 5 of the exact-symmetry condition, enough to report what the learned world
 model adds (it is not part of any test).
 
+The scrambled world has the base world's entities and kinds of event, but no consequence depends on
+which entity is involved: an agent can move from any place to any other, any dropped object may
+break, and a hungry agent can eat anywhere or eat anything it holds, each at a rate shared by all
+entities and matched to the base world's on average, drawn afresh at every step (technical decision
+38). Every relabelling is then a symmetry of it, so its alignment is scored up to the base world's
+symmetry group, the same measure as the condition it is compared with. The grammar-only stream is a
+base-world language stream with every word redrawn at random: each agent, object or place by one of
+the same kind with that kind's frequencies, and each verb by one that fits the same sentence frame,
+so syntax and word frequencies are kept and nothing depends on the world (technical decision 39).
+
 ## 4. Sample sizes
 
 The unit of analysis is an independent pair: one independently sampled corpus pair, one trained
