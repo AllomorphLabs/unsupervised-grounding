@@ -74,7 +74,8 @@ for v50 in (2.0, 5.0, 10.0):
         kinds, x, y = study(v50, 1.0)
         hits[0] += rank_test(x, y, 300)
         hits[1] += one_curve_test(kinds, x, y)
-    line = f"v50 {v50:>4}%: rank test power {hits[0] / reps:.2f}, one-curve false alarms {hits[1] / reps:.2f}"
+    line = f"v50 {v50:>4}%: rank test power {hits[0] / reps:.2f}"
+    line += f", one-curve false alarms {hits[1] / reps:.2f}"
     for shift in (2.0, 3.0, 5.0, 10.0):
         n = 200
         power = sum(one_curve_test(*study(v50, shift)) for _ in range(n)) / n

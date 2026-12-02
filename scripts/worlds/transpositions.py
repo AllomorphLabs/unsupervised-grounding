@@ -67,10 +67,16 @@ for name, make, args in WORLDS:
     k = explore(w)
     vw = visit_weights(w, k, LENGTHS)
     for kind, a, b, r in transpositions(w):
-        row = {"world": name, "kind": kind, "pair": [a, b],
-               "violation": violation_rate(w, r, k, vw), "cost": evidence_rate(w, r, k, vw)}
+        row = {
+            "world": name,
+            "kind": kind,
+            "pair": [a, b],
+            "violation": violation_rate(w, r, k, vw),
+            "cost": evidence_rate(w, r, k, vw),
+        }
         rows.append(row)
         print(json.dumps(row), flush=True)
-    print(json.dumps({"world": name, "states": len(k), "seconds": round(time.time() - t0)}), flush=True)
+    done = {"world": name, "states": len(k), "seconds": round(time.time() - t0)}
+    print(json.dumps(done), flush=True)
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(rows, f, indent=1)
