@@ -18,6 +18,12 @@ Rules:
   holds, which uses the object up.
 - After acting without eating, an agent that isn't hungry becomes hungry
   with probability ``world.hunger``.
+
+A scrambled world (``world.scramble``; the scrambled-world control, technical decision 38) keeps
+the same entities and kinds of event, but no consequence depends on which entity is involved: an
+agent can move to any other place, any dropped object may break, with one shared chance, and a
+hungry agent can eat at any place, or eat any object it holds. The rates are matched to the
+world's own rules on average (``_scrambled_actions``), so only the causal structure is removed.
 """
 
 from dataclasses import dataclass
@@ -82,6 +88,9 @@ class World:
     # How readily a carrier drops each object, relative to 1 (empty: all alike); sets how long each
     # is carried, so it tells objects apart far more often than taking does (decision 26).
     drops: tuple[Fraction, ...] = ()
+    # The scrambled-world control (decision 38): consequences no longer depend on which entity is
+    # involved. ``fragile``, ``edible``, ``feeding`` and ``edges`` then only set the shared rates.
+    scramble: bool = False
 
     @cached_property
     def neighbours(self) -> tuple[tuple[int, ...], ...]:
@@ -90,6 +99,19 @@ class World:
             adj[p].add(q)
             adj[q].add(p)
         return tuple(tuple(sorted(a)) for a in adj)
+
+    @property
+    def breakable(self) -> frozenset[int]:
+        """Objects that can ever break: in a scrambled world with a fragile object, all of them."""
+        if self.scramble and self.fragile:
+            return frozenset(range(len(self.objects)))
+        return self.fragile
+
+    @property
+    def break_chance(self) -> Fraction:
+        """In a scrambled world, the chance that any dropped object breaks: the share of fragile
+        objects, so as many drops break on average as when only the fragile ones do."""
+        return Fraction(len(self.fragile), len(self.objects))
 
 
 Kernel = dict[tuple[Event, State], Fraction]
@@ -114,6 +136,8 @@ def held_by(state: State, agent: int) -> int | None:
 
 def actions(world: World, state: State, agent: int) -> list[tuple[Event, Fraction]]:
     """Legal actions for ``agent`` with their weights."""
+    if world.scramble:
+        return _scrambled_actions(world, state, agent)
     here = state.pos[agent]
     held = held_by(state, agent)
     one = Fraction(1)
@@ -139,6 +163,51 @@ def actions(world: World, state: State, agent: int) -> list[tuple[Event, Fractio
         if held in world.edible:
             acts.append((Event("eat", agent, obj=held), one))
     return acts
+
+
+def _scrambled_actions(world: World, state: State, agent: int) -> list[tuple[Event, Fraction]]:
+    """A scrambled world's actions. Each rate is the world's own rate, averaged over entities:
+
+    - moving: to every other place, each weighted so that the total weight of moving equals the
+      places' mean number of neighbours (as many moves as the map gives, on average);
+    - eating at a place: anywhere, weighted by the share of feeding places;
+    - eating a held object: any object, weighted by the share of edible objects.
+    """
+    here = state.pos[agent]
+    held = held_by(state, agent)
+    n_places, n_objects = len(world.places), len(world.objects)
+    one = Fraction(1)
+    acts = [(Event("wait", agent), one)]
+    if n_places > 1 and world.edges:
+        go = Fraction(2 * len(world.edges), n_places * (n_places - 1))
+        acts.extend((Event("go", agent, place=q), go) for q in range(n_places) if q != here)
+    if held is None:
+        for obj, loc in enumerate(state.loc):
+            if loc == (AT, here):
+                acts.append((Event("take", agent, obj=obj), one))
+    else:
+        acts.append((Event("drop", agent, obj=held, place=here), one))
+    if state.hungry[agent]:
+        if world.feeding:
+            acts.append((Event("eat", agent, place=here), Fraction(len(world.feeding), n_places)))
+        if held is not None and world.edible:
+            acts.append((Event("eat", agent, obj=held), Fraction(len(world.edible), n_objects)))
+    return acts
+
+
+def _effects(world: World, state: State, e: Event) -> list[tuple[State, Fraction]]:
+    """The outcomes of ``e`` with their chances, before any change in hunger. Only a drop in a
+    scrambled world can have two: the object breaks with the world's shared chance."""
+    if world.scramble and e.verb == "drop":
+        p = world.break_chance
+        out = []
+        for kind, chance in ((AT, 1 - p), (BROKEN, p)):
+            if chance:
+                loc = list(state.loc)
+                loc[e.obj] = (kind, e.place)
+                out.append((state._replace(loc=tuple(loc)), chance))
+        return out
+    return [(apply(world, state, e), Fraction(1))]
 
 
 def apply(world: World, state: State, e: Event) -> State:
@@ -176,13 +245,13 @@ def transitions(world: World, state: State) -> Kernel:
         acts = actions(world, state, agent)
         total = sum(w for _, w in acts)
         for e, w in acts:
-            p = w / (total * n)
-            nxt = apply(world, state, e)
-            if e.verb == "eat" or nxt.hungry[agent]:
-                add((e, nxt), p)
-            else:
-                add((e, nxt), p * (1 - world.hunger))
-                add((e, _get_hungry(nxt, agent)), p * world.hunger)
+            for nxt, chance in _effects(world, state, e):
+                p = w / (total * n) * chance
+                if e.verb == "eat" or nxt.hungry[agent]:
+                    add((e, nxt), p)
+                else:
+                    add((e, nxt), p * (1 - world.hunger))
+                    add((e, _get_hungry(nxt, agent)), p * world.hunger)
     return out
 
 

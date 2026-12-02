@@ -6,7 +6,8 @@ Each frame is a small image: a grid of cells, each with a few yes/no channels.
   side in one row with a one-cell gap between patches. Which patch shows which place is shuffled
   per pair. Nothing marks a patch as a place: it is just where things appear.
 - **Agents and objects** are drawn as single cells, each in a channel of its own appearance. An
-  agent has two appearances, normal and hungry; a fragile object has two, intact and broken.
+  agent has two appearances, normal and hungry; an object that can break has two, intact and
+  broken (in a scrambled world, every object can).
   Which channel draws which entity is shuffled per pair, so the two interchangeable agents look
   alike except for a colour that is assigned at random: the agent symmetry survives (proposal,
   renderer checks).
@@ -50,11 +51,11 @@ class GridKey:
 
     @classmethod
     def random(cls, world: World, rng: np.random.Generator, mark_actor: bool = False) -> GridKey:
-        n_ch = 2 * len(world.agents) + len(world.objects) + len(world.fragile)
+        n_ch = 2 * len(world.agents) + len(world.objects) + len(world.breakable)
         ch = [int(c) for c in rng.permutation(n_ch)]
         agent = tuple((ch.pop(), ch.pop()) for _ in world.agents)
         obj = tuple(
-            (ch.pop(), ch.pop() if o in world.fragile else -1) for o in range(len(world.objects))
+            (ch.pop(), ch.pop() if o in world.breakable else -1) for o in range(len(world.objects))
         )
         slot = tuple(int(i) for i in rng.permutation(len(world.places)))
         return cls(slot, agent, obj, n_ch if mark_actor else -1)

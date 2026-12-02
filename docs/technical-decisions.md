@@ -43,6 +43,7 @@ Status is **Decided** (code follows it), **Proposed** (current plan, not yet con
 | 35 | Spare words: matchings with one more or one fewer thing-word than things | Decided |
 | 36 | The language model trains for a fixed 50,000 steps, not a time limit | Decided |
 | 37 | The two leading finalists are fitted again from a second seed | Decided |
+| 38 | The scrambled world: every consequence drawn at a rate shared by all entities | Decided (scoring Open) |
 
 ## 1. Python 3.15, PyTorch, uv
 
@@ -419,3 +420,18 @@ The language model's training was capped at 60 minutes and always stopped there,
 A single fit can lock onto a wrong reading of one fact from a bad start and never recover: on tuning pair 1 the plain variant reached 85.2% from seed 0 and 20.0% from seed 1 (entry 116). A search's four variants are only two independent fits per finalist, since forking continues variants 3 and 4 from 1 and 2. In the frozen search on fresh pair 4, the true reading would have lost to its mirror image by 0.05 had its edits path drawn a bad seed. A seed failure that hands the search a mirror reading would look like a symmetry confusion, which is what H3 counts.
 
 **Decided (Shane):** after the finalists are fitted, the two with the highest selection scores are fitted again, every variant, from the next seed, and each keeps the fit its selection score prefers (`reseed_top: 2`; off by default). A true reading among the leaders then loses only if both its seeds fail. It costs about 1.1 hours a grid search. Confirmed with full searches on tuning pairs 1 and 2 before the method is re-frozen (decision 32).
+
+## 38. The scrambled world: every consequence drawn at a rate shared by all entities
+
+The proposal's scrambled-world control has "the same entities, randomised causal rules", to show alignment that comes from co-occurrence rather than causal structure (H2), and to be the baseline for the causal-consequence probes and the continuation test (H1). Two readings were considered: (a) rewire the effects, so that what an action does no longer depends on which entity is involved; (b) keep the states and how many outcomes each has, but send each to a random, fixed next state.
+
+**Decided (Shane): (a).** A scrambled world (`make_world("scrambled", base="ring")`; `World.scramble`) has the base world's agents, objects, places and kinds of event, and the language and both observation formats describe it faithfully. But no consequence depends on which entity is involved:
+
+- an agent can move from any place to any other; the moves' total weight equals the base map's mean number of neighbours, so agents move as often as in the base world;
+- any dropped object breaks, with a chance equal to the base world's share of fragile objects;
+- a hungry agent can eat at any place, weighted by the share of feeding places, and can eat any object it holds, weighted by the share of edible objects;
+- preferences that single out an entity (habits, `takes`, `drops`) are removed.
+
+The consequences are drawn afresh at every step, not from a table fixed per world: a fixed random table would be a world with its own consistent rules, which a language model could learn as well as the base world's, and then it could not serve as H1's baseline for predicting consequences. With every rate shared, every relabelling of the agents, of the objects and of the places is a symmetry (tested on the tiny world: all 24). Grid video gives every object a broken appearance, since any object can break (`World.breakable`); worlds that aren't scrambled are drawn exactly as before.
+
+**Open:** which symmetry group its alignment is scored up to. Scored against its own group, every relabelling counts as correct and accuracy up to symmetry would be near 100% by construction. The proposed rule is to score it up to the base world's group, so that "accuracy up to symmetry" means the same thing for the control as for the condition it is compared with in H2. This has to be fixed in the pre-registration.
