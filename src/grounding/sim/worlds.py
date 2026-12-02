@@ -1,5 +1,6 @@
 """Named world specs."""
 
+from dataclasses import replace
 from fractions import Fraction
 
 from grounding.sim.world import Habit, World
@@ -184,7 +185,29 @@ def calibration() -> World:
     )
 
 
-WORLDS = {"pilot": pilot, "lured": lured, "tiny": tiny, "ring": ring, "calibration": calibration}
+def scrambled(base: str = "ring", **args) -> World:
+    """The scrambled-world control (proposal, Controls; technical decision 38): the same entities
+    as the named ``base`` world (built with ``args``), with its causal rules randomised.
+
+    Every consequence is drawn with a rate shared by all entities, matched to the base world's own
+    rules on average (``grounding.sim.world``): any place can be reached from any other, any
+    dropped object may break, and a hungry agent may eat anywhere or eat anything it holds.
+    Preferences that single out an entity (habits, ``takes``, ``drops``) are removed, so every
+    relabelling of the agents, of the objects and of the places is a symmetry.
+    """
+    if base == "scrambled":
+        raise ValueError("the base of a scrambled world can't itself be scrambled")
+    return replace(make_world(base, **args), scramble=True, habits=(), takes=(), drops=())
+
+
+WORLDS = {
+    "pilot": pilot,
+    "lured": lured,
+    "tiny": tiny,
+    "ring": ring,
+    "calibration": calibration,
+    "scrambled": scrambled,
+}
 
 
 def make_world(name: str, **args) -> World:

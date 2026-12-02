@@ -22,6 +22,9 @@ CONDITIONS: dict[str, bool] = {
     # method (spare words, decision 35) on a pilot-derived world, never a main one.
     "pilot-grid-overlap": False,
     "pilot-grid-overlap-facts": False,  # its facts copy (entry 99)
+    # The calibration world (decision 33): checks the frozen method once, used for nothing else.
+    "calibration-grid": False,
+    "calibration-grid-facts": False,  # its facts copy, which the calibration searches run on
 }
 
 

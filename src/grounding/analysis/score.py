@@ -174,7 +174,7 @@ def score_pair(
             "the streams come from different worlds (overlap sweep); scoring on the facts both "
             "worlds share isn't built yet (docs/world-design.md)"
         )
-    group = automorphisms(world)
+    group = symmetry_group(pair)
 
     lang, obs = points(pair, kind, cfg, dev, sample_episodes(pair, cfg)["score"])
     if not (lang.held_out.all() and obs.held_out.all()):
@@ -243,7 +243,7 @@ def score_decipher(pair: Path, name: str = "decipher") -> dict:
         def read(f):
             return read_frame(obs_world, f, shuffle)
 
-    group = automorphisms(world)
+    group = symmetry_group(pair)
     folder = pair / "align" / name
     summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
     rng = np.random.default_rng(0)
@@ -276,6 +276,18 @@ def score_decipher(pair: Path, name: str = "decipher") -> dict:
     dest.mkdir(exist_ok=True)
     (dest / f"score-{name}.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     return report
+
+
+def symmetry_group(pair: Path) -> list[Relabel]:
+    """The symmetries accuracy is scored up to: the pair's world's automorphisms, except for the
+    scrambled-world control, which is scored up to its base world's (technical decision 38). In a
+    scrambled world every relabelling is a symmetry, so its own group would count every reading as
+    correct; the base world's keeps "accuracy up to symmetry" the same measure as in the condition
+    it is compared with (H2)."""
+    spec = _world_spec(pair)
+    if spec["name"] == "scrambled":
+        spec["name"] = spec.pop("base", "ring")
+    return automorphisms(make_world(**spec))
 
 
 def _world_spec(pair: Path) -> dict:

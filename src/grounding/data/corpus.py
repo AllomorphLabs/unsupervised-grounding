@@ -28,6 +28,7 @@ import numpy as np
 from grounding.data.config import CorpusConfig
 from grounding.data.tokens import EPISODE, STOP, make_tokens
 from grounding.render.grid.frames import EpisodeRenderer, GridKey, grid_shape
+from grounding.render.lang.control import grammar_only
 from grounding.render.lang.grammar import KINDS, Language, make_vocab
 from grounding.render.state.vector import encode
 from grounding.runs.record import make_record, write_record
@@ -37,7 +38,7 @@ from grounding.sim.world import Event, State, World, sample_initial, state_to_ar
 from grounding.sim.worlds import make_world
 
 # Named random parts of each stream. Only ever append (see part_rngs).
-LANG_PARTS = ("vocab", "tokens", "sim", "render", "split", "train")
+LANG_PARTS = ("vocab", "tokens", "sim", "render", "split", "train", "grammar")
 OBS_PARTS = ("slots", "sim", "split", "train", "grid")
 PARTS = {"lang": LANG_PARTS, "obs": OBS_PARTS}
 HIDDEN = "hidden"
@@ -87,14 +88,23 @@ def build_lang(world: World, cfg: CorpusConfig, root: int):
     lang = Language(world, vocab)
     episodes = simulate(world, cfg, r["sim"])
 
+    rendered = [
+        lang.labelled_episode(start, steps, r["render"], cfg.recap) for start, steps in episodes
+    ]
+    if cfg.grammar_only:
+        # The grammar-only control (decision 39): every stem redrawn at random, labels kept.
+        flat = grammar_only([s for ep in rendered for s, _ in ep], world, vocab, r["grammar"])
+        it = iter(flat)
+        rendered = [[(next(it), said) for _, said in ep] for ep in rendered]
+
     ids: list[int] = []
     ep_start, n_states = [], []
     said_rows = []  # episode, step, kind, of_step, token_start
     states = []
-    for i, (start, steps) in enumerate(episodes):
+    for i, ((start, steps), labelled) in enumerate(zip(episodes, rendered, strict=True)):
         ep_start.append(len(ids))
         ids.append(tokens.index[EPISODE])
-        for sentence, said in lang.labelled_episode(start, steps, r["render"], cfg.recap):
+        for sentence, said in labelled:
             said_rows.append((i, said.step, KINDS.index(said.kind), said.of_step, len(ids)))
             ids.extend(tokens.index[m] for m in sentence)
             ids.append(tokens.index[STOP])
@@ -118,6 +128,8 @@ def build_lang(world: World, cfg: CorpusConfig, root: int):
         "suffixes": vocab.suffixes,
         "inflections": {k: list(v) for k, v in vocab.inflections.items()},
     }
+    if cfg.grammar_only:
+        key["control"] = "grammar-only"
     return built, tokens, key
 
 
