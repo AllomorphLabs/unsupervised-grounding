@@ -109,7 +109,7 @@ def state_at(stop):
 
 
 sizes = {}
-for v in range(d // 3, d):
+for v in range(1, d):
     g2 = plan[v][3]
     if g2 is not None and plan[v][0] is not None:
         sizes.setdefault(len(g2), v)
@@ -122,7 +122,17 @@ for size, v in sorted(sizes.items()):
         torch.cuda.synchronize()
     names = [e.key[:70] for e in prof.key_averages() if e.self_device_time_total > 0]
     print(f"\nvalue {v} ({size} new second-layer units); kernels: {names}", flush=True)
+    # The first product with a dense random frame: the sampler's real frames have so few ones
+    # that most orders give the same sums, so they can't tell orders apart.
+    g1, w1g = plan[v][0], plan[v][1]
+    xd = (torch.rand(n, d, device="cuda", generator=gen) < 0.5).float()
+    with profile(activities=[ProfilerActivity.CUDA]) as prof1:
+        lib1 = xd @ w1g.T
+        torch.cuda.synchronize()
+    names1 = [e.key[:70] for e in prof1.key_averages() if e.self_device_time_total > 0]
+    print(f"  first product ({len(g1)} units), dense frame; kernels: {names1}", flush=True)
     for label, A, B, ref in (
+        ("frame x first layer (dense)", xd, w1g, lib1),
         ("first x second layer", a1, w2g, lib2),
         ("second layer x output", a2, wo[v][None], lib3),
     ):
