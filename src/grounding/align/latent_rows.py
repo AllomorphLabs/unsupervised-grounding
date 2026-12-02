@@ -1,0 +1,211 @@
+"""The split step's log-likelihood with its row reductions fused (decision 32).
+
+``latent._loglik_fused`` makes about 13 passes over each chunk x views matrix (190 MB at a real
+split step's size): it writes the log terms ``t``, reads them for the row maxima, writes two sets
+of exponentials and reads each for a row sum, then writes the responsibilities. Here the log
+terms are never stored: each pass recomputes them from the matrix product ``ZA @ MA.T`` with the
+same formula (the same operations in the same order, so the same numbers), and
+
+1. one kernel finds each row's maximum of ``t`` (a maximum doesn't depend on order);
+2. one kernel computes both exponentials and both row sums, adding in the exact order of
+   PyTorch's own row sum (``ATen/native/cuda/Reduce.cuh``: one block of 32 x 16 threads per row,
+   four-float vector loads after a head of unaligned elements, four running sums per thread,
+   stride 512 vectors, a tail, a warp shuffle-down tree, then a tree across the 16 warps;
+   reproduced bit for bit by ``scripts/diagnostics/reduce_order_probe.py``);
+3. one fused element-wise kernel writes the responsibilities.
+
+About 7 passes instead of 13, with every number the same (``scripts/diagnostics/
+loglik_rows_exact.py``). The transcription holds only for the configuration PyTorch picks for
+these shapes (at least 8,161 views, at least 16 rows, no split across blocks); other shapes use
+``_loglik_fused``.
+"""
+
+from __future__ import annotations
+
+import torch
+
+SRC = r"""
+__device__ __forceinline__ float tterm(float X, float hsq, float m2h, float logp) {
+    return logp - ((hsq - X) + m2h);
+}
+
+extern "C" __global__ void row_max(const float* __restrict__ G, const float* __restrict__ hsq,
+                                   const float* __restrict__ m2h, const float* __restrict__ logp,
+                                   float* __restrict__ out, int rows, int K) {
+    __shared__ float sh[512];
+    int row = blockIdx.x;
+    int tid = threadIdx.x + threadIdx.y * 32;
+    const float* g = G + (long)row * K;
+    float h = hsq[row];
+    float m = -INFINITY;
+    for (int k = tid; k < K; k += 512) {
+        float t = tterm(g[k], h, m2h[k], logp[k]);
+        if (isnan(t) || t > m) m = isnan(m) ? m : t;
+    }
+    sh[tid] = m;
+    __syncthreads();
+    for (int off = 256; off > 0; off >>= 1) {
+        if (tid < off) {
+            float o = sh[tid + off];
+            float a = sh[tid];
+            if (isnan(o) || o > a) sh[tid] = isnan(a) ? a : o;
+        }
+        __syncthreads();
+    }
+    if (tid == 0) out[row] = sh[0];
+}
+
+// Both row sums, each in PyTorch's order for a float32 row sum of this shape (see the module).
+extern "C" __global__ void row_sums(const float* __restrict__ G, const float* __restrict__ hsq,
+                                    const float* __restrict__ m2h, const float* __restrict__ logp,
+                                    const float* __restrict__ normp,
+                                    const float* __restrict__ m_lp, const float* __restrict__ m_t,
+                                    float* __restrict__ s_lp, float* __restrict__ s_t,
+                                    int rows, int K) {
+    __shared__ float sha[16 * 32];
+    __shared__ float shb[16 * 32];
+    int row = blockIdx.x;
+    int lane = threadIdx.x, warp = threadIdx.y;
+    const float norm = normp[0];
+    const float h = hsq[row], ml = m_lp[row], mt = m_t[row];
+    long rowbase = (long)row * K;   // element offset of the row in an aligned contiguous array
+    int end = K;
+    float va = 0.0f, vb = 0.0f;
+    int shift = (int)(rowbase % 4);
+    long base = rowbase;            // element index of data[0]
+    const bool tail_ok = (warp == 0);
+#define TERM(idx, A, B) do { long i_ = (idx); int k_ = (int)(i_ - rowbase); \
+        float t_ = tterm(G[i_], h, m2h[k_], logp[k_]); \
+        A = expf((t_ + norm) - ml); B = expf(t_ - mt); } while (0)
+    if (shift > 0) {
+        base -= shift;
+        end += shift;
+        if (lane >= shift && lane < 4 && tail_ok) {
+            float a, b;
+            TERM(base + lane, a, b);
+            va = va + a;
+            vb = vb + b;
+        }
+        end -= 4;
+        base += 4;
+        shift = 4 - shift;
+    }
+    int idx = lane + warp * 32;
+    float aa[4], bb[4];
+    aa[0] = va; bb[0] = vb;
+    for (int i = 1; i < 4; ++i) { aa[i] = 0.0f; bb[i] = 0.0f; }
+    while (idx * 4 + 3 < end) {
+        for (int i = 0; i < 4; ++i) {
+            float a, b;
+            TERM(base + idx * 4 + i, a, b);
+            aa[i] = aa[i] + a;
+            bb[i] = bb[i] + b;
+        }
+        idx += 512;
+    }
+    int tail_start = end - end % 4;
+    if (tail_ok) {
+        int t = tail_start + lane;
+        if (t < end) {
+            float a, b;
+            TERM(base + t, a, b);
+            aa[0] = aa[0] + a;
+            bb[0] = bb[0] + b;
+        }
+    }
+    for (int i = 1; i < 4; ++i) { aa[0] = aa[0] + aa[i]; bb[0] = bb[0] + bb[i]; }
+    float a = aa[0], b = bb[0];
+    for (int off = 16; off > 0; off >>= 1) {
+        a = a + __shfl_down_sync(0xffffffff, a, off);
+        b = b + __shfl_down_sync(0xffffffff, b, off);
+    }
+    sha[lane + warp * 32] = a;
+    shb[lane + warp * 32] = b;
+    for (int off = 8; off > 0; off >>= 1) {
+        __syncthreads();
+        if (warp < off) {
+            a = a + sha[lane + (warp + off) * 32];
+            b = b + shb[lane + (warp + off) * 32];
+            sha[lane + warp * 32] = a;
+            shb[lane + warp * 32] = b;
+        }
+    }
+    if (lane == 0 && warp == 0) { s_lp[row] = a; s_t[row] = b; }
+}
+"""
+
+_K: dict = {}
+
+
+def _kernels() -> dict:
+    if not _K:
+        from torch.cuda.jiterator import _create_jit_fn
+
+        _K["max"] = torch.cuda._compile_kernel(SRC, "row_max", nvcc_options=["--fmad=false"])
+        _K["sums"] = torch.cuda._compile_kernel(SRC, "row_sums", nvcc_options=["--fmad=false"])
+        _K["r"] = _create_jit_fn(
+            "template <typename T> T resp(T X, T hsq, T m2h, T logp, T lse) {"
+            " return exp((logp - ((hsq - X) + m2h)) - lse); }"
+        )
+    return _K
+
+
+def applies(rows: int, K: int) -> bool:
+    """Whether PyTorch's row sum takes the configuration transcribed here for this shape."""
+    return K >= 8161 and rows >= 16 and K < 130_000
+
+
+def _finite_or_zero(m: torch.Tensor) -> torch.Tensor:
+    return m.masked_fill(m.abs() == float("inf"), 0)
+
+
+def loglik_rows(z, views, logp, g, chunk: int):
+    """``latent._loglik_fused`` (temperature 1, on the GPU), bit for bit, in fewer passes."""
+    k = _kernels()
+    M = g.mean(views)
+    MA = M @ g.A
+    m2h = (0.5 * (MA * MA).sum(1)).contiguous()
+    logp = logp.contiguous()
+    norm = torch.as_tensor(g.norm, dtype=torch.float32, device=z.device).reshape(1)
+    total = torch.zeros((), dtype=torch.float64, device=z.device)
+    R_sum = torch.zeros(len(views), device=z.device)
+    RZ = torch.zeros(len(views), z.shape[1], device=z.device)
+    K = len(views)
+    for i in range(0, len(z), chunk):
+        zc = z[i : i + chunk]
+        ZA = zc @ g.A
+        hsq = 0.5 * (ZA * ZA).sum(1, keepdim=True)
+        X = (ZA @ MA.T).contiguous()
+        rows = X.shape[0]
+        hs = hsq.reshape(-1).contiguous()
+        m_t = torch.empty(rows, device=z.device)
+        k["max"](grid=(rows, 1, 1), block=(32, 16, 1), args=[X, hs, m2h, logp, m_t, rows, K])
+        m_t = m_t[:, None]
+        m_lp = _finite_or_zero(m_t + g.norm)
+        m_t = _finite_or_zero(m_t)
+        s_lp = torch.empty(rows, device=z.device)
+        s_t = torch.empty(rows, device=z.device)
+        k["sums"](
+            grid=(rows, 1, 1),
+            block=(32, 16, 1),
+            args=[
+                X,
+                hs,
+                m2h,
+                logp,
+                norm,
+                m_lp.reshape(-1).contiguous(),
+                m_t.reshape(-1).contiguous(),
+                s_lp,
+                s_t,
+                rows,
+                K,
+            ],
+        )
+        ll = s_lp.log_().add_(m_lp[:, 0])
+        lse_t = s_t[:, None].log_().add_(m_t)
+        total = total + ll.sum().double()
+        r = k["r"](X, hsq, m2h[None], logp[None], lse_t)
+        R_sum += r.sum(0)
+        RZ += r.T @ zc
+    return float(total) / len(z), R_sum, RZ
