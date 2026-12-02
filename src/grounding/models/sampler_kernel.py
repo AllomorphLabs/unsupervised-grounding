@@ -44,7 +44,8 @@ __device__ __forceinline__ float gelu(float s) {
 
 // New first-layer units at value v. Block: 32 rows x (units x 2 chunks) warps; warp w handles
 // unit w / 2, chunk w % 2.
-extern "C" __global__ void layer1(const float* __restrict__ XT, const float* __restrict__ W1,
+extern "C" __global__ void layer1(const int* __restrict__ ONEST, const int* __restrict__ NONE,
+                                  const float* __restrict__ W1,
                                   const float* __restrict__ B1, const float* __restrict__ C1T,
                                   const int* __restrict__ G1, const int* __restrict__ LIVE,
                                   float* __restrict__ A1T, int n, int D, int v, int use_live,
@@ -58,11 +59,15 @@ extern "C" __global__ void layer1(const float* __restrict__ XT, const float* __r
     bool ok = row < n && u >= 0 && !(use_live && !LIVE[row]);
     float acc = 0.0f;
     if (ok) {
+        // Only the frame's ones add anything (each term is 1 x weight); they are kept in order,
+        // one list per row (ONEST: list position x rows), so the sum is the same term for term.
         int k0 = chunk ? split : 0, k1 = chunk ? v : min(v, split);
         const float* wr = W1 + (long)u * D;
-        for (int k = k0; k < k1; ++k) {
-            float xv = XT[(long)k * n + row];
-            if (xv != 0.0f) acc = fmaf(xv, wr[k], acc);
+        int m = NONE[row];
+        for (int i = 0; i < m; ++i) {
+            int k = ONEST[(long)i * n + row];
+            if (k >= k1) break;
+            if (k >= k0) acc = fmaf(1.0f, __ldg(wr + k), acc);
         }
     }
     part[w][lane] = acc;
@@ -124,7 +129,8 @@ extern "C" __global__ void out_draw(const float* __restrict__ A2T, const float* 
                                     const float* __restrict__ BO, const float* __restrict__ COT,
                                     const float* __restrict__ U, const int* __restrict__ I3,
                                     const int* __restrict__ O3, const int* __restrict__ LIVE,
-                                    float* __restrict__ XT, int n, int H, int v, int use_live) {
+                                    float* __restrict__ XT, int* __restrict__ ONEST,
+                                    int* __restrict__ NONE, int n, int H, int v, int use_live) {
     __shared__ float part[8][32];
     int lane = threadIdx.x, ln = threadIdx.y;
     int row = blockIdx.x * 32 + lane;
@@ -149,7 +155,13 @@ extern "C" __global__ void out_draw(const float* __restrict__ A2T, const float* 
         p1 = p1 + p3;
         float l = ((p0 + p1) + BO[v]) + COT[(long)v * n + row];
         float u = U[(long)v * n + row];
-        XT[(long)v * n + row] = u < 1.0f / (1.0f + expf(-l)) ? 1.0f : 0.0f;
+        float val = u < 1.0f / (1.0f + expf(-l)) ? 1.0f : 0.0f;
+        XT[(long)v * n + row] = val;
+        if (val != 0.0f) {
+            int m = NONE[row];
+            ONEST[(long)m * n + row] = v;
+            NONE[row] = m + 1;
+        }
     }
 }
 """
@@ -232,6 +244,8 @@ def sample_kernel(fm, h: torch.Tensor, generator, repeat: int = 1, debug: bool =
     for v in range(d):  # one call per value, as the plain sampler draws
         U[v] = torch.rand(n, device=h.device, generator=generator)
     XT = torch.zeros(d, n, device=h.device)
+    ONEST = torch.empty(d, n, dtype=torch.int32, device=h.device)  # each row's ones, in order
+    NONE = torch.zeros(n, dtype=torch.int32, device=h.device)
     A1T = torch.zeros(H, n, device=h.device)
     A2T = torch.zeros(H, n, device=h.device)
     if live is None:
@@ -244,7 +258,21 @@ def sample_kernel(fm, h: torch.Tensor, generator, repeat: int = 1, debug: bool =
         k["layer1"](
             grid=grid,
             block=b1,
-            args=[XT, kp["W1"], kp["B1"], C1T, kp["G1"], L, A1T, n, d, v, use, (d + 1) // 2],
+            args=[
+                ONEST,
+                NONE,
+                kp["W1"],
+                kp["B1"],
+                C1T,
+                kp["G1"],
+                L,
+                A1T,
+                n,
+                d,
+                v,
+                use,
+                (d + 1) // 2,
+            ],
         )
         k["layer2"](
             grid=grid,
@@ -254,7 +282,23 @@ def sample_kernel(fm, h: torch.Tensor, generator, repeat: int = 1, debug: bool =
         k["out_draw"](
             grid=grid,
             block=(32, 8, 1),
-            args=[A2T, kp["WO"], kp["BO"], COT, U, kp["I3"], kp["O3"], L, XT, n, H, v, use],
+            args=[
+                A2T,
+                kp["WO"],
+                kp["BO"],
+                COT,
+                U,
+                kp["I3"],
+                kp["O3"],
+                L,
+                XT,
+                ONEST,
+                NONE,
+                n,
+                H,
+                v,
+                use,
+            ],
         )
     X = XT.T.contiguous()
     return (X, A1T.T.contiguous(), A2T.T.contiguous()) if debug else X
