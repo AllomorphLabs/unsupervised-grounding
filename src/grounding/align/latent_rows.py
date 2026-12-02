@@ -199,10 +199,14 @@ def _kernels() -> dict:
 COLS = os.environ.get("LATENT_COLS") == "1"
 
 
+# The library's order for the product over a chunk's rows is known for full chunks of 2,048 rows
+# only (two runs of 1,024: split_order_probe.py); shorter last chunks (it splits them otherwise)
+# keep the stored responsibilities.
+FULL_CHUNK = 2048
+
+
 def rz_split(rows: int) -> int:
-    """Where the library's product over a chunk's rows splits its sum (found for 2,048 rows:
-    two runs of 1,024; other chunk sizes are checked by ``split_order_probe.py``)."""
-    return 1024 if rows > 1024 else rows
+    return rows // 2
 
 
 def applies(rows: int, K: int) -> bool:
@@ -260,7 +264,7 @@ def loglik_rows(z, views, logp, g, chunk: int):
         ll = s_lp.log_().add_(m_lp[:, 0])
         lse_t = s_t[:, None].log_().add_(m_t)
         total = total + ll.sum().double()
-        if COLS and zc.shape[1] == 64 and rows >= 16:
+        if COLS and zc.shape[1] == 64 and rows == FULL_CHUNK:
             csum = torch.empty(K, device=z.device)
             rz = torch.empty(K, 64, device=z.device)
             k["cols"](
