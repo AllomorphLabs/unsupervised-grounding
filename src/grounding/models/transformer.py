@@ -173,8 +173,13 @@ class LanguageModel(nn.Module):
             cols.append(ends)
         return torch.cat(rows), torch.cat(cols)
 
-    def loss(self, tokens: torch.Tensor, host: torch.Tensor | None = None) -> torch.Tensor:
-        """``host``: the same tokens in the computer's memory, if at hand (``_anchors``)."""
+    def loss(
+        self, tokens: torch.Tensor, host: torch.Tensor | None = None, anchors=None
+    ) -> torch.Tensor:
+        """``host``: the same tokens in the computer's memory, if at hand (``_anchors``).
+        ``anchors``: the (rows, cols) of the sentence ends to train the summary at, if already
+        chosen (the graphed training step, ``train.graphed_anchors``); an anchor whose next tokens
+        are all padding adds nothing to the loss."""
         h = self.backbone(self.embed(tokens))
         logits = self.head(h[:, :-1])
         loss = F.cross_entropy(
@@ -182,7 +187,7 @@ class LanguageModel(nn.Module):
         )
         if not self.future:
             return loss
-        rows, cols = self._anchors(tokens, host=host)
+        rows, cols = anchors if anchors is not None else self._anchors(tokens, host=host)
         # The next `future` tokens after each anchor, padded past the end of the episode.
         padded = F.pad(tokens, (0, self.future), value=self.pad)
         fut = padded[rows[:, None], cols[:, None] + 1 + torch.arange(self.future, device=h.device)]

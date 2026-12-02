@@ -58,6 +58,13 @@ class TrainConfig:
     # (without them, additions done in whatever order the GPU finishes, as in an embedding's
     # gradient, make two runs differ in the last bits).
     deterministic: bool = False
+    # The training step recorded as a CUDA graph and replayed (language models on the GPU): batches
+    # padded to a multiple of 64 tokens, the summary's sentence ends chosen on the computer's side
+    # by their own seeded generator, the optimiser capturable with its learning rate on the GPU.
+    # The same loss and updates up to the rounding of the padded shapes and a different random
+    # choice of sentence ends, with far fewer kernel launches and no waits for the GPU
+    # (decision 47).
+    graphed: bool = False
 
 
 @dataclass(frozen=True)
@@ -148,6 +155,66 @@ class Batches:
         return self._to_device(out), self._to_device(mask)
 
 
+GRAPH_PAD = 64  # graphed steps pad each batch to a multiple of this many tokens
+
+
+def graphed_anchors(
+    host: torch.Tensor, anchor: int, pad_len: int, rng: np.random.Generator, per_episode: int = 16
+):
+    """The graphed step's sentence ends: up to ``per_episode`` per episode, chosen uniformly at
+    random without replacement (in the order drawn), as rows and columns padded to a fixed count
+    with a dummy anchor at the batch's last position, whose next tokens are all padding."""
+    rows, cols = [], []
+    for b in range(host.shape[0]):
+        ends = np.flatnonzero(host[b].numpy() == anchor)
+        if len(ends) > per_episode:
+            ends = ends[rng.permutation(len(ends))[:per_episode]]
+        rows += [b] * len(ends)
+        cols += ends.tolist()
+    total = host.shape[0] * per_episode
+    rows += [0] * (total - len(rows))
+    cols += [pad_len - 1] * (total - len(cols))
+    return torch.tensor(rows), torch.tensor(cols)
+
+
+class GraphedStep:
+    """One training step recorded as a CUDA graph per padded batch length and replayed."""
+
+    def __init__(self, model, opt, amp: bool, batch: int, pad: int, per_episode: int = 16):
+        self.model, self.opt, self.amp, self.batch, self.pad = model, opt, amp, batch, pad
+        self.n_anchors = batch * per_episode
+        self.graphs: dict = {}
+        self.pool = None
+
+    def _record(self, T: int, dev):
+        tok = torch.full((self.batch, T), self.pad, dtype=torch.int64, device=dev)
+        rows = torch.zeros(self.n_anchors, dtype=torch.int64, device=dev)
+        cols = torch.zeros(self.n_anchors, dtype=torch.int64, device=dev)
+        g = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(g, pool=self.pool):
+            self.opt.zero_grad(set_to_none=False)
+            with torch.autocast(
+                "cuda", dtype=torch.bfloat16, enabled=self.amp, cache_enabled=False
+            ):
+                loss = self.model.loss(tok, anchors=(rows, cols))
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
+            self.opt.step()
+        self.pool = g.pool()
+        self.graphs[T] = (g, tok, rows, cols, loss)
+
+    def __call__(self, tok: torch.Tensor, rows: torch.Tensor, cols: torch.Tensor):
+        T = tok.shape[1]
+        if T not in self.graphs:
+            self._record(T, tok.device)
+        g, s_tok, s_rows, s_cols, loss = self.graphs[T]
+        s_tok.copy_(tok, non_blocking=True)
+        s_rows.copy_(rows, non_blocking=True)
+        s_cols.copy_(cols, non_blocking=True)
+        g.replay()
+        return loss
+
+
 def _lr(step: int, cfg: TrainConfig) -> float:
     if step < cfg.warmup:
         return cfg.lr * (step + 1) / cfg.warmup
@@ -192,11 +259,19 @@ def train(
     data = Batches(stream, pair / "data", dev, cfg.train.validation, seed)
     model_cfg = ModelConfig(**{**asdict(cfg.model), "context": data.longest})
     model = data.make_model(model_cfg).to(dev)
-    opt = torch.optim.AdamW(
-        model.parameters(), lr=cfg.train.lr, weight_decay=cfg.train.weight_decay
-    )
-
     tc = cfg.train
+    graphed = tc.graphed and dev.type == "cuda" and stream == "lang"
+    if graphed:
+        lr_t = torch.tensor(tc.lr, device=dev)
+        opt = torch.optim.AdamW(
+            model.parameters(), lr=lr_t, weight_decay=tc.weight_decay, capturable=True
+        )
+        arng = np.random.default_rng([seed, 2])  # the graphed step's own stream for anchors
+        stepper = GraphedStep(model, opt, tc.amp, min(tc.batch_size, len(data.train)), data.vocab)
+        warm = 3  # eager steps before recording: real training steps, each run once
+    else:
+        opt = torch.optim.AdamW(model.parameters(), lr=tc.lr, weight_decay=tc.weight_decay)
+
     started = time.monotonic()
     metrics_file = (out / "metrics.jsonl").open("w", encoding="utf-8")
     stopped_by_time = False
@@ -206,15 +281,39 @@ def train(
         if (time.monotonic() - started) / 60 > tc.max_minutes:
             stopped_by_time = True
             break
-        for g in opt.param_groups:
-            g["lr"] = _lr(step, tc)
         picks = rng.choice(len(data.train), size=min(tc.batch_size, len(data.train)), replace=False)
-        with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=tc.amp and dev.type == "cuda"):
-            loss = model.loss(*data.batch([data.train[i] for i in picks]))
-        opt.zero_grad(set_to_none=True)
-        loss.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-        opt.step()
+        if graphed:
+            lr_t.fill_(_lr(step, tc))
+            spans = [data.train[i] for i in picks]
+            t = max(b - a for a, b in spans)
+            T = min(data.longest, -(-t // GRAPH_PAD) * GRAPH_PAD)
+            host = torch.full((len(spans), T), data.vocab, dtype=torch.int64)
+            for i, (a, b) in enumerate(spans):
+                host[i, : b - a] = data.data[a:b]
+            rows, cols = graphed_anchors(host, data.anchor, T, arng)
+            tok = host.pin_memory().to(dev, non_blocking=True)
+            rows = rows.pin_memory().to(dev, non_blocking=True)
+            cols = cols.pin_memory().to(dev, non_blocking=True)
+            if step < warm:
+                with torch.autocast("cuda", dtype=torch.bfloat16, enabled=tc.amp):
+                    loss = model.loss(tok, anchors=(rows, cols))
+                opt.zero_grad(set_to_none=False)
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                opt.step()
+            else:
+                loss = stepper(tok, rows, cols)
+        else:
+            for g in opt.param_groups:
+                g["lr"] = _lr(step, tc)
+            with torch.autocast(
+                dev.type, dtype=torch.bfloat16, enabled=tc.amp and dev.type == "cuda"
+            ):
+                loss = model.loss(*data.batch([data.train[i] for i in picks]))
+            opt.zero_grad(set_to_none=True)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            opt.step()
         if step % tc.eval_every == 0 or step == tc.steps - 1:
             val = mean_loss(model, data, data.validation, tc.batch_size)
             if val < best["validation_loss"]:
