@@ -412,8 +412,12 @@ about H3.
 
 The alignment method and its settings were developed only on the pilot world and worlds derived from
 it, checked on the calibration world, and frozen before any main condition runs. Every run records
-its configuration, seeds and code commit and reproduces exactly from them; GPU arithmetic that
-would otherwise vary between runs is made deterministic.
+its configuration, seeds and code commit and reproduces exactly from them, on the same kind of GPU
+and software: the corpora, the trained models (training runs in a deterministic mode), the search
+and the scores. GPU arithmetic that would otherwise vary between runs is made deterministic. A test
+runs a small pair through the whole pipeline and compares a fingerprint of its results with one
+recorded at registration, so any later change to the code can be shown to leave every result
+unchanged.
 
 ## 6. Experimental design
 
@@ -495,12 +499,16 @@ runs, following the pre-registration workshops at NeurIPS (2020 and 2021). In ou
   noise floor measured in a world with no symmetries.
 - **H4:** at each level of divergence, shared-fact accuracy must be shown to stay above half the
   identical-world accuracy; across the richness ladder, the richer world must be shown to lose no
-  more than 10 points of per-fact accuracy.
+  more than 10 points of per-fact accuracy. Where the two worlds differ, each can make entities
+  interchangeable that the other tells apart, so accuracy is scored up to the symmetries of both.
 - **Exploratory:** a zero-pair geometric baseline (Wasserstein Procrustes after Schnaus et al., 2026)
   beside every H2 result; whether the selection score's margin predicts which readings to trust;
   whether per-fact knowledge in the language model predicts per-fact recovery; whether the direction
-  of each exact symmetry's swap follows chance asymmetries in the corpora; and the cipher on every
-  near-symmetry world, as a same-modality comparison.
+  of each exact symmetry's swap follows chance asymmetries in the corpora; where an exact symmetry's
+  choice is made, by varying the data, training and search seeds one at a time; whether editing a
+  corpus to reverse its chance asymmetry reverses the swap (an exact counterfactual, possible
+  because every stage reproduces exactly); and the cipher on every near-symmetry world, as a
+  same-modality comparison.
 
 Full confusion matrices, the objective diagnostic, every control, both observation formats and null
 results are reported.
@@ -668,8 +676,9 @@ met.
 | Outputs | Open-source simulator and renderers, the pre-registration, datasets, trained models, code and a paper, null results included |
 
 **Data and code availability.** All code, configurations, corpus seeds, trained models and alignment
-outputs will be released with the results. Every run can be regenerated from its recorded
-configuration, seeds and code commit.
+outputs will be released with the results, with a manifest of every pair's fingerprint (hashes of
+its corpora, trained models, search outputs and scores). Every run can be regenerated from its
+recorded configuration, seeds and code commit and checked against its fingerprint bit for bit.
 
 **Use of AI tools.** AI tools assisted with code, analysis and drafting; the author takes full
 responsibility for the content.
