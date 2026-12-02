@@ -347,6 +347,8 @@ class FrameModel(nn.Module):
         CUDA graph and replayed: the same operations in the same order, launched as one job
         instead of about 6,000 (entry 82)."""
         if repeat > 1 and not (self.joint is not None and getattr(self, "share_context", False)):
+            if live is not None:
+                live = live.repeat_interleave(repeat, 0)  # one flag per row, as the contexts
             h, repeat = h.repeat_interleave(repeat, 0), 1
         if not (self.joint is not None and getattr(self, "sampler_kernel", False)):
             live = None
