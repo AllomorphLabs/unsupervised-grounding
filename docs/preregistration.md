@@ -362,11 +362,14 @@ stopped early or extended on the basis of its results.
 - **Decoded state** of each held-out sentence (from the selected reading's fit).
 - **Selected reading:** which word names which entity.
 - **Selection scores** of every finalist reading, and of the true reading fitted by the identical
-  procedure (the objective diagnostic). The diagnostic is run on every pair whose selected reading
+  procedure (the objective diagnostic: the four variants, from the same seed or seeds as the
+  selected reading received). The diagnostic is run on every pair whose selected reading
   is not the true reading, where H3 (a″) and (d) need it, and on the first 3 pairs of every
   condition by pair number whatever their result, as a baseline for how close the method's fits
   come to the true reading's when it is right. On a pair whose selected reading is the true reading
-  it would only repeat that reading's fit, so it is not run on the others.
+  it would only repeat that reading's fit, so it is not run on the others. Where the true reading
+  was itself a finalist and received the same seeds, its finalist fit is that fit (every fit
+  reproduces exactly, Section 6.1), so it is used and not repeated.
 - **Language-model measures (H1):** hidden states at sentence ends; next-sentence probabilities.
 - **Screening record:** the rank at which the true reading, and each of its images under the
   world's symmetries and near-symmetries, enter the shortlist and the finalists.
@@ -693,6 +696,18 @@ bound (a stronger cipher solver could do better), and is not itself a test.
   asymmetry between the exchanged entities (their difference in event counts, in each stream), and
   whether the swap direction follows the asymmetries of the two streams: a test of whether the
   coin is tossed by sampling noise in the data rather than by the optimiser.
+- **Where the coin is tossed.** Every source of randomness has its own seed, and every stage
+  reproduces exactly, so they can be varied one at a time. On the first 4 exact-symmetry pairs by
+  pair number, the pair is rerun twice with new training seeds (same corpora) and twice with new
+  search seeds (same trained models). For each exact symmetry, the share of reruns in which the
+  swap changes direction, by kind of reseed, against the across-pair rate of 50%: how much of the
+  symmetric choice is made by the data, by training and by the search. About 50 GPU-hours.
+- **Exact counterfactuals.** On the first 4 exact-symmetry pairs by pair number, the language
+  corpus is regenerated from the same seeds with the two agents' labels exchanged in a fixed share
+  of episodes, chosen to reverse its sampling asymmetry between them, and the models retrained and
+  the search rerun. With everything else reproduced exactly, any change in the agent swap's
+  direction is caused by that edit alone: a causal version of the previous analysis. About 15
+  GPU-hours.
 - **The cipher on every near-symmetry world.** The cipher of Section 5.5 run on the ladder, flow,
   object and intervention worlds, giving a same-modality confusion curve beside the cross-modal one: the
   setting the 2026 identifiability proof covers, extended to near-symmetries.
@@ -816,7 +831,12 @@ reported, and any change would need a new calibration world and a new rehearsal 
   [github.com/AllomorphLabs/unsupervised-grounding](https://github.com/AllomorphLabs/unsupervised-grounding),
   and has been since the project's first commit, so its whole development history, including the
   experiment log of every attempt, can be checked against this document. Corpus seeds, trained
-  models and alignment outputs are released there with the results.
+  models and alignment outputs are released there with the results, with a manifest of every pair's
+  fingerprint (`grounding.runs.fingerprint`: hashes of its corpora, trained weights, search outputs
+  and scores), so that anyone can rerun any pair and check it bit for bit on the same kind of GPU
+  and software. A test runs a small pair through the whole pipeline and compares its fingerprint
+  with one recorded at registration (`tests/runs/test_fingerprint_pipeline.py`); any code change
+  after registration must leave it unchanged, which shows that the change alters no result.
 - **Use of AI tools.** AI tools assisted with code, analysis and drafting; the author takes full
   responsibility for the content.
 - **Departures from the proposal's wording,** each decided before registration: consequences are
