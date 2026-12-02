@@ -1,77 +1,83 @@
 # unsupervised-grounding
 
-**When an AI decodes a language with no dictionary, some mistakes are unavoidable. This project predicts exactly which ones, before the experiment runs, and then checks.**
+**When an AI decodes a language with no dictionary, some mistakes are unavoidable. This project predicts, before the experiment runs, which mistakes those should be, and then checks.**
 
-This repository holds the code for *Predicting the Limits of Unsupervised Grounding*, the first project from [Allomorph](https://allomorphlabs.com), an independent research organisation working on hard, open problems in computer science.
+This repository holds the code for *Predicting the Limits of Unsupervised Grounding*, the first project from [Allomorph](https://allomorphlabs.com), an independent research organisation working on hard, open problems in computer science. It has been public since its first commit, so every step of the work can be checked.
 
 ## The idea
 
-We build a small simulated world and describe it in two ways that never meet: sentences in an invented language, and silent grid "videos". One AI learns only from the sentences, and another only from the videos. We then decode the sentences using what the second AI has learned, with no dictionary and no paired examples. Because we built the world, every answer can be checked against the truth.
+We build a small simulated world and describe it in two ways that never meet: sentences in an invented language, and silent grid "videos". One model learns only from the sentences, and another only from the videos. We then decode the sentences using what the second model has learned, with no dictionary and no paired examples. Because we built the world, every answer can be checked against the truth.
 
-The central prediction is that the mistakes are predictable in advance. Where two things in the world play exactly the same role, like twin characters who do everything together, no amount of pattern-matching can tell them apart. Give one of them a distinctive habit, and the confusion should disappear while nothing else changes. Where two things are only *almost* alike, they should be mixed up some of the time, and more often the closer they are. Testing this gives a precise answer to how much of what words mean can be recovered from patterns alone, and a map of what never can be.
+The central prediction is that the remaining mistakes can be worked out in advance from the world's symmetries. Where two things play exactly the same role, like twin characters who follow the same rules, nothing in the data can tell them apart, so they should be swapped in half of all runs and never otherwise confused. Where two things are only *almost* alike, they should be mixed up some of the time, more often the closer they are. Give one of them a distinctive habit, and its confusion should disappear while nothing else changes. Recent work has proven the exact-symmetry limit for two models of the same kind of data; here the two models see different kinds of data that share only a world, and the near-symmetry prediction is new.
 
-There's an interactive demo of the idea on the website: <https://allomorphlabs.com/research/unsupervised-grounding/>.
+There's an interactive explanation on the website: <https://allomorphlabs.com/research/unsupervised-grounding/>.
 
 ## Status
 
-The pilot is complete. On three independent pairs, aligning the two models with no paired data decodes 59.6% of held-out sentences, on average, into exactly the right world state, against 0.8% for raw word counts. Every attempt, including the ones that failed, is recorded in the [experiment log](docs/alignment-attempts.md).
+**Phase 3 of 5: the method is frozen and the pre-registration is about to be published.**
 
-The first pass of the literature and novelty check is also complete. Two 2026 papers prove and demonstrate the symmetry limit for simpler settings, so the proposal now tests whether it carries over to ours, and adds predictions for near-symmetries and for worlds that only partly overlap.
+- **The method works on data it was not developed on.** Frozen before being run, it decodes 77-81% of held-out sentences into exactly the right world state on two fresh grid-video pairs, and 63-70% on fresh state-vector pairs, against under 1% for the same method with no trained models.
+- **It has been confirmed with pass rules fixed in advance**, including on a pair whose two worlds differ (it leaves the word for the missing object unmatched), and is being checked once on a separately built calibration world, used for nothing else. Calibration pair 0 has passed; pairs 1 and 2 are running.
+- **Every control is built:** co-occurrence and lookup-table baselines, a scrambled world, grammar only, a world with no symmetries, a cipher of a language stream, and a zero-pair geometric baseline (at chance on the development pairs).
 
-Phase 3 is under way: grid video, and the pre-registration. Both observation formats now have their structure found from their own statistics, with nothing hand-written. Told which word is which, the method decodes 37–47% of grid-video frames exactly right; whether its search finds that matching with no hints is being tested.
+The main experiments start once the [pre-registration](docs/preregistration.md) is published on OSF. Every attempt, including the ones that failed, is recorded in the [experiment log](docs/alignment-attempts.md).
+
+## Documents
+
+- **[Pre-registration](docs/preregistration.md)**: the hypotheses, worlds, conditions, sample sizes, the frozen method and every test, fixed before the main experiments run.
+- **[Research proposal](docs/proposal.md)**: the question, background, design and preliminary results. Also as a Word document: [predicting-the-limits-of-unsupervised-grounding.docx](https://allomorphlabs.com/proposals/predicting-the-limits-of-unsupervised-grounding.docx).
+- **[Experiment log](docs/alignment-attempts.md)**: every alignment attempt, in plain language: why it was tried, what was done, what happened and what it means.
+- **[Technical decisions](docs/technical-decisions.md)**: the engineering choices behind the code, and the reasons for each.
+- **[Literature review](docs/literature-review.md)**: the novelty check, with every source, how much of it was read and what it means for the design.
 
 ## Running the code
 
-You need [uv](https://docs.astral.sh/uv/), which installs the right Python version (3.15) and every dependency for you:
+You need [uv](https://docs.astral.sh/uv/), which installs the right Python version (3.15) and every dependency:
 
 ```
 uv sync
 uv run pytest
 ```
 
-To build the pilot's paired data streams (written to `runs/`):
+**One grid-video pair with the frozen method**, in a world derived from the pilot (the main worlds are not run until the pre-registration is published). Times are for one consumer laptop GPU.
 
 ```
-uv run python -m grounding.data.make configs/pilot.yaml --pairs 0-9
+# Generate the two independent streams (written to runs/), then redraw the frames from their facts.
+uv run python -m grounding.data.make configs/pilot-grid-lured.yaml --pairs 5
+uv run python -m grounding.data.facts runs/pilot-grid-lured/pair-005 runs/pilot-grid-facts/pair-005
+
+# Train each model from scratch on its own stream: about an hour, and a few minutes.
+uv run python -m grounding.models.train runs/pilot-grid-facts/pair-005 --stream lang --config configs/lang-50k-steps.yaml --out runs/pilot-grid-facts/pair-005/models/lang-ps
+uv run python -m grounding.models.train runs/pilot-grid-facts/pair-005 --stream obs --config configs/grid-frame-model.yaml --out runs/pilot-grid-facts/pair-005/models/obs-joint
+
+# Align the two with no paired data (about 4-6 hours), then score against the hidden truth.
+uv run python -m grounding.align.decipher runs/pilot-grid-facts/pair-005 --config configs/grid-frozen-v2.yaml --name frozen-v2
+uv run python -m grounding.analysis.score runs/pilot-grid-facts/pair-005 --kind decipher --name frozen-v2
 ```
 
-To train a pair's language and observation models (up to an hour and 10 minutes on a GPU):
+Every run records its configuration, seeds and code commit, and reproduces exactly from them.
+
+**The controls and measures**, each from its own command:
 
 ```
-uv run python -m grounding.models.train runs/pilot/pair-000 --stream lang --out runs/pilot/pair-000/models/lang-ps
-uv run python -m grounding.models.train runs/pilot/pair-000 --stream obs --out runs/pilot/pair-000/models/obs-joint
+# The cipher control (minutes, CPU only).
+uv run python -m grounding.align.cipher configs/pilot-lured.yaml --pair 0
+
+# The zero-pair geometric baseline, and its score.
+uv run python -m grounding.align.run runs/pilot-grid-facts/pair-005 --kind model --config configs/zero-pair-frozen.yaml --name zero-pair
+uv run python -m grounding.analysis.score runs/pilot-grid-facts/pair-005 --kind model --config configs/zero-pair-frozen.yaml --name zero-pair
+
+# H1: does the language model encode the world? (state probes, the continuation test, consequences)
+uv run python -m grounding.analysis.h1 runs/pilot-grid-facts/pair-005 --lang-model lang-ps
 ```
 
-To align a pair's two models (decipherment, about 80 minutes on a GPU) and score the result against the ground truth:
-
-```
-uv run python -m grounding.align.decipher runs/pilot/pair-000
-uv run python -m grounding.analysis.score runs/pilot/pair-000 --kind decipher
-```
-
-The earlier representation-matching aligner and the co-occurrence baseline are still available through `grounding.align.run` (`--kind model` and `--kind raw`).
-
-Grid video, the proposal's main observation condition, is in progress (phase 3). The same steps work on a grid pair, with the frame structure and the words' kinds found from each stream alone:
-
-```
-uv run python -m grounding.data.make configs/pilot-grid.yaml --pairs 0
-uv run python -m grounding.models.train runs/pilot-grid/pair-000 --stream obs --config configs/pilot-grid-models.yaml --out runs/pilot-grid/pair-000/models/obs-joint
-uv run python -m grounding.align.decipher runs/pilot-grid/pair-000 --config configs/pilot-grid-decipher.yaml
-```
-
-## Documents
-
-- **[The full proposal](docs/proposal.md)**: hypotheses, experimental design, controls, analysis plan and work plan.
-- The same proposal as a Word document: [allomorphlabs.com/proposals/predicting-the-limits-of-unsupervised-grounding.docx](https://allomorphlabs.com/proposals/predicting-the-limits-of-unsupervised-grounding.docx)
-- **[Technical decisions](docs/technical-decisions.md)**: the engineering choices behind the code, such as language, tooling and how the invented language is split into tokens, and the reasons for each.
-- **[Experiment log](docs/alignment-attempts.md)**: every alignment attempt in the pilot, in plain language: why it was tried, what was done, what happened and what it means.
-- **[Literature review](docs/literature-review.md)**: the novelty check, with every source found, how much of it was read and what it means for the design.
+Scoring reads each pair's hidden ground truth, which the training and alignment code never touch. It refuses to analyse a main condition until the pre-registration is published.
 
 ## Principles
 
 - **Pre-registered.** Predictions, thresholds and tests are published before the main experiments run.
-- **Open.** The simulator, renderers, datasets, trained models and results will be published here, including null results.
-- **From scratch.** No pretrained weights or tokenisers are used, so nothing outside the experiment can leak into it.
+- **Open.** The code has been public since the first commit. The simulator, renderers, datasets, trained models and results, null results included, will be published here.
+- **From scratch.** No pretrained weights or tokenisers are used, so nothing outside the experiment can leak into it, and no word of the invented language resembles English.
 
 ## Credits
 
