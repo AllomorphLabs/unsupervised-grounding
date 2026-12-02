@@ -116,6 +116,18 @@ def smooth(fit, b, F: torch.Tensor, k: int) -> torch.Tensor:
                 chunk = torch.cat([chunk, chunk[:1].expand(M - len(chunk), d)])
             ctx.append(D.fm.context(chunk[:, None])[:, 0])
         ctx = torch.cat(ctx)[: len(prev)].reshape(Tm - 1, Be, S, -1)
+    # Counted frames (the control): each pair's transition probability is a lookup per row,
+    # the same whatever the rows around it, so they are found for many steps at a time.
+    counted = os.environ.get("GROUNDING_SMOOTH_FAST") == "1" and not hasattr(D.fm, "backbone")
+    if counted:
+        lpn = []
+        per = max(1, 120_000 // (Be * S * S))  # steps a chunk
+        for t0 in range(1, Tm, per):
+            ts = range(t0, min(Tm, t0 + per))
+            Pc = torch.cat([G[:, t - 1][:, :, None].expand(Be, S, S, d).reshape(-1, d) for t in ts])
+            Cc = torch.cat([G[:, t][:, None, :].expand(Be, S, S, d).reshape(-1, d) for t in ts])
+            lpn.append(D.fm.log_prob_next(D.fm.context(Pc[:, None])[:, 0], Cc))
+        lpn = torch.cat(lpn).reshape(Tm - 1, -1)
     alphas = [lz[:, 0] + logok[:, 0]]
     psis = []
     for t in range(1, Tm):
@@ -130,7 +142,8 @@ def smooth(fit, b, F: torch.Tensor, k: int) -> torch.Tensor:
             h = ctx[t - 1][:, :, None].expand(Be, S, S, w).reshape(-1, w)
         else:
             h = D.fm.context(P[:, None])[:, 0]
-        lt = torch.where(moved, log_move + D.fm.log_prob_next(h, C), torch.full_like(ew, log_q))
+        lpc = lpn[t - 1] if counted else D.fm.log_prob_next(h, C)
+        lt = torch.where(moved, log_move + lpc, torch.full_like(ew, log_q))
         lp = (torch.log(ew.clamp(min=1e-30)) + lt).reshape(Be, S, S)
         lp = lp + lz[:, t][:, None, :] + logok[:, t][:, None, :]
         lp = torch.where(b.real[t][:, None, None], lp, eye)
