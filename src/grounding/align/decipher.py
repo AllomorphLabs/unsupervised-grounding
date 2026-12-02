@@ -772,6 +772,14 @@ class Fit:
         # for the GPU at every step). The numbers are the same.
         q_real, q_one = torch.tensor(D.q, device=dev), torch.tensor(1.0, device=dev)
         no_actor = torch.full((R,), D.V, device=dev)
+        # Resampling copies only what has been written (``align.resample``; decision 32), into
+        # second buffers swapped with the first at every step. Off until checked bit for bit.
+        prefix_on = os.environ.get("GROUNDING_RESAMPLE_PREFIX") == "1" and hist.is_cuda
+        if prefix_on:
+            from grounding.align.resample import gather_prefix
+
+            hist2, traj2 = torch.zeros_like(hist), torch.zeros_like(traj)
+            cache2 = [[torch.zeros_like(K), torch.zeros_like(V)] for K, V in cache] if inc else None
         all_moved = torch.ones(R * M, dtype=torch.bool, device=dev)
         ep_m = ep.repeat_interleave(M, 0)  # the episode of each candidate
         edits_on = cfg.edit_proposals and hasattr(D, "edits")
@@ -926,9 +934,23 @@ class Fit:
             if recent_on:
                 last_prev = torch.where(mv[:, None], cur, last_prev)[src]
                 u_last = torch.where(mv[:, None], u_cur, u_last)[src]
-            hist, L, traj, moved_t = hist[src], L[src], traj[src], moved_t[src]
+            if prefix_on:
+                # Positions past the step reached are zero in both buffers (see resample).
+                P = min(D.ctx, t + 1)
+                gather_prefix(hist, src, hist2, P)
+                gather_prefix(traj, src, traj2, t + 1)
+                hist, hist2, traj, traj2 = hist2, hist, traj2, traj
+                L, moved_t = L[src], moved_t[src]
+            else:
+                hist, L, traj, moved_t = hist[src], L[src], traj[src], moved_t[src]
             if inc:
-                cache = [[K[src], V[src]] for K, V in cache]
+                if prefix_on:
+                    for (K, V), (K2, V2) in zip(cache, cache2, strict=True):
+                        gather_prefix(K, src, K2, P)
+                        gather_prefix(V, src, V2, P)
+                    cache, cache2 = cache2, cache
+                else:
+                    cache = [[K[src], V[src]] for K, V in cache]
                 h = h[src]
                 idx = torch.nonzero(mv[src]).flatten()
                 if len(idx):
