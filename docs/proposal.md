@@ -14,13 +14,14 @@ The confirmatory tests are fixed in the accompanying [pre-registration](preregis
 When a machine works out what an unknown language means without a dictionary, some mistakes are
 unavoidable. If two things in the world behave in exactly the same way, nothing in the data says
 which word names which, and the best any method can do is guess. This project predicts, before the
-experiment runs, exactly which mistakes must happen, and then checks.
+experiment runs, which mistakes should be unavoidable, and then checks whether they are.
 
 We build a small simulated world with agents, objects and places, and generate two kinds of data
 about it that never overlap: descriptions in an invented language, and silent pixel-grid recordings.
 One model learns from each. We then decode the language using only what the recording model knows,
 with no translated examples, and score every answer against the simulator's ground truth. In
-pilot work the decoding already recovers 60-80% of new sentences exactly. The question now is
+pilot work, on data held back from development, the decoding recovers 63-81% of new sentences
+exactly. The question now is
 whether its remaining errors are the ones the world's symmetries force, whether near-symmetries are
 confused in proportion to how nearly they hold, and how decoding degrades when the two data sources
 describe partly different worlds. The answer bears on an old question, how much of meaning can be
@@ -50,7 +51,7 @@ often the more nearly they hold; and each confusion disappears when its symmetry
 registered amount. We also measure how alignment degrades when each stream describes things the
 other lacks, a case left open by the theory of unsupervised translation (Goldwasser et al., 2023).
 
-Pilot work shows that the alignment works: on fresh pairs of models it decodes 63-70% of held-out
+Pilot work suggests the approach is feasible: on fresh pairs of models it decodes 63-70% of held-out
 sentences into exactly the right world state from state-vector observations, and 77-81% from grid
 video, against under 1% for the same method without the trained models.
 
@@ -172,8 +173,9 @@ conditions under which the result holds.
 **Novelty.** The exact-symmetry part of H3 tests whether a limit proven for two models of the same
 data, and for joint-embedding models across modalities up to a rotation, carries over to next-step
 predictors of two modalities that share only a world, with symmetries defined by dynamics. The
-graded part, which predicts how often near-symmetries are confused from quantities computed before
-training, has no precedent we know of. H4's partial-overlap case is the second new test.
+graded part predicts how often near-symmetries are confused from quantities computed before
+training; we are not aware of prior work that makes or tests this kind of prediction. H4's
+partial-overlap case is, as far as we know, also untested: the theory it comes from leaves it open.
 
 ## 4. Meaning up to symmetry
 
@@ -483,13 +485,14 @@ form; 65.8%). The final check on the calibration world is reported in the pre-re
 
 ### 8.3 Lessons that shaped the design
 
-- **Matching representations directly fails.** Aligning the two models' internal representations
+- **Matching representations directly fails in these worlds.** Aligning the two models' internal representations
   by their overall geometry, adversarially (in the style of vec2vec; Jha et al., 2025), by quadratic
   assignment (Schnaus et al., 2025) or by Wasserstein Procrustes (after Schnaus et al., 2026), stays
   at chance in these worlds. A single moment does not reveal which places are next to which, so
   many wrong mappings fit the static picture as well as the true one. What identifies the mapping
   is the dynamics, which decipherment uses directly.
-- **Symmetries appear where predicted.** In a pilot-derived world the method confused near-symmetries
+- **Early signs that symmetries shape the errors.** These are a handful of observations, not a
+  test, but they motivate one. In a pilot-derived world the method confused near-symmetries
   with violation rates of 3-5% and rejected those of 25% or more. On the calibration world, three
   of the six finalists were images of the true reading under the world's symmetries, and the search
   chose among them by fit quality alone.

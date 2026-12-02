@@ -116,7 +116,9 @@ Each symmetry is broken by one switch, leaving the other two exact (v = 0):
 | Intervention 3 | weight 5 | agent swap | 16.7% | 0.1341 |
 
 The registered threshold for the interventions is a violation rate of 10%: intervention 1 lies
-below it, interventions 2 and 3 above.
+below it, interventions 2 and 3 above. Why 10%: in a pilot-derived world the method confused
+near-symmetries with violation rates of 3-5% and resolved those of 25% or more, so 10% lies between
+the two, with one level on each side and one near it.
 
 **Noise-floor world.** The base world with agent A preferring the ford (weight 3), both agents
 preferring the meadow (weight 3), and object-specific rates of being taken (1, 3, 9, 27) and dropped
@@ -347,11 +349,23 @@ told apart, distinction the share of different-state pairs told apart, and the c
 their mean. It is compared with the scrambled-world control's by a one-sided permutation test,
 minimum difference 10 points.
 
+**Why these numbers.** The 10-point minimum difference is the smallest gap treated as meaningful for
+a measure scored out of 100, fixed before any H1 measure was computed on a main-world model. The
+sample counts set the sampling error of each rate: with 10,000 scored sentence ends a probe's
+accuracy has a standard error of at most 0.5 points, with 2,000 drops the consequence accuracy below 1.2
+points, and with 1,000 pairs of each kind compression and distinction below 1.6 points, each well
+inside the 10-point margin. The 0.1 threshold on total variation is a round value fixed in advance,
+not tuned on any model: two next-sentence distributions that differ by less than a tenth of their
+mass are treated as the same.
+
 ### 5.2 H2
 
 Accuracy up to symmetry on held-out sentences is compared, per condition, with the stronger of the
 co-occurrence baseline and the scrambled-world control, by a one-sided permutation test across
-independent pairs with a minimum effect of 20 points, Holm-corrected across conditions.
+independent pairs with a minimum effect of 20 points, Holm-corrected across conditions. Why 20 points:
+on every pair where both have been run, the method beat the co-occurrence control by 43 to 80 points; 20
+points is under half the smallest of those gaps, so a method that worked as it has would pass, and a
+small, practically meaningless advantage would not.
 
 ### 5.3 H3
 
@@ -385,7 +399,10 @@ confusion is compared descriptively, not tested.
 **(c) Interventions.** Above the registered threshold (violation rate 10%; interventions 2 and 3),
 the agent swap rate must fall below 10% (one-sided exact binomial test), and the mirror and object
 confusion rates must stay within ±15 points of the base world's (two one-sided tests). Below it
-(intervention 1), the agent swap is tested as a near-symmetry, as in (b).
+(intervention 1), the agent swap is tested as a near-symmetry, as in (b). Why these values: a swap
+rate below 10% means the broken symmetry is resolved the right way in at least 9 pairs in 10; the
+±15-point bounds are the same width as the exact-symmetry bounds (35-65%, 15 points either side of
+50%), so "unchanged" means the same here as there.
 
 **(d) Overall.** Model-attributable confusions above the noise floor are compared with those
 predicted by the computed symmetries and near-symmetries, by agreement between the predicted and
