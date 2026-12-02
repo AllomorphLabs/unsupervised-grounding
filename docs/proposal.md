@@ -362,6 +362,7 @@ would otherwise vary between runs is made deterministic.
 | Noise floor | grid video | every entity told apart | H3 noise floor |
 | Overlap sweep | grid video | 4 levels, from identical worlds to worlds each lacking an event the other has | H4 |
 | H1 checks | language only | base, scrambled, grammar-only | H1 |
+| Scrambled-world control | grid video | scrambled world | H2 control |
 
 The unit of analysis is an independent pair: one independently sampled corpus pair, one trained
 model pair and its alignment. Sample sizes are set by power analyses in the pre-registration (132

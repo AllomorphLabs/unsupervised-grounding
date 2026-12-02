@@ -6,9 +6,8 @@ Pre-registration · Version 1 (final draft) · 2 December 2026
 
 *To be registered on the Open Science Framework before any main condition runs, with the code
 commit it names tagged `prereg-v1` in the project repository. The study's rationale and design are
-set out in the accompanying [research proposal](proposal.md). Items marked [TBD] await the
-results of the calibration check (Section 6.4), the final commit and one decision on the
-scrambled-world control (Section 2.4).*
+set out in the accompanying [research proposal](proposal.md). Items marked [TBD] await only the
+results of the calibration check (Section 6.4) and the final commit.*
 
 ## 1. Study information
 
@@ -34,7 +33,9 @@ from the language model more accurately than from a model of the grammar-only co
 model's predictions of causal consequences and its continuations distinguish world states better
 than those of a model of the scrambled-world control. *Falsified if* state probes do no better than
 on the grammar-only control, or the consequence measure and the continuation test do no better than
-on the scrambled-world control.
+on the scrambled-world control. The two scrambled-world measures are two views of one property,
+knowledge of the world's dynamics, so H1 is falsified if the state probes fail, or if both of them
+fail; each is reported separately.
 
 **H2. The two models can be aligned with no paired data.** *Prediction:* accuracy up to symmetry on
 held-out sentences exceeds both the co-occurrence baseline and the scrambled-world control by at
@@ -171,11 +172,12 @@ rendering commutes with every relabelling.
 | Noise floor | grid video | noise-floor world | 10 | H3 (d) |
 | Overlap sweep | grid video | levels 1-4 | 10 per level | H4 |
 | H1 checks | language models | base, scrambled, grammar-only | 10 each | H1 |
+| Scrambled-world control | grid video | scrambled world | 10 | H2 control |
 | Cipher | language only | base | 10 | reference for H3 |
 | Calibration | grid video | calibration world | 3 | method check (not a test) |
 
 The co-occurrence control runs on every pair of every condition. The scrambled-world control's
-alignment runs on [TBD: number and observation format of pairs]. The lookup-table control runs on 5 ladder pairs and 5
+alignment runs on 10 grid-video pairs. The lookup-table control runs on 5 ladder pairs and 5
 exact-symmetry pairs, enough to report what the learned world model adds; it is not part of any test.
 
 ### 2.5 Randomisation
@@ -355,10 +357,15 @@ do not differ between those worlds (pooled only if it does not reject at α = 0.
 equivalence test if the pooled count reaches the required power, otherwise reported as supporting
 evidence.
 
-**(b) Near-symmetries.** The rank correlation between violation rate and confusion rate across the
-four ladder levels is tested one-sided in the registered direction (confusion falls as violation
-rate rises), with confusion measured both within pairs and across pairs. The same test is run with
-symmetry cost, and the two predictors are compared.
+**(b) Near-symmetries.** Spearman's rank correlation between the violation rate of a pair's ladder
+level and the pair's confusion, with the 80 ladder pairs as units, is tested one-sided in the
+registered direction (confusion falls as violation rate rises) by a permutation test of level
+labels across pairs. It is run twice, with confusion measured within pairs (the share of held-out
+sentences decoded to the mirrored state) and across pairs (whether the pair's selected reading is
+the mirrored one); the prediction is supported if either is significant after Holm correction
+across the two. The ladder's symmetry costs fall in the same order as its violation rates, so on
+the ladder the two predictors give identical rank tests; how well each predicts the size of the
+confusion is compared descriptively, not tested.
 
 **(c) Interventions.** Above the registered threshold (violation rate 10%; interventions 2 and 3),
 the agent swap rate must fall below 10% (one-sided exact binomial test), and the mirror and object
@@ -393,7 +400,9 @@ and is not itself a test.
   both one-sided tests reject.
 - **Failed runs.** A run fails only if training breaks down: non-finite values, or a model whose
   validation loss never beats a unigram baseline. A failed pair is replaced by one with a fresh seed,
-  up to 20% of a condition's pairs, and every replacement is reported. No pair is excluded for poor
+  up to 20% of a condition's pairs, and every replacement is reported. If more than 20% fail, the
+  condition is reported as having failed to train and its tests are not run under the registered
+  procedure; any rerun after a fix is reported as a deviation. No pair is excluded for poor
   alignment or for failing H1.
 - **If H1 fails overall,** the study scales up the model or the world rather than stopping; results
   under the registered design are reported alongside.
