@@ -798,7 +798,7 @@ class Fit:
                 e_stay = self.emit_words(
                     tok[t], cur, cur, no, no_actor, views=(u_cur, u_cur), rows=ep, focus=focus
                 )
-            cand = D.fm.sample_next(h.repeat_interleave(M, 0), gen)
+            cand = D.fm.sample_next(h, gen, repeat=M)
             ok_c = D.valid(cand)
             aw = D.actor_word(cand, self.places_t)
             u_cand = D.view(cand)

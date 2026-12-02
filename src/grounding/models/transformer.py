@@ -309,25 +309,40 @@ class FrameModel(nn.Module):
 
     @torch.no_grad()
     def sample_next(
-        self, h: torch.Tensor, generator: torch.Generator | None = None
+        self, h: torch.Tensor, generator: torch.Generator | None = None, repeat: int = 1
     ) -> torch.Tensor:
-        """One next frame per context ``h`` (shape ``(n, width)``).
+        """One next frame per context ``h`` (shape ``(n, width)``); with ``repeat``, that many
+        next frames per context, in the order of ``h.repeat_interleave(repeat, 0)``.
+
+        With ``share_context`` set, the context's projections are computed once per context and
+        repeated, instead of being computed for every repeated row (decision 32; only exact if
+        the matrix products give each row the same result whatever the number of rows, which
+        ``scripts/diagnostics/filter_options_exact.py`` checks). Otherwise the contexts are
+        repeated first, as before.
 
         With ``use_graph`` set and ``h`` on a GPU, the value-by-value loop is recorded once as a
         CUDA graph and replayed: the same operations in the same order, launched as one job
         instead of about 6,000 (entry 82)."""
+        if repeat > 1 and not (self.joint is not None and getattr(self, "share_context", False)):
+            h, repeat = h.repeat_interleave(repeat, 0), 1
         if self.joint is not None and h.is_cuda and getattr(self, "use_graph", False):
-            return self._sample_graph(h, generator)
-        return self._sample_eager(h, generator)
+            return self._sample_graph(h, generator, repeat)
+        return self._sample_eager(h, generator, repeat)
 
-    def _sample_graph(self, h: torch.Tensor, generator: torch.Generator | None):
+    def _contexts(self, h: torch.Tensor, repeat: int):
+        """The joint head's three context projections, one row per sampled frame."""
+        j = self.joint
+        c = (j.c1(h), j.c2(h), j.co(h))
+        return c if repeat == 1 else tuple(x.repeat_interleave(repeat, 0) for x in c)
+
+    def _sample_graph(self, h: torch.Tensor, generator: torch.Generator | None, repeat: int = 1):
         if generator is None:
             generator = torch.cuda.default_generators[h.device.index or 0]
         self._sample_plan()  # built outside the recording: building it waits for the GPU
         order = getattr(self, "sampler_order", "plain")
         if order == "degree":
             self._sorted_plan()
-        key = (h.shape, h.device, id(generator), order)
+        key = (h.shape, h.device, id(generator), order, repeat)
         graphs = self.__dict__.setdefault("_graphs", {})
         if key not in graphs:
             graphs.clear()  # one generator at a time: a fit makes a new one for each pass
@@ -338,29 +353,33 @@ class FrameModel(nn.Module):
             side = torch.cuda.Stream(device=h.device)
             side.wait_stream(torch.cuda.current_stream(h.device))
             with torch.cuda.stream(side):
-                self._sample_eager(static_h, spare)
+                self._sample_eager(static_h, spare, repeat)
             torch.cuda.current_stream(h.device).wait_stream(side)
             graph = torch.cuda.CUDAGraph()
             with torch.cuda.graph(graph):
-                static_x = self._sample_eager(static_h, generator)
+                static_x = self._sample_eager(static_h, generator, repeat)
             graphs[key] = (graph, static_h, static_x)
         graph, static_h, static_x = graphs[key]
         static_h.copy_(h)
         graph.replay()
         return static_x.clone()
 
-    def _sample_eager(self, h: torch.Tensor, generator: torch.Generator | None) -> torch.Tensor:
+    def _sample_eager(
+        self, h: torch.Tensor, generator: torch.Generator | None, repeat: int = 1
+    ) -> torch.Tensor:
         if self.joint is not None and getattr(self, "sampler_order", "plain") == "degree":
+            if repeat > 1:
+                h = h.repeat_interleave(repeat, 0)
             return self._sample_sorted(h, generator)
         if self.joint is not None and h.is_cuda and getattr(self, "sampler_fused", False):
-            return self._sample_fused(h, generator)
-        n = h.shape[0]
+            return self._sample_fused(h, generator, repeat)
+        n = h.shape[0] * repeat
         x = torch.zeros(n, self.frame_size, device=h.device)
         if self.joint is None:
             p = torch.sigmoid(self.head(h))
             return (torch.rand(p.shape, device=h.device, generator=generator) < p).float()
         j = self.joint
-        c1, c2, co = j.c1(h), j.c2(h), j.co(h)  # the context's part, the same for every value
+        c1, c2, co = self._contexts(h, repeat)  # the context's part, the same for every value
         plan, wo = self._sample_plan()
         a1 = torch.zeros(n, j.l1.weight.shape[0], device=h.device)
         a2 = torch.zeros(n, j.l2.weight.shape[0], device=h.device)
@@ -376,7 +395,9 @@ class FrameModel(nn.Module):
             ).float()
         return x
 
-    def _sample_fused(self, h: torch.Tensor, generator: torch.Generator | None) -> torch.Tensor:
+    def _sample_fused(
+        self, h: torch.Tensor, generator: torch.Generator | None, repeat: int = 1
+    ) -> torch.Tensor:
         """``_sample_eager``'s plain loop with its element-wise chains fused (decision 32): each
         hidden unit's adds and GELU in one GPU kernel, and each value's adds, sigmoid, comparison
         with its random draw and conversion to 0 or 1 in another. The same operations in the same
@@ -384,10 +405,10 @@ class FrameModel(nn.Module):
         sample is bit for bit the same (``scripts/diagnostics/sampler_fused_exact.py``); about
         half as many kernels per value."""
         k = _sampler_kernels()
-        n = h.shape[0]
+        n = h.shape[0] * repeat
         x = torch.zeros(n, self.frame_size, device=h.device)
         j = self.joint
-        c1, c2, co = j.c1(h), j.c2(h), j.co(h)
+        c1, c2, co = self._contexts(h, repeat)
         plan, wo = self._sample_plan()
         a1 = torch.zeros(n, j.l1.weight.shape[0], device=h.device)
         a2 = torch.zeros(n, j.l2.weight.shape[0], device=h.device)
