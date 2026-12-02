@@ -10,8 +10,8 @@ block and used for all 8 rows.
 At each value, three phases form each sum split across threads exactly as the GPU's matrix
 library splits it for the plain sampler's products (see ``sampler_kernel``):
 
-1. frame x first layer: per row and new unit, running fused multiply-add sums over the frame
-   values before ``SPLIT1`` and from it on, then added (``SPLIT1`` = the frame size: one sum);
+1. frame x first layer: per row and new unit, running fused multiply-add sums over the frame's
+   two halves (``split1``), then added;
 2. first x second layer: per row, new unit and slice (terms dealt to 4 slices in runs of 8), a
    running fused multiply-add sum in index order; combined as ``(s0 + s1) + (s2 + s3)``;
 3. second layer x output: per row and lane (term ``k`` to lane ``k % 8``), likewise; combined by
@@ -31,7 +31,13 @@ import torch
 ROWS = 8
 THREADS = 256
 TILE = 128  # weight terms staged at a time
-SPLIT1 = 120  # the first product's split point (frame values); see the module docstring
+# The first product's split point: the library sums the frame's two halves separately
+# (``ampere_sgemm_32x128_tn``; found by ``gemm_order_search.py`` for 240 values).
+
+
+def split1(d: int) -> int:
+    return (d + 1) // 2
+
 
 SRC = r"""
 #define ROWS 8
@@ -332,7 +338,7 @@ def sample_kernel(fm, h: torch.Tensor, generator, repeat: int = 1, debug: bool =
             H,
             int(debug),
             use,
-            min(SPLIT1, d),
+            split1(d),
         ],
         shared_mem=_shared_bytes(d, H),
     )

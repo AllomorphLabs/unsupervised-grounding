@@ -13,8 +13,8 @@ units and the logit, reading only the columns whose weights are not zero, each s
 warps exactly as the GPU's matrix library splits it for the plain sampler's products
 (``scripts/diagnostics/gemm_order_probe.py``, ``gemm_order_search.py``):
 
-- frame x first layer (``sgemm_32x128_tn``): two chunks, values 0-127 and 128 onwards, each a
-  running fused multiply-add sum, the chunk sums then added;
+- frame x first layer (``sgemm_32x128_tn``): the frame's two halves, each a running fused
+  multiply-add sum, the two sums then added;
 - first x second layer (``sgemm_32x32_sliced1x4``): 4 slices, terms dealt in runs of 8 (term ``k``
   to slice ``(k // 8) % 4``), each a running fused multiply-add sum, combined as
   ``(s0 + s1) + (s2 + s3)``;
@@ -45,7 +45,8 @@ __device__ __forceinline__ float gelu(float s) {
 extern "C" __global__ void layer1(const float* __restrict__ XT, const float* __restrict__ W1,
                                   const float* __restrict__ B1, const float* __restrict__ C1T,
                                   const int* __restrict__ G1, const int* __restrict__ LIVE,
-                                  float* __restrict__ A1T, int n, int D, int v, int use_live) {
+                                  float* __restrict__ A1T, int n, int D, int v, int use_live,
+                                  int split) {
     __shared__ float part[16][32];
     int lane = threadIdx.x, w = threadIdx.y;
     int row = blockIdx.x * 32 + lane;
@@ -55,7 +56,7 @@ extern "C" __global__ void layer1(const float* __restrict__ XT, const float* __r
     bool ok = row < n && u >= 0 && !(use_live && !LIVE[row]);
     float acc = 0.0f;
     if (ok) {
-        int k0 = chunk ? 128 : 0, k1 = chunk ? v : min(v, 128);
+        int k0 = chunk ? split : 0, k1 = chunk ? v : min(v, split);
         const float* wr = W1 + (long)u * D;
         for (int k = k0; k < k1; ++k) {
             float xv = XT[(long)k * n + row];
@@ -167,7 +168,7 @@ def kernel_plan(fm) -> dict:
     plan, wo = fm._sample_plan()
     d, H = fm.frame_size, j.l1.weight.shape[0]
     if d > 256:
-        raise ValueError("the sampler kernels' first product is split at 128 for frames up to 256")
+        raise ValueError("the sampler kernels hold frames of up to 256 values")
     G1 = torch.full((d, 8), -1, dtype=torch.int32)
     G2 = torch.full((d, 8), -1, dtype=torch.int32)
     W2 = (j.l2.weight * j.l2.mask).contiguous()
@@ -230,7 +231,7 @@ def sample_kernel(fm, h: torch.Tensor, generator, repeat: int = 1, debug: bool =
         k["layer1"](
             grid=grid,
             block=b1,
-            args=[XT, kp["W1"], kp["B1"], C1T, kp["G1"], L, A1T, n, d, v, use],
+            args=[XT, kp["W1"], kp["B1"], C1T, kp["G1"], L, A1T, n, d, v, use, (d + 1) // 2],
         )
         k["layer2"](
             grid=grid,
