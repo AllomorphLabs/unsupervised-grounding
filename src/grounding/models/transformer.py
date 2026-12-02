@@ -371,6 +371,8 @@ class FrameModel(nn.Module):
         if getattr(self, "sampler_kernel", False):
             if self.sampler_kernel == 4:
                 from grounding.models.sampler_kernel4 import _kernel, kernel_plan
+            elif self.sampler_kernel == 5:
+                from grounding.models.sampler_kernel5 import _kernel, kernel_plan
             else:
                 from grounding.models.sampler_kernel import _kernel, kernel_plan
 
@@ -414,6 +416,8 @@ class FrameModel(nn.Module):
         if self.joint is not None and h.is_cuda and getattr(self, "sampler_kernel", False):
             if self.sampler_kernel == 4:  # the on-chip version (sampler_kernel4)
                 from grounding.models.sampler_kernel4 import sample_kernel
+            elif self.sampler_kernel == 5:  # the persistent version (sampler_kernel5)
+                from grounding.models.sampler_kernel5 import sample_kernel
             else:
                 from grounding.models.sampler_kernel import sample_kernel
 

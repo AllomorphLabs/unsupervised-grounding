@@ -21,14 +21,14 @@ import torch
 import torch.nn.functional as F
 
 from grounding.data.load import load_obs
-from grounding.models import sampler_kernel, sampler_kernel4
+from grounding.models import sampler_kernel, sampler_kernel4, sampler_kernel5
 from grounding.models.train import load_model
 
 R = Path(__file__).resolve().parents[2]
-pair = Path(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1] not in ("3", "4") else None
+pair = Path(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1] not in ("3", "4", "5") else None
 pair = pair or R / "runs/pilot-grid-facts/pair-001"
-version = 4 if "4" in sys.argv[1:] else 3  # which kernel: sampler_kernel (3) or sampler_kernel4
-sample_kernel = (sampler_kernel4 if version == 4 else sampler_kernel).sample_kernel
+version = next((int(a) for a in sys.argv[1:] if a in ("3", "4", "5")), 3)  # which kernel
+sample_kernel = {3: sampler_kernel, 4: sampler_kernel4, 5: sampler_kernel5}[version].sample_kernel
 fm = load_model(pair / "models/obs-joint", "cuda")
 fm.eval()
 j = fm.joint
