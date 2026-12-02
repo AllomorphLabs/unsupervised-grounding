@@ -6,6 +6,7 @@ from grounding.align.cipher import (
     CipherConfig,
     bigram,
     make_cipher_pair,
+    ngram,
     run_cipher,
     score,
     sentences,
@@ -67,3 +68,16 @@ def test_decipherment_recovers_most_of_the_stream():
     assert out["result"]["sentences_up_to_symmetry"] > 0.5
     assert out["held_out_episodes"] == round(CFG.held_out * CFG.episodes)
     assert np.isfinite(best)
+
+
+def test_the_trigram_is_a_proper_chain_and_order_2_is_the_bigram():
+    pair = make_cipher_pair(tiny(), CORPUS, CFG, 0)
+    v = len(pair.words)
+    lm = ngram(pair.plain, v, CFG)
+    assert np.isclose(lm.start.sum(), 1)
+    rows = lm.trans.sum(1)
+    assert np.allclose(rows[rows > 0], 1)
+    assert len(lm.start) > v  # pairs of tokens, not tokens
+    two = ngram(pair.plain, v, CipherConfig(order=2))
+    start, trans = bigram(pair.plain, v, CFG.smooth)
+    assert np.array_equal(two.trans, trans) and np.array_equal(two.cur, np.arange(v))

@@ -3467,3 +3467,28 @@ trained models, none tuned on or looked at.
   finalist 3, the agents swapped (64.4%, 48.88). The other three decode 1-6%. So three of the four
   readings related by the world's symmetries reached the finalists, and the search chose among
   them by fit quality, with nothing to prefer one over another but chance.
+
+**120. The cipher control, finished: a trigram model, held-out sentences, and every sentence right up to symmetry on both lured-world pairs.**
+- *Why:* with Shane (2 December): keep an n-gram model rather than a trained language model
+  (decision 27 amended), score held-out sentences as the main result does, and run from the
+  command line (`uv run python -m grounding.align.cipher configs/pilot-lured.yaml --pair k`).
+- *Sentence score:* 10% of the ciphered episodes are kept out of the fit; a held-out sentence
+  counts as right if every token in it is deciphered correctly, exactly and up to the world's
+  symmetries.
+- *A bigram model isn't enough.* On lured pair 0 it read 85.9% of held-out sentences right up to
+  symmetry: besides the agents' swap, it exchanged the stone's and the apple's words. The two
+  differ only in that the apple can be eaten, which shows two tokens after the object's word
+  (*apple -obj eat -now*), out of a bigram's sight. Pair 1: 100%.
+- *A trigram model* (interpolated with the bigram, weight 0.9; hidden states the 101 pairs of
+  tokens seen in the plain stream; `configs/cipher.yaml`), 300 episodes a stream, 5 restarts,
+  about 6 minutes a pair on the CPU (`runs/pilot-lured-cipher/`):
+
+  | Lured pair | Sentences exactly | Up to symmetry | Restarts reaching it |
+  |---|---|---|---|
+  | 0 | 7.0% | **100%** (1,564) | 5 of 5 |
+  | 1 | **100%** | **100%** (1,685) | 5 of 5 |
+
+  On pair 0 the only error is the agents' swap, an exact symmetry; on pair 1 the agents came out
+  the right way round. The cipher's errors fall only along the world's symmetry, as the 2026 proof
+  for two models of the same kind of data says they must: the upper bound the main result is
+  compared with.

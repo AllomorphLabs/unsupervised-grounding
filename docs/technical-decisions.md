@@ -32,7 +32,7 @@ Status is **Decided** (code follows it), **Proposed** (current plan, not yet con
 | 24 | What the method assumes, and which pairs are spent on tuning | Proposed |
 | 25 | GPU memory: allocator setting for long runs | Proposed |
 | 26 | The symmetry-free world: agents, places and objects all told apart | Decided |
-| 27 | The cipher control: a literal cipher of a second language corpus | Decided |
+| 27 | The cipher control: a literal cipher of a second language stream, deciphered against a trigram model | Decided |
 | 28 | Worlds derived from the pilot world count as the pilot world | Decided |
 | 29 | Grid video's world model and filter work on frames redrawn from their facts | Decided |
 | 30 | Exact inference for each object, given the rest of the frame | Decided |
@@ -355,7 +355,9 @@ The proposal's control "built to have no automorphisms", which sets the noise fl
 
 The proposal's upper bound: "word-for-word substitution of a second corpus in the same language over the same world". It was written for representation alignment. Decipherment instead reads a language as a code for the world model's frames, so a cipher of a language stream has no frames to be read against.
 
-- **Decided (Shane):** keep a literal cipher. A second language corpus over the same world is ciphered word for word, gets its own language model trained from scratch, and decipherment recovers the substitution, in the classic form (Knight et al., 2006).
+- **Decided (Shane):** keep a literal cipher. A second language stream over the same world, in the same vocabulary and from independent episodes, is ciphered token for token, and decipherment recovers the substitution in the classic form (Knight et al., 2006): expectation-maximisation on the channel P(code | plain), against an n-gram model counted from a plain stream, then made one-to-one (`grounding.align.cipher`, `configs/cipher.yaml`).
+- **Amended (Shane): a trigram model counted from the plain stream, not a trained language model.** The classic method uses n-gram models, and forward-backward needs one; a transformer would need a different search, at about an hour of GPU time per pair, and couldn't do better than a bound that is already reached (every held-out sentence right up to symmetry on two lured-world pairs, experiment log, entry 120). A bigram was not enough: an object's word and its verb are two tokens apart (*apple -obj eat -now*), and on one pair a bigram model swapped the stone and the apple, which differ only in that the apple can be eaten. That confusion came from the model, not the world, and would have blurred the bound exactly where H3 looks. The trigram (interpolated with a smoothed bigram, over the pairs of tokens seen in the plain stream) removed it. Runs on the CPU in minutes.
+- **Scored** on held-out ciphered episodes, at the main result's measure: a sentence counts as right if every token in it is deciphered correctly, exactly and up to the world's symmetries (a sentence is right up to symmetry if it matches any image of the true sentence). Token and token-type rates are reported beside it.
 - **Why not state vectors as the bound:** state vectors are already reported as the easier observation format, so using them would merge two of the proposal's comparisons. And a cipher pairs two models of the same kind of data, which is the setting of the 2026 proof (Syrota et al.). It gives a reference point where errors are known to follow the symmetries, against which the cross-modal result can be compared.
 - The decipherment for the cipher differs from the frame-based one, which must be stated as a change to the proposal's wording ("the same alignment").
 

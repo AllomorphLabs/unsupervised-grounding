@@ -96,6 +96,12 @@ symmetry group, the same measure as the condition it is compared with. The gramm
 base-world language stream with every word redrawn at random: each agent, object or place by one of
 the same kind with that kind's frequencies, and each verb by one that fits the same sentence frame,
 so syntax and word frequencies are kept and nothing depends on the world (technical decision 39).
+The cipher of a language stream is a second base-world language stream in the same vocabulary,
+from independent episodes, with every token substituted at random; the substitution is recovered
+by expectation-maximisation against a trigram model counted from a plain stream, with no pairs
+(technical decision 27). This departs from the proposal's "the same alignment": a cipher has no
+frames to be read against. It is scored by the main result's measure, held-out sentences
+deciphered entirely correctly, exactly and up to the base world's symmetries, on 10 pairs.
 
 ## 4. Sample sizes
 
