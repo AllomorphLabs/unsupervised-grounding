@@ -170,7 +170,8 @@ method confused near-symmetries with violation rates of 3-5% and resolved those 
 **Noise-floor world.** The base world with agent A preferring the ford (weight 3), both agents
 preferring the meadow (weight 3), and object-specific rates of being taken (1, 3, 9, 27) and dropped
 (27, 9, 3, 1) for the jar, pear, bead and pin. Every relabelling is at least 7.8% from being a
-symmetry.
+symmetry, and every one with finite symmetry cost at least 10.6%, so it has no near-symmetry below
+the 10% threshold.
 
 **Overlap levels** (language world, observation world):
 
@@ -592,8 +593,9 @@ within-kind relabellings occur.
   same-kind entity pair not predicted there (confused entity pairs over all such entity pairs in
   all 10 pairs); the floor is the upper 95% Clopper-Pearson bound of that pooled rate, treating the
   entity pairs as independent (an approximation, since one reading covers them all). Pooling avoids
-  taking the largest of many small rates, which would overstate the floor. (The noise-floor world's least broken relabelling has a
-  violation rate of 7.8%; the entity pairs it exchanges are predicted, not part of the floor.)
+  taking the largest of many small rates, which would overstate the floor. (The noise-floor world's least broken relabelling, exchanging the jar
+  and the pear, has a violation rate of 7.8% but infinite symmetry cost, so it is not a
+  near-symmetry; no same-kind pair there is predicted, and every one counts towards the floor.)
 - *Decision rule:* in each condition of H3 (a)-(c) in which H2 holds, the confusion of every
   unpredicted entity pair is tested against the floor by a one-sided exact binomial test,
   Holm-corrected across the entity pairs of that condition. (d) is contradicted if any test

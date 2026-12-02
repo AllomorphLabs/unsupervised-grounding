@@ -1,0 +1,2812 @@
+[
+ {
+  "world": "base",
+  "kind": "agents",
+  "pair": [
+   "A",
+   "B"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "base",
+  "kind": "places",
+  "pair": [
+   "well",
+   "meadow"
+  ],
+  "violation": 0.30738101807191287,
+  "cost": Infinity
+ },
+ {
+  "world": "base",
+  "kind": "places",
+  "pair": [
+   "well",
+   "ford"
+  ],
+  "violation": 0.06356772210523941,
+  "cost": Infinity
+ },
+ {
+  "world": "base",
+  "kind": "places",
+  "pair": [
+   "well",
+   "tower"
+  ],
+  "violation": 0.30738101807191287,
+  "cost": Infinity
+ },
+ {
+  "world": "base",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "ford"
+  ],
+  "violation": 0.2540928432523804,
+  "cost": Infinity
+ },
+ {
+  "world": "base",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "tower"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "base",
+  "kind": "places",
+  "pair": [
+   "ford",
+   "tower"
+  ],
+  "violation": 0.2540928432523804,
+  "cost": Infinity
+ },
+ {
+  "world": "base",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pear"
+  ],
+  "violation": 0.04595839738820944,
+  "cost": Infinity
+ },
+ {
+  "world": "base",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "bead"
+  ],
+  "violation": 0.043004247310546355,
+  "cost": Infinity
+ },
+ {
+  "world": "base",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pin"
+  ],
+  "violation": 0.043004247310546355,
+  "cost": Infinity
+ },
+ {
+  "world": "base",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "bead"
+  ],
+  "violation": 0.02391845629661171,
+  "cost": Infinity
+ },
+ {
+  "world": "base",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "pin"
+  ],
+  "violation": 0.02391845629661171,
+  "cost": Infinity
+ },
+ {
+  "world": "base",
+  "kind": "objects",
+  "pair": [
+   "bead",
+   "pin"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "ladder 11/10",
+  "kind": "agents",
+  "pair": [
+   "A",
+   "B"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "ladder 11/10",
+  "kind": "places",
+  "pair": [
+   "well",
+   "meadow"
+  ],
+  "violation": 0.3131033659679574,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 11/10",
+  "kind": "places",
+  "pair": [
+   "well",
+   "ford"
+  ],
+  "violation": 0.061881186168549374,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 11/10",
+  "kind": "places",
+  "pair": [
+   "well",
+   "tower"
+  ],
+  "violation": 0.3122385184663495,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 11/10",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "ford"
+  ],
+  "violation": 0.26452888113633205,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 11/10",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "tower"
+  ],
+  "violation": 0.01222632229518147,
+  "cost": 0.001165292976299368
+ },
+ {
+  "world": "ladder 11/10",
+  "kind": "places",
+  "pair": [
+   "ford",
+   "tower"
+  ],
+  "violation": 0.26149631390211886,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 11/10",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pear"
+  ],
+  "violation": 0.04565559799098126,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 11/10",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "bead"
+  ],
+  "violation": 0.04254301237160026,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 11/10",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pin"
+  ],
+  "violation": 0.04254301237160026,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 11/10",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "bead"
+  ],
+  "violation": 0.0237837160376881,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 11/10",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "pin"
+  ],
+  "violation": 0.0237837160376881,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 11/10",
+  "kind": "objects",
+  "pair": [
+   "bead",
+   "pin"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "ladder 3/2",
+  "kind": "agents",
+  "pair": [
+   "A",
+   "B"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "ladder 3/2",
+  "kind": "places",
+  "pair": [
+   "well",
+   "meadow"
+  ],
+  "violation": 0.3376437490372959,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 3/2",
+  "kind": "places",
+  "pair": [
+   "well",
+   "ford"
+  ],
+  "violation": 0.056038382734459165,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 3/2",
+  "kind": "places",
+  "pair": [
+   "well",
+   "tower"
+  ],
+  "violation": 0.3277391904743636,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 3/2",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "ford"
+  ],
+  "violation": 0.30281590575403183,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 3/2",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "tower"
+  ],
+  "violation": 0.053502646390229336,
+  "cost": 0.02169345630268693
+ },
+ {
+  "world": "ladder 3/2",
+  "kind": "places",
+  "pair": [
+   "ford",
+   "tower"
+  ],
+  "violation": 0.2851705804383302,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 3/2",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pear"
+  ],
+  "violation": 0.0444059462935825,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 3/2",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "bead"
+  ],
+  "violation": 0.040844052893181826,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 3/2",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pin"
+  ],
+  "violation": 0.040844052893181826,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 3/2",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "bead"
+  ],
+  "violation": 0.02326124358767336,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 3/2",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "pin"
+  ],
+  "violation": 0.02326124358767336,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 3/2",
+  "kind": "objects",
+  "pair": [
+   "bead",
+   "pin"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "ladder 3",
+  "kind": "agents",
+  "pair": [
+   "A",
+   "B"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "ladder 3",
+  "kind": "places",
+  "pair": [
+   "well",
+   "meadow"
+  ],
+  "violation": 0.4352969837887584,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 3",
+  "kind": "places",
+  "pair": [
+   "well",
+   "ford"
+  ],
+  "violation": 0.0418107399922857,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 3",
+  "kind": "places",
+  "pair": [
+   "well",
+   "tower"
+  ],
+  "violation": 0.3566208470307852,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 3",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "ford"
+  ],
+  "violation": 0.4080644409946762,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 3",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "tower"
+  ],
+  "violation": 0.14655659631559143,
+  "cost": 0.1610088776976761
+ },
+ {
+  "world": "ladder 3",
+  "kind": "places",
+  "pair": [
+   "ford",
+   "tower"
+  ],
+  "violation": 0.3300901773781133,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 3",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pear"
+  ],
+  "violation": 0.04024230339695233,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 3",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "bead"
+  ],
+  "violation": 0.03620517502383017,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 3",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pin"
+  ],
+  "violation": 0.03620517502383017,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 3",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "bead"
+  ],
+  "violation": 0.02165113397519801,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 3",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "pin"
+  ],
+  "violation": 0.02165113397519801,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 3",
+  "kind": "objects",
+  "pair": [
+   "bead",
+   "pin"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "ladder 5",
+  "kind": "agents",
+  "pair": [
+   "A",
+   "B"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "ladder 5",
+  "kind": "places",
+  "pair": [
+   "well",
+   "meadow"
+  ],
+  "violation": 0.5122785011663051,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 5",
+  "kind": "places",
+  "pair": [
+   "well",
+   "ford"
+  ],
+  "violation": 0.031506497971393,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 5",
+  "kind": "places",
+  "pair": [
+   "well",
+   "tower"
+  ],
+  "violation": 0.3699456792512785,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 5",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "ford"
+  ],
+  "violation": 0.4924291670567583,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 5",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "tower"
+  ],
+  "violation": 0.20734763119857794,
+  "cost": 0.33371313870440245
+ },
+ {
+  "world": "ladder 5",
+  "kind": "places",
+  "pair": [
+   "ford",
+   "tower"
+  ],
+  "violation": 0.35214104777059796,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 5",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pear"
+  ],
+  "violation": 0.03636066472197967,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 5",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "bead"
+  ],
+  "violation": 0.03249194682099781,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 5",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pin"
+  ],
+  "violation": 0.03249194682099781,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 5",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "bead"
+  ],
+  "violation": 0.02016205493909656,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 5",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "pin"
+  ],
+  "violation": 0.02016205493909656,
+  "cost": Infinity
+ },
+ {
+  "world": "ladder 5",
+  "kind": "objects",
+  "pair": [
+   "bead",
+   "pin"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "flow 11/10",
+  "kind": "agents",
+  "pair": [
+   "A",
+   "B"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "flow 11/10",
+  "kind": "places",
+  "pair": [
+   "well",
+   "meadow"
+  ],
+  "violation": 0.3157579799046008,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 11/10",
+  "kind": "places",
+  "pair": [
+   "well",
+   "ford"
+  ],
+  "violation": 0.07645705780595506,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 11/10",
+  "kind": "places",
+  "pair": [
+   "well",
+   "tower"
+  ],
+  "violation": 0.3081253410872187,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 11/10",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "ford"
+  ],
+  "violation": 0.2580351524908062,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 11/10",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "tower"
+  ],
+  "violation": 0.012256715735767485,
+  "cost": 0.0011681897805865089
+ },
+ {
+  "world": "flow 11/10",
+  "kind": "places",
+  "pair": [
+   "ford",
+   "tower"
+  ],
+  "violation": 0.2675136187729371,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 11/10",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pear"
+  ],
+  "violation": 0.045613890350060596,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 11/10",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "bead"
+  ],
+  "violation": 0.04249682418553931,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 11/10",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pin"
+  ],
+  "violation": 0.04249682418553931,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 11/10",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "bead"
+  ],
+  "violation": 0.02361423214324641,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 11/10",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "pin"
+  ],
+  "violation": 0.02361423214324641,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 11/10",
+  "kind": "objects",
+  "pair": [
+   "bead",
+   "pin"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "flow 3/2",
+  "kind": "agents",
+  "pair": [
+   "A",
+   "B"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "flow 3/2",
+  "kind": "places",
+  "pair": [
+   "well",
+   "meadow"
+  ],
+  "violation": 0.3447854507052388,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 3/2",
+  "kind": "places",
+  "pair": [
+   "well",
+   "ford"
+  ],
+  "violation": 0.1197405713687829,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 3/2",
+  "kind": "places",
+  "pair": [
+   "well",
+   "tower"
+  ],
+  "violation": 0.3112402977807016,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 3/2",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "ford"
+  ],
+  "violation": 0.2723564274236867,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 3/2",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "tower"
+  ],
+  "violation": 0.05340311960584373,
+  "cost": 0.021653101664296466
+ },
+ {
+  "world": "flow 3/2",
+  "kind": "places",
+  "pair": [
+   "ford",
+   "tower"
+  ],
+  "violation": 0.3141533475536912,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 3/2",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pear"
+  ],
+  "violation": 0.04432495456078763,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 3/2",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "bead"
+  ],
+  "violation": 0.04072053536575643,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 3/2",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pin"
+  ],
+  "violation": 0.04072053536575643,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 3/2",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "bead"
+  ],
+  "violation": 0.022557249510145146,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 3/2",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "pin"
+  ],
+  "violation": 0.022557249510145146,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 3/2",
+  "kind": "objects",
+  "pair": [
+   "bead",
+   "pin"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "flow 3",
+  "kind": "agents",
+  "pair": [
+   "A",
+   "B"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "flow 3",
+  "kind": "places",
+  "pair": [
+   "well",
+   "meadow"
+  ],
+  "violation": 0.4439440041676475,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 3",
+  "kind": "places",
+  "pair": [
+   "well",
+   "ford"
+  ],
+  "violation": 0.2156279654294,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 3",
+  "kind": "places",
+  "pair": [
+   "well",
+   "tower"
+  ],
+  "violation": 0.34078714348148414,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 3",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "ford"
+  ],
+  "violation": 0.3109179651809587,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 3",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "tower"
+  ],
+  "violation": 0.14446709330816684,
+  "cost": 0.15871332401651622
+ },
+ {
+  "world": "flow 3",
+  "kind": "places",
+  "pair": [
+   "ford",
+   "tower"
+  ],
+  "violation": 0.4273905801574555,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 3",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pear"
+  ],
+  "violation": 0.04058539030867194,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 3",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "bead"
+  ],
+  "violation": 0.03631049775635038,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 3",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pin"
+  ],
+  "violation": 0.03631049775635038,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 3",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "bead"
+  ],
+  "violation": 0.019986321349825288,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 3",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "pin"
+  ],
+  "violation": 0.019986321349825288,
+  "cost": Infinity
+ },
+ {
+  "world": "flow 3",
+  "kind": "objects",
+  "pair": [
+   "bead",
+   "pin"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "objects 5/4",
+  "kind": "agents",
+  "pair": [
+   "A",
+   "B"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "objects 5/4",
+  "kind": "places",
+  "pair": [
+   "well",
+   "meadow"
+  ],
+  "violation": 0.3050491754859398,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 5/4",
+  "kind": "places",
+  "pair": [
+   "well",
+   "ford"
+  ],
+  "violation": 0.06323617482163456,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 5/4",
+  "kind": "places",
+  "pair": [
+   "well",
+   "tower"
+  ],
+  "violation": 0.3050491754859398,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 5/4",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "ford"
+  ],
+  "violation": 0.2519769403619402,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 5/4",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "tower"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "objects 5/4",
+  "kind": "places",
+  "pair": [
+   "ford",
+   "tower"
+  ],
+  "violation": 0.2519769403619402,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 5/4",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pear"
+  ],
+  "violation": 0.04510164316687515,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 5/4",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "bead"
+  ],
+  "violation": 0.05591077779798522,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 5/4",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pin"
+  ],
+  "violation": 0.04209521436727287,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 5/4",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "bead"
+  ],
+  "violation": 0.03637864299464947,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 5/4",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "pin"
+  ],
+  "violation": 0.023353391985648307,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 5/4",
+  "kind": "objects",
+  "pair": [
+   "bead",
+   "pin"
+  ],
+  "violation": 0.011279889948413037,
+  "cost": 0.001446155879304038
+ },
+ {
+  "world": "objects 9/4",
+  "kind": "agents",
+  "pair": [
+   "A",
+   "B"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "objects 9/4",
+  "kind": "places",
+  "pair": [
+   "well",
+   "meadow"
+  ],
+  "violation": 0.29840206535805397,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 9/4",
+  "kind": "places",
+  "pair": [
+   "well",
+   "ford"
+  ],
+  "violation": 0.062262536371168985,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 9/4",
+  "kind": "places",
+  "pair": [
+   "well",
+   "tower"
+  ],
+  "violation": 0.29840206535805397,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 9/4",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "ford"
+  ],
+  "violation": 0.24599730088217586,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 9/4",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "tower"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "objects 9/4",
+  "kind": "places",
+  "pair": [
+   "ford",
+   "tower"
+  ],
+  "violation": 0.24599730088217586,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 9/4",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pear"
+  ],
+  "violation": 0.042536409817166485,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 9/4",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "bead"
+  ],
+  "violation": 0.09340041629566036,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 9/4",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pin"
+  ],
+  "violation": 0.03942973090686304,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 9/4",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "bead"
+  ],
+  "violation": 0.07262576788469481,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 9/4",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "pin"
+  ],
+  "violation": 0.021705677795392838,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 9/4",
+  "kind": "objects",
+  "pair": [
+   "bead",
+   "pin"
+  ],
+  "violation": 0.04401838008619796,
+  "cost": 0.020535081910337795
+ },
+ {
+  "world": "objects 10",
+  "kind": "agents",
+  "pair": [
+   "A",
+   "B"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "objects 10",
+  "kind": "places",
+  "pair": [
+   "well",
+   "meadow"
+  ],
+  "violation": 0.28398144230557615,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 10",
+  "kind": "places",
+  "pair": [
+   "well",
+   "ford"
+  ],
+  "violation": 0.059948114293657435,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 10",
+  "kind": "places",
+  "pair": [
+   "well",
+   "tower"
+  ],
+  "violation": 0.28398144230557615,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 10",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "ford"
+  ],
+  "violation": 0.23339949297320167,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 10",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "tower"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "objects 10",
+  "kind": "places",
+  "pair": [
+   "ford",
+   "tower"
+  ],
+  "violation": 0.23339949297320167,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 10",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pear"
+  ],
+  "violation": 0.03634435663213613,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 10",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "bead"
+  ],
+  "violation": 0.17923452755760666,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 10",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pin"
+  ],
+  "violation": 0.033299881337747965,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 10",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "bead"
+  ],
+  "violation": 0.15590146156843163,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 10",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "pin"
+  ],
+  "violation": 0.017969689262922736,
+  "cost": Infinity
+ },
+ {
+  "world": "objects 10",
+  "kind": "objects",
+  "pair": [
+   "bead",
+   "pin"
+  ],
+  "violation": 0.11894617380015002,
+  "cost": 0.1578046491667996
+ },
+ {
+  "world": "intervention 5/4",
+  "kind": "agents",
+  "pair": [
+   "A",
+   "B"
+  ],
+  "violation": 0.02152627526490424,
+  "cost": 0.0024012790575202968
+ },
+ {
+  "world": "intervention 5/4",
+  "kind": "places",
+  "pair": [
+   "well",
+   "meadow"
+  ],
+  "violation": 0.3089202984679937,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 5/4",
+  "kind": "places",
+  "pair": [
+   "well",
+   "ford"
+  ],
+  "violation": 0.07943873461332786,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 5/4",
+  "kind": "places",
+  "pair": [
+   "well",
+   "tower"
+  ],
+  "violation": 0.3089202984679937,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 5/4",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "ford"
+  ],
+  "violation": 0.2669464284299608,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 5/4",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "tower"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "intervention 5/4",
+  "kind": "places",
+  "pair": [
+   "ford",
+   "tower"
+  ],
+  "violation": 0.2669464284299608,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 5/4",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pear"
+  ],
+  "violation": 0.04560820393840842,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 5/4",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "bead"
+  ],
+  "violation": 0.04246058098472528,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 5/4",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pin"
+  ],
+  "violation": 0.04246058098472528,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 5/4",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "bead"
+  ],
+  "violation": 0.023774630815660044,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 5/4",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "pin"
+  ],
+  "violation": 0.023774630815660044,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 5/4",
+  "kind": "objects",
+  "pair": [
+   "bead",
+   "pin"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "intervention 2",
+  "kind": "agents",
+  "pair": [
+   "A",
+   "B"
+  ],
+  "violation": 0.0707982487441955,
+  "cost": 0.024500596963953757
+ },
+ {
+  "world": "intervention 2",
+  "kind": "places",
+  "pair": [
+   "well",
+   "meadow"
+  ],
+  "violation": 0.3110812079485451,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 2",
+  "kind": "places",
+  "pair": [
+   "well",
+   "ford"
+  ],
+  "violation": 0.11440680152297779,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 2",
+  "kind": "places",
+  "pair": [
+   "well",
+   "tower"
+  ],
+  "violation": 0.3110812079485451,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 2",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "ford"
+  ],
+  "violation": 0.2993510495347487,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 2",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "tower"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "intervention 2",
+  "kind": "places",
+  "pair": [
+   "ford",
+   "tower"
+  ],
+  "violation": 0.2993510495347487,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 2",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pear"
+  ],
+  "violation": 0.04463519869223431,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 2",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "bead"
+  ],
+  "violation": 0.04114223623495966,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 2",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pin"
+  ],
+  "violation": 0.04114223623495966,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 2",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "bead"
+  ],
+  "violation": 0.023369434569421758,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 2",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "pin"
+  ],
+  "violation": 0.023369434569421758,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 2",
+  "kind": "objects",
+  "pair": [
+   "bead",
+   "pin"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "intervention 5",
+  "kind": "agents",
+  "pair": [
+   "A",
+   "B"
+  ],
+  "violation": 0.16716166609633856,
+  "cost": 0.13408108487801168
+ },
+ {
+  "world": "intervention 5",
+  "kind": "places",
+  "pair": [
+   "well",
+   "meadow"
+  ],
+  "violation": 0.3330961906665176,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 5",
+  "kind": "places",
+  "pair": [
+   "well",
+   "ford"
+  ],
+  "violation": 0.1774670711792698,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 5",
+  "kind": "places",
+  "pair": [
+   "well",
+   "tower"
+  ],
+  "violation": 0.3330961906665176,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 5",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "ford"
+  ],
+  "violation": 0.37392532778201387,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 5",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "tower"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "intervention 5",
+  "kind": "places",
+  "pair": [
+   "ford",
+   "tower"
+  ],
+  "violation": 0.37392532778201387,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 5",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pear"
+  ],
+  "violation": 0.04208631508416321,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 5",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "bead"
+  ],
+  "violation": 0.03832406392168848,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 5",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pin"
+  ],
+  "violation": 0.03832406392168848,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 5",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "bead"
+  ],
+  "violation": 0.022260667341880234,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 5",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "pin"
+  ],
+  "violation": 0.022260667341880234,
+  "cost": Infinity
+ },
+ {
+  "world": "intervention 5",
+  "kind": "objects",
+  "pair": [
+   "bead",
+   "pin"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "noise floor",
+  "kind": "agents",
+  "pair": [
+   "A",
+   "B"
+  ],
+  "violation": 0.1061983301732143,
+  "cost": 0.05804747085615257
+ },
+ {
+  "world": "noise floor",
+  "kind": "places",
+  "pair": [
+   "well",
+   "meadow"
+  ],
+  "violation": 0.3558821473797573,
+  "cost": Infinity
+ },
+ {
+  "world": "noise floor",
+  "kind": "places",
+  "pair": [
+   "well",
+   "ford"
+  ],
+  "violation": 0.1017773264544689,
+  "cost": Infinity
+ },
+ {
+  "world": "noise floor",
+  "kind": "places",
+  "pair": [
+   "well",
+   "tower"
+  ],
+  "violation": 0.24170860341880906,
+  "cost": Infinity
+ },
+ {
+  "world": "noise floor",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "ford"
+  ],
+  "violation": 0.2559071034727758,
+  "cost": Infinity
+ },
+ {
+  "world": "noise floor",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "tower"
+  ],
+  "violation": 0.11865250144062554,
+  "cost": 0.13035309616388066
+ },
+ {
+  "world": "noise floor",
+  "kind": "places",
+  "pair": [
+   "ford",
+   "tower"
+  ],
+  "violation": 0.2996962842070167,
+  "cost": Infinity
+ },
+ {
+  "world": "noise floor",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pear"
+  ],
+  "violation": 0.07773439120408195,
+  "cost": Infinity
+ },
+ {
+  "world": "noise floor",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "bead"
+  ],
+  "violation": 0.23788964368938165,
+  "cost": Infinity
+ },
+ {
+  "world": "noise floor",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pin"
+  ],
+  "violation": 0.38674913892552915,
+  "cost": Infinity
+ },
+ {
+  "world": "noise floor",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "bead"
+  ],
+  "violation": 0.11840302814227871,
+  "cost": Infinity
+ },
+ {
+  "world": "noise floor",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "pin"
+  ],
+  "violation": 0.277356107432913,
+  "cost": Infinity
+ },
+ {
+  "world": "noise floor",
+  "kind": "objects",
+  "pair": [
+   "bead",
+   "pin"
+  ],
+  "violation": 0.15571938397026852,
+  "cost": 0.09041171501064695
+ },
+ {
+  "world": "no pin",
+  "kind": "agents",
+  "pair": [
+   "A",
+   "B"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "no pin",
+  "kind": "places",
+  "pair": [
+   "well",
+   "meadow"
+  ],
+  "violation": 0.322400527557708,
+  "cost": Infinity
+ },
+ {
+  "world": "no pin",
+  "kind": "places",
+  "pair": [
+   "well",
+   "ford"
+  ],
+  "violation": 0.06561114397661248,
+  "cost": Infinity
+ },
+ {
+  "world": "no pin",
+  "kind": "places",
+  "pair": [
+   "well",
+   "tower"
+  ],
+  "violation": 0.322400527557708,
+  "cost": Infinity
+ },
+ {
+  "world": "no pin",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "ford"
+  ],
+  "violation": 0.2678889728882767,
+  "cost": Infinity
+ },
+ {
+  "world": "no pin",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "tower"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "no pin",
+  "kind": "places",
+  "pair": [
+   "ford",
+   "tower"
+  ],
+  "violation": 0.2678889728882767,
+  "cost": Infinity
+ },
+ {
+  "world": "no pin",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pear"
+  ],
+  "violation": 0.05096130066725076,
+  "cost": Infinity
+ },
+ {
+  "world": "no pin",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "bead"
+  ],
+  "violation": 0.04852650142877098,
+  "cost": Infinity
+ },
+ {
+  "world": "no pin",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "bead"
+  ],
+  "violation": 0.027382387366562615,
+  "cost": Infinity
+ },
+ {
+  "world": "no bead",
+  "kind": "agents",
+  "pair": [
+   "A",
+   "B"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "no bead",
+  "kind": "places",
+  "pair": [
+   "well",
+   "meadow"
+  ],
+  "violation": 0.322400527557708,
+  "cost": Infinity
+ },
+ {
+  "world": "no bead",
+  "kind": "places",
+  "pair": [
+   "well",
+   "ford"
+  ],
+  "violation": 0.06561114397661248,
+  "cost": Infinity
+ },
+ {
+  "world": "no bead",
+  "kind": "places",
+  "pair": [
+   "well",
+   "tower"
+  ],
+  "violation": 0.322400527557708,
+  "cost": Infinity
+ },
+ {
+  "world": "no bead",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "ford"
+  ],
+  "violation": 0.2678889728882767,
+  "cost": Infinity
+ },
+ {
+  "world": "no bead",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "tower"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "no bead",
+  "kind": "places",
+  "pair": [
+   "ford",
+   "tower"
+  ],
+  "violation": 0.2678889728882767,
+  "cost": Infinity
+ },
+ {
+  "world": "no bead",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pear"
+  ],
+  "violation": 0.05096130066725076,
+  "cost": Infinity
+ },
+ {
+  "world": "no bead",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pin"
+  ],
+  "violation": 0.04852650142877098,
+  "cost": Infinity
+ },
+ {
+  "world": "no bead",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "pin"
+  ],
+  "violation": 0.027382387366562615,
+  "cost": Infinity
+ },
+ {
+  "world": "no feeding",
+  "kind": "agents",
+  "pair": [
+   "A",
+   "B"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "no feeding",
+  "kind": "places",
+  "pair": [
+   "well",
+   "meadow"
+  ],
+  "violation": 0.2622126963540107,
+  "cost": Infinity
+ },
+ {
+  "world": "no feeding",
+  "kind": "places",
+  "pair": [
+   "well",
+   "ford"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "no feeding",
+  "kind": "places",
+  "pair": [
+   "well",
+   "tower"
+  ],
+  "violation": 0.2622126963540107,
+  "cost": Infinity
+ },
+ {
+  "world": "no feeding",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "ford"
+  ],
+  "violation": 0.2622126963540107,
+  "cost": Infinity
+ },
+ {
+  "world": "no feeding",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "tower"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "no feeding",
+  "kind": "places",
+  "pair": [
+   "ford",
+   "tower"
+  ],
+  "violation": 0.2622126963540107,
+  "cost": Infinity
+ },
+ {
+  "world": "no feeding",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pear"
+  ],
+  "violation": 0.04775617606038765,
+  "cost": Infinity
+ },
+ {
+  "world": "no feeding",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "bead"
+  ],
+  "violation": 0.04450109907402452,
+  "cost": Infinity
+ },
+ {
+  "world": "no feeding",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pin"
+  ],
+  "violation": 0.04450109907402452,
+  "cost": Infinity
+ },
+ {
+  "world": "no feeding",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "bead"
+  ],
+  "violation": 0.02861360113376234,
+  "cost": Infinity
+ },
+ {
+  "world": "no feeding",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "pin"
+  ],
+  "violation": 0.02861360113376234,
+  "cost": Infinity
+ },
+ {
+  "world": "no feeding",
+  "kind": "objects",
+  "pair": [
+   "bead",
+   "pin"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "no breaking",
+  "kind": "agents",
+  "pair": [
+   "A",
+   "B"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "no breaking",
+  "kind": "places",
+  "pair": [
+   "well",
+   "meadow"
+  ],
+  "violation": 0.301776405315485,
+  "cost": Infinity
+ },
+ {
+  "world": "no breaking",
+  "kind": "places",
+  "pair": [
+   "well",
+   "ford"
+  ],
+  "violation": 0.06263274029255032,
+  "cost": Infinity
+ },
+ {
+  "world": "no breaking",
+  "kind": "places",
+  "pair": [
+   "well",
+   "tower"
+  ],
+  "violation": 0.301776405315485,
+  "cost": Infinity
+ },
+ {
+  "world": "no breaking",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "ford"
+  ],
+  "violation": 0.24905917895147428,
+  "cost": Infinity
+ },
+ {
+  "world": "no breaking",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "tower"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "no breaking",
+  "kind": "places",
+  "pair": [
+   "ford",
+   "tower"
+  ],
+  "violation": 0.24905917895147428,
+  "cost": Infinity
+ },
+ {
+  "world": "no breaking",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pear"
+  ],
+  "violation": 0.022716209917176884,
+  "cost": Infinity
+ },
+ {
+  "world": "no breaking",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "bead"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "no breaking",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pin"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "no breaking",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "bead"
+  ],
+  "violation": 0.022716209917176884,
+  "cost": Infinity
+ },
+ {
+  "world": "no breaking",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "pin"
+  ],
+  "violation": 0.022716209917176884,
+  "cost": Infinity
+ },
+ {
+  "world": "no breaking",
+  "kind": "objects",
+  "pair": [
+   "bead",
+   "pin"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "smaller",
+  "kind": "agents",
+  "pair": [
+   "A",
+   "B"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "smaller",
+  "kind": "places",
+  "pair": [
+   "well",
+   "meadow"
+  ],
+  "violation": 0.32276438606239277,
+  "cost": Infinity
+ },
+ {
+  "world": "smaller",
+  "kind": "places",
+  "pair": [
+   "well",
+   "ford"
+  ],
+  "violation": 0.06887152459426216,
+  "cost": Infinity
+ },
+ {
+  "world": "smaller",
+  "kind": "places",
+  "pair": [
+   "well",
+   "tower"
+  ],
+  "violation": 0.32276438606239277,
+  "cost": Infinity
+ },
+ {
+  "world": "smaller",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "ford"
+  ],
+  "violation": 0.2655282035531079,
+  "cost": Infinity
+ },
+ {
+  "world": "smaller",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "tower"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "smaller",
+  "kind": "places",
+  "pair": [
+   "ford",
+   "tower"
+  ],
+  "violation": 0.2655282035531079,
+  "cost": Infinity
+ },
+ {
+  "world": "smaller",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "bead"
+  ],
+  "violation": 0.046752959411948306,
+  "cost": Infinity
+ },
+ {
+  "world": "smaller",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pin"
+  ],
+  "violation": 0.046752959411948306,
+  "cost": Infinity
+ },
+ {
+  "world": "smaller",
+  "kind": "objects",
+  "pair": [
+   "bead",
+   "pin"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "richer",
+  "kind": "agents",
+  "pair": [
+   "A",
+   "B"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "richer",
+  "kind": "places",
+  "pair": [
+   "well",
+   "meadow"
+  ],
+  "violation": 0.2526877025787717,
+  "cost": Infinity
+ },
+ {
+  "world": "richer",
+  "kind": "places",
+  "pair": [
+   "well",
+   "ford"
+  ],
+  "violation": 0.15396269784489708,
+  "cost": Infinity
+ },
+ {
+  "world": "richer",
+  "kind": "places",
+  "pair": [
+   "well",
+   "tower"
+  ],
+  "violation": 0.2526877025787717,
+  "cost": Infinity
+ },
+ {
+  "world": "richer",
+  "kind": "places",
+  "pair": [
+   "well",
+   "cairn"
+  ],
+  "violation": 0.37478109285389194,
+  "cost": Infinity
+ },
+ {
+  "world": "richer",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "ford"
+  ],
+  "violation": 0.34668707924975606,
+  "cost": Infinity
+ },
+ {
+  "world": "richer",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "tower"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "richer",
+  "kind": "places",
+  "pair": [
+   "meadow",
+   "cairn"
+  ],
+  "violation": 0.1439009314954798,
+  "cost": Infinity
+ },
+ {
+  "world": "richer",
+  "kind": "places",
+  "pair": [
+   "ford",
+   "tower"
+  ],
+  "violation": 0.34668707924975606,
+  "cost": Infinity
+ },
+ {
+  "world": "richer",
+  "kind": "places",
+  "pair": [
+   "ford",
+   "cairn"
+  ],
+  "violation": 0.2723269064693647,
+  "cost": Infinity
+ },
+ {
+  "world": "richer",
+  "kind": "places",
+  "pair": [
+   "tower",
+   "cairn"
+  ],
+  "violation": 0.1439009314954798,
+  "cost": Infinity
+ },
+ {
+  "world": "richer",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pear"
+  ],
+  "violation": 0.04130808818165536,
+  "cost": Infinity
+ },
+ {
+  "world": "richer",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "bead"
+  ],
+  "violation": 0.03835052451227856,
+  "cost": Infinity
+ },
+ {
+  "world": "richer",
+  "kind": "objects",
+  "pair": [
+   "jar",
+   "pin"
+  ],
+  "violation": 0.03835052451227856,
+  "cost": Infinity
+ },
+ {
+  "world": "richer",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "bead"
+  ],
+  "violation": 0.02195478516772704,
+  "cost": Infinity
+ },
+ {
+  "world": "richer",
+  "kind": "objects",
+  "pair": [
+   "pear",
+   "pin"
+  ],
+  "violation": 0.02195478516772704,
+  "cost": Infinity
+ },
+ {
+  "world": "richer",
+  "kind": "objects",
+  "pair": [
+   "bead",
+   "pin"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "rehearsal",
+  "kind": "agents",
+  "pair": [
+   "A",
+   "B"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "rehearsal",
+  "kind": "places",
+  "pair": [
+   "barn",
+   "mill"
+  ],
+  "violation": 0.1624725491415299,
+  "cost": Infinity
+ },
+ {
+  "world": "rehearsal",
+  "kind": "places",
+  "pair": [
+   "barn",
+   "bridge"
+  ],
+  "violation": 0.1624725491415299,
+  "cost": Infinity
+ },
+ {
+  "world": "rehearsal",
+  "kind": "places",
+  "pair": [
+   "barn",
+   "pond"
+  ],
+  "violation": 0.05695856022880298,
+  "cost": Infinity
+ },
+ {
+  "world": "rehearsal",
+  "kind": "places",
+  "pair": [
+   "mill",
+   "bridge"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ },
+ {
+  "world": "rehearsal",
+  "kind": "places",
+  "pair": [
+   "mill",
+   "pond"
+  ],
+  "violation": 0.15666662347025917,
+  "cost": Infinity
+ },
+ {
+  "world": "rehearsal",
+  "kind": "places",
+  "pair": [
+   "bridge",
+   "pond"
+  ],
+  "violation": 0.15666662347025917,
+  "cost": Infinity
+ },
+ {
+  "world": "rehearsal",
+  "kind": "objects",
+  "pair": [
+   "vase",
+   "bread"
+  ],
+  "violation": 0.04297190845714271,
+  "cost": Infinity
+ },
+ {
+  "world": "rehearsal",
+  "kind": "objects",
+  "pair": [
+   "vase",
+   "coin"
+  ],
+  "violation": 0.038594956223579835,
+  "cost": Infinity
+ },
+ {
+  "world": "rehearsal",
+  "kind": "objects",
+  "pair": [
+   "vase",
+   "bell"
+  ],
+  "violation": 0.038594956223579835,
+  "cost": Infinity
+ },
+ {
+  "world": "rehearsal",
+  "kind": "objects",
+  "pair": [
+   "bread",
+   "coin"
+  ],
+  "violation": 0.02191729163973283,
+  "cost": Infinity
+ },
+ {
+  "world": "rehearsal",
+  "kind": "objects",
+  "pair": [
+   "bread",
+   "bell"
+  ],
+  "violation": 0.02191729163973283,
+  "cost": Infinity
+ },
+ {
+  "world": "rehearsal",
+  "kind": "objects",
+  "pair": [
+   "coin",
+   "bell"
+  ],
+  "violation": 0.0,
+  "cost": 0.0
+ }
+]
