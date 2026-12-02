@@ -393,11 +393,6 @@ class CountedFrames:
         self.row_start = torch.cat([torch.zeros(1, device=device), self.row_end[:-1]])
         starts = np.append(obs.episode_start, len(obs.frames))
         self.ctx = int(np.diff(starts).max())
-        # Nearest-neighbour lookups already made, by frame code (``_source``); used with
-        # ``memo_on`` (GROUNDING_SOURCE_MEMO=1), off until checked bit for bit.
-        self.memo_on = os.environ.get("GROUNDING_SOURCE_MEMO") == "1"
-        self.memo_codes = torch.zeros(0, dtype=torch.int64, device=device)
-        self.memo_idx = torch.zeros(0, dtype=torch.long, device=device)
         # For log_prob_next: each source frame's counted weight for each change it makes.
         key = self._key(first, self._change(self.f1 - self.f0))
         key, order2 = torch.sort(key)
@@ -434,27 +429,11 @@ class CountedFrames:
         code = (h.long() * self.bits).sum(1)
         idx = torch.searchsorted(self.codes, code).clamp(max=len(self.codes) - 1)
         miss = torch.nonzero(self.codes[idx] != code).flatten()
-        if len(miss) and getattr(self, "memo_on", False) and len(self.memo_codes):
-            # Frames already looked up by nearest neighbour (decision 32). The distances are whole
-            # numbers (0/1 frames), so a frame's nearest source is the same however it was found.
-            mc = code[miss]
-            pos = torch.searchsorted(self.memo_codes, mc).clamp(max=len(self.memo_codes) - 1)
-            known = self.memo_codes[pos] == mc
-            idx[miss[known]] = self.memo_idx[pos[known]]
-            miss = miss[~known]
         for i in range(0, len(miss), self.chunk):
             m = miss[i : i + self.chunk]
             x = h[m]
             dist = x.sum(1, keepdim=True) + self.src.sum(1)[None] - 2 * x @ self.src.T
             idx[m] = dist.argmin(1)
-        if len(miss) and getattr(self, "memo_on", False):
-            # One entry per new code (the same code always gets the same source).
-            uniq, inv = torch.unique(code[miss], return_inverse=True)
-            pick = torch.zeros_like(uniq, dtype=torch.long).scatter_(0, inv, idx[miss])
-            allc = torch.cat([self.memo_codes, uniq])
-            alli = torch.cat([self.memo_idx, pick])
-            order = torch.argsort(allc, stable=True)
-            self.memo_codes, self.memo_idx = allc[order], alli[order]
         return idx
 
     @torch.no_grad()
@@ -793,14 +772,13 @@ class Fit:
         # for the GPU at every step). The numbers are the same.
         q_real, q_one = torch.tensor(D.q, device=dev), torch.tensor(1.0, device=dev)
         no_actor = torch.full((R,), D.V, device=dev)
-        # Resampling copies only what has been written (``align.resample``; decision 32), into
-        # second buffers swapped with the first at every step. Off until checked bit for bit.
-        prefix_on = os.environ.get("GROUNDING_RESAMPLE_PREFIX") == "1" and hist.is_cuda
-        if prefix_on:
-            from grounding.align.resample import gather_prefix
-
-            hist2, traj2 = torch.zeros_like(hist), torch.zeros_like(traj)
-            cache2 = [[torch.zeros_like(K), torch.zeros_like(V)] for K, V in cache] if inc else None
+        # Particles that are copies of one another (decision 32): after resampling, children of
+        # one parent share everything until they move, so per-particle work that depends only on
+        # their state is done once per distinct particle and copied (GROUNDING_DEDUPE=1; off until
+        # checked bit for bit). ``pid``: equal labels mean identical state; a particle that moves,
+        # or draws a start frame, gets a label of its own.
+        dedupe = os.environ.get("GROUNDING_DEDUPE") == "1"
+        pid = ar.clone()
         all_moved = torch.ones(R * M, dtype=torch.bool, device=dev)
         ep_m = ep.repeat_interleave(M, 0)  # the episode of each candidate
         edits_on = cfg.edit_proposals and hasattr(D, "edits")
@@ -818,6 +796,8 @@ class Fit:
                 E0 = self.start_emit(TS, tok[t])
                 draw = torch.multinomial(alpha0, N, replacement=True, generator=gen).reshape(-1)
                 hist[:, 0] = torch.where(un[:, None], D.start[draw], hist[:, 0])
+                if dedupe:
+                    pid = torch.where(un, ar + 2 * t * R, pid)
                 if recent_on:
                     last_prev = torch.where(un[:, None], hist[:, 0], last_prev)
                     u_last = torch.where(un[:, None], D.view(hist[:, 0]), u_last)
@@ -828,11 +808,29 @@ class Fit:
                 else:
                     h = torch.where(un[:, None], D.fm.context(hist[:, :1])[:, 0], h)
             cur = hist[ar, L - 1]
+            if dedupe:
+                # One representative row per distinct particle (the lowest), and each row's.
+                _, inv = torch.unique(pid, return_inverse=True)
+                rep = torch.full((int(inv.max()) + 1,), R, device=dev).scatter_reduce(
+                    0, inv, ar, "amin"
+                )
             q = torch.where(rt, q_real, q_one)
             q = torch.where(L >= D.ctx, torch.ones_like(q), q)
             # Each frame's unit view, computed once per step (it was computed up to four times).
             u_cur = D.view(cur)
-            if recent_on:
+            if recent_on and dedupe:
+                recent = (last_prev != cur).any(1)
+                e_stay = self.emit_words(
+                    tok[t],
+                    last_prev[rep],
+                    cur[rep],
+                    recent[rep],
+                    no_actor[rep],
+                    views=(u_last[rep], u_cur[rep]),
+                    rows=ep[rep],
+                    focus=focus,
+                )[inv]
+            elif recent_on:
                 # Staying, a sentence may still report the changes of the most recent move.
                 recent = (last_prev != cur).any(1)
                 e_stay = self.emit_words(
@@ -868,24 +866,49 @@ class Fit:
                 # Stratified: the edited frames are weighed exactly (frame model probability times
                 # emission), and the samples estimate the rest, so a sample equal to an edit is
                 # dropped. Unbiased, and rare single changes always get their due weight.
-                E, okE = D.edits(cur)  # R x ne x d, R x ne
-                ne = E.shape[1]
-                Ef = E.reshape(R * ne, d)
-                lpE = D.fm.log_prob_next(h.repeat_interleave(ne, 0), Ef).reshape(R, ne)
-                vE = D.valid(Ef)
-                if vE is not None:
-                    okE = okE & vE.reshape(R, ne)
-                u_E = D.view(Ef)
-                e_E = self.emit_words(
-                    tok[t],
-                    cur.repeat_interleave(ne, 0),
-                    Ef,
-                    torch.ones(R * ne, dtype=torch.bool, device=dev),
-                    D.actor_word(Ef, self.places_t),
-                    views=(u_cur.repeat_interleave(ne, 0), u_E),
-                    rows=ep.repeat_interleave(ne, 0),
-                    focus=focus,
-                ).reshape(R, ne)
+                if dedupe:
+                    # Everything here depends only on the particle's current frame and episode.
+                    U = len(rep)
+                    Eu, okEu = D.edits(cur[rep])
+                    ne = Eu.shape[1]
+                    Efu = Eu.reshape(U * ne, d)
+                    vEu = D.valid(Efu)
+                    if vEu is not None:
+                        okEu = okEu & vEu.reshape(U, ne)
+                    u_Eu = D.view(Efu)
+                    e_E = self.emit_words(
+                        tok[t],
+                        cur[rep].repeat_interleave(ne, 0),
+                        Efu,
+                        torch.ones(U * ne, dtype=torch.bool, device=dev),
+                        D.actor_word(Efu, self.places_t),
+                        views=(u_cur[rep].repeat_interleave(ne, 0), u_Eu),
+                        rows=ep[rep].repeat_interleave(ne, 0),
+                        focus=focus,
+                    ).reshape(U, ne)[inv]
+                    E, okE = Eu[inv], okEu[inv]
+                    Ef = E.reshape(R * ne, d)
+                    u_E = u_Eu.reshape(U, ne, -1)[inv].reshape(R * ne, -1)
+                    lpE = D.fm.log_prob_next(h.repeat_interleave(ne, 0), Ef).reshape(R, ne)
+                else:
+                    E, okE = D.edits(cur)  # R x ne x d, R x ne
+                    ne = E.shape[1]
+                    Ef = E.reshape(R * ne, d)
+                    lpE = D.fm.log_prob_next(h.repeat_interleave(ne, 0), Ef).reshape(R, ne)
+                    vE = D.valid(Ef)
+                    if vE is not None:
+                        okE = okE & vE.reshape(R, ne)
+                    u_E = D.view(Ef)
+                    e_E = self.emit_words(
+                        tok[t],
+                        cur.repeat_interleave(ne, 0),
+                        Ef,
+                        torch.ones(R * ne, dtype=torch.bool, device=dev),
+                        D.actor_word(Ef, self.places_t),
+                        views=(u_cur.repeat_interleave(ne, 0), u_E),
+                        rows=ep.repeat_interleave(ne, 0),
+                        focus=focus,
+                    ).reshape(R, ne)
                 dup = (cand.reshape(R, M, 1, d) == E[:, None]).all(-1) & okE[:, None]
                 e_mv = e_mv * (~dup.any(-1)).float()
             E0z = E0 if any_un else None
@@ -955,23 +978,11 @@ class Fit:
             if recent_on:
                 last_prev = torch.where(mv[:, None], cur, last_prev)[src]
                 u_last = torch.where(mv[:, None], u_cur, u_last)[src]
-            if prefix_on:
-                # Positions past the step reached are zero in both buffers (see resample).
-                P = min(D.ctx, t + 1)
-                gather_prefix(hist, src, hist2, P)
-                gather_prefix(traj, src, traj2, t + 1)
-                hist, hist2, traj, traj2 = hist2, hist, traj2, traj
-                L, moved_t = L[src], moved_t[src]
-            else:
-                hist, L, traj, moved_t = hist[src], L[src], traj[src], moved_t[src]
+            hist, L, traj, moved_t = hist[src], L[src], traj[src], moved_t[src]
+            if dedupe:
+                pid = torch.where(mv, ar + (2 * t + 1) * R, pid)[src]
             if inc:
-                if prefix_on:
-                    for (K, V), (K2, V2) in zip(cache, cache2, strict=True):
-                        gather_prefix(K, src, K2, P)
-                        gather_prefix(V, src, V2, P)
-                    cache, cache2 = cache2, cache
-                else:
-                    cache = [[K[src], V[src]] for K, V in cache]
+                cache = [[K[src], V[src]] for K, V in cache]
                 h = h[src]
                 idx = torch.nonzero(mv[src]).flatten()
                 if len(idx):

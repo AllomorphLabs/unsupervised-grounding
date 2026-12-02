@@ -9,8 +9,8 @@ option off, which is the committed code's path. Exits with an error if any diffe
 
 Options: ``share_context`` (the sampler's context projections computed once per context and
 repeated) and, on the GPU only, ``sampler_fused`` (the sampler's element-wise chains fused) and
-``sampler_kernel`` (the sampler as one kernel, skipping the rows of finished episodes) and
-``resample_prefix`` (resampling copies only what has been written).
+``sampler_kernel`` (the sampler as one kernel, skipping the rows of finished episodes), and on
+both, ``dedupe`` (per-particle work done once per distinct particle).
 
     uv run python scripts/diagnostics/filter_options_exact.py cpu [episodes]
 """
@@ -68,7 +68,7 @@ def run(**options):
     for k in ("share_context", "sampler_fused", "sampler_kernel"):
         setattr(D.fm, k, options.get(k, False))
     # Options read from the environment by the filter itself.
-    os.environ["GROUNDING_RESAMPLE_PREFIX"] = "1" if options.get("resample_prefix") else ""
+    os.environ["GROUNDING_DEDUPE"] = "1" if options.get("dedupe") else ""
     D.fm.__dict__.pop("_graphs", None)
     f.__dict__.update(state)
     if dev == "cuda":
@@ -86,8 +86,9 @@ cases = [{}, {}, {"share_context": True}]
 if dev == "cuda":
     cases += [{"sampler_fused": True}, {"sampler_fused": True, "share_context": True}]
     cases += [{"sampler_kernel": True}, {"sampler_kernel": True, "share_context": True}]
-    cases += [{"resample_prefix": True}]
-    cases += [{"sampler_kernel": True, "share_context": True, "resample_prefix": True}]
+cases += [{"dedupe": True}]
+if dev == "cuda":
+    cases += [{"sampler_kernel": True, "share_context": True, "dedupe": True}]
 ref = None
 bad = 0
 for options in cases:
