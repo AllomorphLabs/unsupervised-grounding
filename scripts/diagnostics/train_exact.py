@@ -30,7 +30,7 @@ R = Path(__file__).resolve().parents[2]
 pair = R / "runs/pilot-grid-facts/pair-001"
 cfg = T.ModelsConfig.from_yaml(R / "configs/lang-50k-steps.yaml")
 cfg = replace(cfg, train=replace(cfg.train, steps=steps, eval_every=10**9))
-scratch = R / "runs/scratch/train-exact"
+scratch = R / "runs/scratch" / f"train-exact-{dev}"
 
 
 def run(label, host_anchors, prof=False):
