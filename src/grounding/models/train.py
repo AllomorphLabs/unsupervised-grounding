@@ -77,6 +77,10 @@ def _episodes(starts: np.ndarray, total: int) -> list[tuple[int, int]]:
     return list(zip(starts.tolist(), ends.tolist(), strict=True))
 
 
+# See Batches: off until checked bit for bit.
+HOST_ANCHORS = False
+
+
 class Batches:
     """Padded batches of whole episodes from one stream."""
 
@@ -84,6 +88,10 @@ class Batches:
         self, stream: str, data_dir: Path, device: torch.device, validation: float, seed: int
     ):
         self.stream, self.device = stream, device
+        # Language batches also hand back their own copy in the computer's memory, so the
+        # summary's sentence ends are found without waiting for the GPU (decision 32). Off until
+        # checked bit for bit (scripts/diagnostics/train_exact.py).
+        self.host_anchors = HOST_ANCHORS
         if stream == "lang":
             s = load_lang(data_dir)
             self.data = torch.from_numpy(s.tokens.astype(np.int64))
@@ -124,6 +132,8 @@ class Batches:
             out = torch.full((len(spans), t), self.vocab, dtype=torch.int64)
             for i, (a, b) in enumerate(spans):
                 out[i, : b - a] = self.data[a:b]
+            if self.host_anchors:  # the batch's own copy, so finding sentence ends needn't wait
+                return self._to_device(out), out
             return (self._to_device(out),)
         out = torch.zeros((len(spans), t, self.frame_size))
         mask = torch.zeros((len(spans), t), dtype=torch.bool)

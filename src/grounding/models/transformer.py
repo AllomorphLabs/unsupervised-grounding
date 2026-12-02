@@ -131,16 +131,31 @@ class LanguageModel(nn.Module):
         """The predictive-state summary at every position, shape (batch, time, summary)."""
         return self.down(self.backbone(self.embed(tokens)))
 
-    def _anchors(self, tokens: torch.Tensor, per_episode: int = 16):
+    def _anchors(self, tokens: torch.Tensor, per_episode: int = 16, host=None):
         """Sentence ends to train the summary at: random ones while training, evenly
-        spaced ones otherwise, so validation loss is deterministic."""
+        spaced ones otherwise, so validation loss is deterministic.
+
+        ``host``: the same tokens, already in the computer's memory. The ends are then found
+        there, so the CPU need not wait for the GPU to finish the forward pass before launching
+        the rest of the step (decision 32). The same ends, in the same order, with the same
+        random draws on the device."""
         # Every episode's sentence ends are found at once and read on the host, then cut per
         # episode on the device. Finding them episode by episode made the CPU wait for the GPU
         # once per episode in every training step (decision 32). The ends, their order and the
         # random draws are the same as found one by one.
-        found = torch.nonzero(tokens == self.anchor)  # (episode, position), row-major order
-        counts = torch.bincount(found[:, 0], minlength=tokens.shape[0]).tolist()  # one wait
-        all_ends = found[:, 1]
+        if host is not None:
+            found_h = torch.nonzero(host == self.anchor)
+            counts = torch.bincount(found_h[:, 0], minlength=host.shape[0]).tolist()
+            ends_h = found_h[:, 1]
+            all_ends = (
+                ends_h.pin_memory().to(tokens.device, non_blocking=True)
+                if tokens.is_cuda
+                else ends_h.to(tokens.device)
+            )
+        else:
+            found = torch.nonzero(tokens == self.anchor)  # (episode, position), row-major order
+            counts = torch.bincount(found[:, 0], minlength=tokens.shape[0]).tolist()  # one wait
+            all_ends = found[:, 1]
         rows, cols = [], []
         start = 0
         for b in range(tokens.shape[0]):
@@ -158,7 +173,8 @@ class LanguageModel(nn.Module):
             cols.append(ends)
         return torch.cat(rows), torch.cat(cols)
 
-    def loss(self, tokens: torch.Tensor) -> torch.Tensor:
+    def loss(self, tokens: torch.Tensor, host: torch.Tensor | None = None) -> torch.Tensor:
+        """``host``: the same tokens in the computer's memory, if at hand (``_anchors``)."""
         h = self.backbone(self.embed(tokens))
         logits = self.head(h[:, :-1])
         loss = F.cross_entropy(
@@ -166,7 +182,7 @@ class LanguageModel(nn.Module):
         )
         if not self.future:
             return loss
-        rows, cols = self._anchors(tokens)
+        rows, cols = self._anchors(tokens, host=host)
         # The next `future` tokens after each anchor, padded past the end of the episode.
         padded = F.pad(tokens, (0, self.future), value=self.pad)
         fut = padded[rows[:, None], cols[:, None] + 1 + torch.arange(self.future, device=h.device)]
