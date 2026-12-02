@@ -96,6 +96,12 @@ symmetry group, the same measure as the condition it is compared with. The gramm
 base-world language stream with every word redrawn at random: each agent, object or place by one of
 the same kind with that kind's frequencies, and each verb by one that fits the same sentence frame,
 so syntax and word frequencies are kept and nothing depends on the world (technical decision 39).
+The cipher of a language stream is a second base-world language stream in the same vocabulary,
+from independent episodes, with every token substituted at random; the substitution is recovered
+by expectation-maximisation against a trigram model counted from a plain stream, with no pairs
+(technical decision 27). This departs from the proposal's "the same alignment": a cipher has no
+frames to be read against. It is scored by the main result's measure, held-out sentences
+deciphered entirely correctly, exactly and up to the base world's symmetries, on 10 pairs.
 
 ## 4. Sample sizes
 
@@ -134,7 +140,8 @@ decision 28) and is fixed here. Nothing is tuned after registration.
 
 **Code:** commit [TBD], tagged `prereg-v1` in the repository.
 
-**Grid video:** `configs/grid-frozen-v2.yaml` (sha256 [TBD]). In outline, for each pair:
+**Grid video:** `configs/grid-frozen-v2.yaml` (sha256
+`fc3d34037b8a36784dfc519d85414ec2f43d35e5cff6f80b42978e6441355217`). In outline, for each pair:
 
 1. The language model's sentence summaries and the frame model are trained from scratch, each on
    its own stream: the language model for a fixed 50,000 steps (`configs/lang-50k-steps.yaml`),
@@ -153,7 +160,8 @@ decision 28) and is fixed here. Nothing is tuned after registration.
 Two faster variants of the filter (the frame model's sampler with its units sorted by degree;
 episodes batched by length) were tested and left out (experiment log, entry 117).
 
-**State vectors:** `configs/stats-frozen-v2.yaml` (sha256 [TBD]): the method confirmed on two fresh
+**State vectors:** `configs/stats-frozen-v2.yaml` (sha256
+`4a4debc1b92e7d3a6b8957869c7b7bbd08ca4614616d88c34b3a511a451ea99c`): the method confirmed on two fresh
 pairs in entry 87, with the same deterministic counting and second seed.
 
 **Seeds:** pair *k* uses root seed *k* for its corpora; every model and alignment seed is derived
@@ -162,8 +170,17 @@ every run records its config, seeds and commit (`runs/record.py`). Word counts a
 
 **Development history:** tuned on pilot-world grid pairs 1 and 2 and state-vector pairs 0-2 and
 lured pair 0; fresh grid pairs 3 and 4 and lured pairs 1 and 2 were each used once to confirm an
-earlier frozen version (experiment log, entries 87, 112-114). The re-frozen version was confirmed on
-tuning pair 1 and an overlap test pair [TBD: results], and on lured pair 0 for state vectors [TBD].
+earlier frozen version (experiment log, entries 87, 112-114). The re-frozen version was confirmed,
+with pass rules fixed before the runs (entry 117), on:
+
+- an overlap test pair (the observer's world lacks the stone): it selected the true reading, matched
+  every observed thing and place correctly and left the stone's word unmatched, decoding 62.4% of
+  held-out sentences exactly on the facts both worlds share;
+- tuning pair 1: it selected the true reading, decoding 61.0% of held-out sentences exactly (chance
+  0.03%). Every fact was read correctly 95-99% of the time except one agent's hunger (72%): a fit
+  can lose one fact while scoring as well as a fit that keeps it, which the selection score can't
+  detect. Accuracy was reported, not gated;
+- lured pair 0, for state vectors: [TBD].
 
 **Calibration world:** the frozen grid method runs once on calibration pairs 0-2, fixed in advance
 to pass if it selects the true reading (up to symmetry) on at least 2 of the 3 pairs; a failure
@@ -178,7 +195,32 @@ Result: [TBD].
   states that are the same, against both controls. For each fact, probe accuracy for the base world's
   language model is compared with the grammar-only model's by a one-sided permutation test across
   pairs, with a minimum difference of 10 points; the continuation test's rate must exceed the
-  scrambled-world control's by at least 10 points, tested the same way.
+  scrambled-world control's by at least 10 points, tested the same way. How each is computed
+  (technical decision 40):
+  - *Points.* Each pair's language model, trained by the frozen config, read at its last layer at
+    every sentence end. Every layer is reported; only the last is tested. Probes are fitted on up to
+    20,000 sentence ends from training episodes and scored on up to 10,000 from held-out episodes.
+  - *State probes.* One linear probe (multinomial logistic regression, fixed small L2 penalty) per
+    fact of the state after the sentence's step: each agent's place and hunger, each object's
+    location; 8 facts in the base world. Holm correction across the 8; the criterion holds if every
+    fact passes. Two-layer probes are reported beside them, untested.
+  - *Continuation test.* Pairs of held-out prefixes ending at step boundaries: same-state pairs
+    (different histories, one true state) and different-state pairs (one fact differs, and the base
+    world's next-event distributions differ), 1,000 of each per model, chosen by the base world's
+    dynamics in every condition. Each prefix's next-sentence distribution is the model's
+    probability of every sentence that could come next from either state, renormalised over that
+    set; a pair is told apart if the two distributions' total variation is at least 0.1. The rate
+    is the mean of compression (same-state pairs not told apart) and distinction (different-state
+    pairs told apart).
+  - *Causal consequences,* measured by the model's own predictions rather than a fitted probe: after
+    each sentence whose step has an unsaid consequence (a drop: whether a "breaks" sentence
+    follows), the share of cases in which the model's most probable next sentence states the
+    consequence that followed. This departs from the proposal's "causal-consequence probes",
+    because a probe fitted on true labels can learn the rule itself (in the base world only one
+    object breaks, so the dropped object's word alone predicts it), and would then measure the
+    world rather than the model.
+  - *Interventions* on hidden activations along a state probe's direction (Li et al., 2023) are
+    exploratory and reported, not tested.
 - **H2.** Accuracy up to symmetry on held-out sentences exceeds both the co-occurrence baseline and
   the scrambled-world control: one-sided permutation test across independent pairs, minimum effect
   size 20 points of accuracy above the stronger of the two controls, Holm correction across

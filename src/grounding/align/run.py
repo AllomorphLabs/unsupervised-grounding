@@ -4,7 +4,9 @@
     uv run python -m grounding.align.run runs/pilot/pair-000 --kind raw
 
 ``--kind model`` aligns the two trained models' hidden states; ``--kind raw``
-is the co-occurrence baseline, the same method on raw statistics. Only the
+is the co-occurrence baseline, the same method on raw statistics. ``method`` in the config picks
+the aligner: ``vec2vec`` (the pilot's first method) or ``procrustes``, the zero-pair geometric
+baseline (``grounding.align.procrustes``). Only the
 training episodes are used, and nothing from ``hidden/``. Writes to
 ``<pair>/align/<kind>/``:
 
@@ -22,6 +24,7 @@ import numpy as np
 import torch
 import yaml
 
+from grounding.align import procrustes
 from grounding.align.features import Points, model_points, raw_points
 from grounding.align.vec2vec import Fitted, Normaliser, Vec2VecConfig, fit, mlp
 from grounding.data.load import load_lang, load_obs
@@ -38,16 +41,28 @@ ALIGN_PARTS = (*KINDS, "episodes", "decipher")
 class AlignConfig:
     layer: int = -1  # which hidden layer of each model; -1 is the last
     lang_model: str = "lang"  # folder under <pair>/models/ holding the language model
+    obs_model: str = "obs"  # folder under <pair>/models/ holding the frame model
+    method: str = "vec2vec"  # the aligner: vec2vec, or procrustes (the zero-pair baseline)
     window: int = 1  # language points pool this many recent positions (1: no pooling)
     episodes: int = 5000  # training episodes sampled per side for alignment
     score_episodes: int = 1000  # held-out episodes sampled per side for scoring
     vec2vec: Vec2VecConfig = field(default_factory=Vec2VecConfig)
+    procrustes: procrustes.ProcrustesConfig = field(default_factory=procrustes.ProcrustesConfig)
+
+    def __post_init__(self) -> None:
+        if self.method not in ("vec2vec", "procrustes"):
+            raise ValueError(f"unknown method {self.method!r}; use vec2vec or procrustes")
+
+    @property
+    def restarts(self) -> int:
+        return self.vec2vec.restarts if self.method == "vec2vec" else self.procrustes.restarts
 
     @classmethod
     def from_yaml(cls, path: Path) -> AlignConfig:
         raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
         vec = Vec2VecConfig(**raw.pop("vec2vec", {}))
-        return cls(**raw, vec2vec=vec)
+        wp = procrustes.ProcrustesConfig(**raw.pop("procrustes", {}))
+        return cls(**raw, vec2vec=vec, procrustes=wp)
 
 
 def restart_seeds(root: int, kind: str, n: int) -> list[int]:
@@ -83,15 +98,17 @@ def points(
             raw_points(pair / "data", "obs", episodes["obs"]),
         )
     lang = load_model(pair / "models" / cfg.lang_model, device)
-    obs = load_model(pair / "models" / "obs", device)
+    obs = load_model(pair / "models" / cfg.obs_model, device)
     return (
         model_points(pair / "data", "lang", lang, cfg.layer, episodes["lang"], window=cfg.window),
         model_points(pair / "data", "obs", obs, cfg.layer, episodes["obs"]),
     )
 
 
-def load_fitted(path: Path, device: str = "cpu") -> Fitted:
+def load_fitted(path: Path, device: str = "cpu") -> Fitted | procrustes.LinearFitted:
     s = torch.load(path, map_location=device, weights_only=True)
+    if s.get("method") == "procrustes":
+        return procrustes.LinearFitted.from_state(s, device)
     dx, dy = len(s["mean_x"]), len(s["mean_y"])
     hidden = s["f"]["0.weight"].shape[0]
     f, g = mlp(dx, dy, hidden), mlp(dy, dx, hidden)
@@ -117,11 +134,14 @@ def align_pair(
     root = read_record(pair / "data").seed
     lang, obs = points(pair, kind, cfg, dev, sample_episodes(pair, cfg)["align"])
     x, y = lang.x, obs.x
-    seeds = restart_seeds(root, kind, cfg.vec2vec.restarts)
+    seeds = restart_seeds(root, kind, cfg.restarts)
 
     restarts = []
     for r, seed in enumerate(seeds):
-        fitted = fit(x, y, cfg.vec2vec, seed, dev)
+        if cfg.method == "procrustes":
+            fitted = procrustes.fit(x, y, cfg.procrustes, seed, dev)
+        else:
+            fitted = fit(x, y, cfg.vec2vec, seed, dev)
         torch.save(fitted.state(), out / f"restart-{r:02d}.pt")
         restarts.append(
             {"restart": r, "seed": seed, "score": fitted.score, "history": fitted.history}
@@ -129,6 +149,7 @@ def align_pair(
     selected = int(np.argmin([r["score"] for r in restarts]))
     summary = {
         "kind": kind,
+        "method": cfg.method,
         "selected": selected,
         "points": {"lang": len(x), "obs": len(y)},
         "restarts": restarts,

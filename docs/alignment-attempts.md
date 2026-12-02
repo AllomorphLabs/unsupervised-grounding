@@ -3410,3 +3410,85 @@ trained models, none tuned on or looked at.
   well as a good one.
 - *Released:* the three calibration searches (calibration pairs 0-2, `frozen-v2`), queued
   after their models' training, with the state-vector confirmation (lured pair 0) between them.
+
+**118. Three controls built and two mock-ups run: the scrambled world, grammar only, the zero-pair geometric baseline (at chance on tuning pair 1) and the cipher (every token right up to symmetry).**
+- *Why:* the proposal's phase 3 builds all controls before registration; with Shane (1-2
+  December), the scrambled world and grammar only were built in full, and the zero-pair baseline
+  and the cipher mocked up on the CPU, while the calibration searches ran.
+- *Scrambled world* (decision 38) and *grammar only* (decision 39): built and tested on the CPU;
+  ordinary corpora are bit-identical to before (state vectors, grid video and an overlap pair,
+  compared with main's code). The scrambled world is scored up to its base world's symmetries.
+  Neither has been run on a main world.
+- *Zero-pair geometric baseline* (`grounding.align.procrustes`, after Schnaus et al., 2026; the
+  pre-registration's exploratory baseline beside H2): k-means++ clusters on each side, matched by
+  quadratic assignment, a first orthogonal map by Procrustes, then 100 rounds of matching and
+  Procrustes. Three departures from GeoWarP, each found on synthetic data before any real run:
+  - Matching centres by linear CKA stalls: its gradient is zero at Frank-Wolfe's flat start, so
+    on exact copies of 30 centres it found the matching 0 times in 10. Squared distances (the
+    same objective up to a linear term) found it 10 in 10.
+  - On noisy copies of 16 centres, Frank-Wolfe found the matching in about 1 repeat in 20; started
+    from matching each centre's sorted distances, 16 in 20.
+  - Pooling every repeat's matching spoils the start when one is wrong; the best single repeat,
+    by the method's own score, is kept instead.
+  With these, it recovers a hidden rotation of clustered points on 5 of 5 seeds (mean cosine of
+  each point with its rotated copy above 0.9). On tuning pair 1 (grid video, 2,000 training
+  episodes a side, 3 restarts, CPU, 12 minutes; `configs/tuning/zero-pair-procrustes.yaml`), it is
+  **at chance**: 0.02% of held-out sentences exactly right, chance 0.02%. Per fact: agent places
+  0.23 and 0.29 (chance 0.26 and 0.27), hunger 0.69 and 0.48 (0.53), objects 0.13-0.31
+  (0.12-0.17). The match quality rose from 0.56 to 0.63 over the rounds, so the fit converged on
+  a reading the geometry prefers that isn't the true one: as Balestriero & LeCun (2026b) report
+  for real modalities, and as the pilot found for representation matching (entries 1 and 6-9).
+  Settings are not yet fixed; the pre-registration fixes them on the tuning pairs before any main
+  condition runs.
+- *Cipher* (`grounding.align.cipher`, decision 27, a CPU mock-up): a second language stream over
+  the same world, in the same vocabulary, every token substituted; deciphered by
+  expectation-maximisation on the substitution against a smoothed bigram model of the plain
+  stream, keeping the restart with the highest likelihood. From random starts, EM found the
+  cipher in about 1 restart in 8 (tiny and lured worlds); starting from tokens of similar
+  frequency, in 8 of 8. On two lured-world seeds (300 episodes a stream, 5 restarts, about 4
+  minutes each): **every token right up to symmetry**, 83% exactly; 22 of 24 token types exact,
+  and the other two are the agents' words, swapped. Errors only along the world's symmetry, as
+  the 2026 proof (Syrota et al.) predicts for two models of the same kind of data. The full
+  version uses the plain stream's trained language model in place of the bigram model.
+
+**119. The calibration check: the frozen grid method on calibration pairs 0-2.**
+- *Why:* the pre-registration's check of the frozen method (`configs/grid-frozen-v2.yaml`) on a
+  world built separately and used for nothing else: passes if the true reading (up to symmetry)
+  is selected on at least 2 of the 3 pairs (entry 117). The calibration world's symmetries are
+  the agents' swap and the quay-forge mirror, 4 relabellings in all.
+- *Pair 0: the true reading selected, up to symmetry* (`runs/calibration-grid-facts/pair-000/
+  align/frozen-v2`, 286 minutes). The search selected finalist 2 (selection score 49.45, from its
+  second seed; its first scored 49.10, and the second seed overtook finalist 1's 49.38). It is
+  the true reading's mirror image, with the quay's and the forge's words exchanged, which is an
+  exact symmetry of this world: it decodes **78.5% of 15,633 held-out sentences up to symmetry**
+  (7.4% exactly; chance 0.03%). Hunger is read at 0.97 for both agents. Two more of the six
+  finalists were other images of the true reading under the world's symmetries: finalist 1, the
+  agents swapped and the places mirrored (45.9% up to symmetry, selection score 49.38), and
+  finalist 3, the agents swapped (64.4%, 48.88). The other three decode 1-6%. So three of the four
+  readings related by the world's symmetries reached the finalists, and the search chose among
+  them by fit quality, with nothing to prefer one over another but chance.
+
+**120. The cipher control, finished: a trigram model, held-out sentences, and every sentence right up to symmetry on both lured-world pairs.**
+- *Why:* with Shane (2 December): keep an n-gram model rather than a trained language model
+  (decision 27 amended), score held-out sentences as the main result does, and run from the
+  command line (`uv run python -m grounding.align.cipher configs/pilot-lured.yaml --pair k`).
+- *Sentence score:* 10% of the ciphered episodes are kept out of the fit; a held-out sentence
+  counts as right if every token in it is deciphered correctly, exactly and up to the world's
+  symmetries.
+- *A bigram model isn't enough.* On lured pair 0 it read 85.9% of held-out sentences right up to
+  symmetry: besides the agents' swap, it exchanged the stone's and the apple's words. The two
+  differ only in that the apple can be eaten, which shows two tokens after the object's word
+  (*apple -obj eat -now*), out of a bigram's sight. Pair 1: 100%.
+- *A trigram model* (interpolated with the bigram, weight 0.9; hidden states the 101 pairs of
+  tokens seen in the plain stream; `configs/cipher.yaml`), 300 episodes a stream, 5 restarts,
+  about 6 minutes a pair on the CPU (`runs/pilot-lured-cipher/`):
+
+  | Lured pair | Sentences exactly | Up to symmetry | Restarts reaching it |
+  |---|---|---|---|
+  | 0 | 7.0% | **100%** (1,564) | 5 of 5 |
+  | 1 | **100%** | **100%** (1,685) | 5 of 5 |
+
+  On pair 0 the only error is the agents' swap, an exact symmetry; on pair 1 the agents came out
+  the right way round. The cipher's errors fall only along the world's symmetry, as the 2026 proof
+  for two models of the same kind of data says they must: the upper bound the main result is
+  compared with.

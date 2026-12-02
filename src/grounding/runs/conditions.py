@@ -25,6 +25,8 @@ CONDITIONS: dict[str, bool] = {
     # The calibration world (decision 33): checks the frozen method once, used for nothing else.
     "calibration-grid": False,
     "calibration-grid-facts": False,  # its facts copy, which the calibration searches run on
+    # The cipher control (decision 27) in the lured pilot world, for developing it.
+    "pilot-lured-cipher": False,
 }
 
 
