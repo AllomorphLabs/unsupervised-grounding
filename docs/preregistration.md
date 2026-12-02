@@ -28,7 +28,9 @@ the two streams describe partly different worlds.
 
 ### 1.2 Hypotheses
 
-**H1. The language model encodes world state.** *Prediction:* each fact of the world state is read
+**H1. The language model encodes world state.** H1 is a manipulation check: it confirms that the
+language model has learned the world it describes, which H2 and H3 presuppose; it is not itself a
+contribution. *Prediction:* each fact of the world state is read
 from the language model more accurately than from a model of the grammar-only control, and the
 model's predictions of causal consequences and its continuations distinguish world states better
 than those of a model of the scrambled-world control. *Falsified if* state probes do no better than
@@ -44,13 +46,17 @@ least 20 points. *Falsified if* it does not.
 **H3. Residual errors follow the world's symmetries, and near-symmetries are confused in proportion
 to how nearly they hold.** *Predictions:* (a) each exact symmetry is resolved either way with equal
 probability across independent pairs and is not partly confused within a pair; (b) confusion of a
-near-symmetry rises as its violation rate falls; (c) breaking a symmetry beyond a registered
+near-symmetry rises as its violation rate falls, along one curve whatever kind of entity it
+exchanges and however it is broken; (c) breaking a symmetry beyond a registered
 violation rate removes its confusion and leaves the others unchanged; (d) above the noise floor,
 confusions are predicted by the computed symmetries and near-symmetries. *Falsified if*
 model-attributable errors above the noise floor fall outside the predicted symmetries and
-near-symmetries; or confusion does not rise as violation rate falls; or a confusion persists after
+near-symmetries; or confusion does not rise as violation rate falls, or follows a different curve for different
+kinds of entity; or a confusion persists after
 its symmetry is broken beyond the registered amount. "In proportion" is tested as a monotone
-relationship (a rank correlation); no functional form is registered. Section 5.3 sets out which
+relationship (a rank correlation); no functional form is registered. Whether one curve serves
+every kind of entity is tested by a falsification test whose resolution is stated in Section 3.3:
+it can detect large differences between kinds, not small ones. Section 5.3 sets out which
 outcomes support, contradict or leave each part unresolved.
 
 **H4. Alignment degrades gracefully as the described and observed worlds diverge, including when
@@ -110,6 +116,12 @@ of time in $s$ under episodes of uniformly random length from 20 to 60 steps:
 - the symmetry cost, in nats, the secondary score:
   $c(\sigma) = \sum_s w(s)\, \mathrm{KL}\big(P(\cdot \mid s) \,\|\, \sigma P(\cdot \mid \sigma^{-1}s)\big)$.
 
+A relabelling counts as a **near-symmetry** only if its symmetry cost is finite: it never makes an
+event the world can produce impossible. Exchanging the jar (which breaks) with the bead (which never
+does) has a violation rate of only 4.3% in the base world, because the events that tell the two
+apart are rare, but its cost is infinite: a single break settles which is which. Such relabellings
+are not near-symmetries, and their confusion is not predicted.
+
 Each symmetry is broken by one switch, leaving the other two exact ($v = 0$):
 
 | World | Switch | Relabelling broken | Violation rate | Symmetry cost |
@@ -121,6 +133,34 @@ Each symmetry is broken by one switch, leaving the other two exact ($v = 0$):
 | Intervention 1 | agent A prefers the ford, weight 5/4 | agent swap | 2.2% | 0.0024 |
 | Intervention 2 | weight 2 | agent swap | 7.1% | 0.0245 |
 | Intervention 3 | weight 5 | agent swap | 16.7% | 0.1341 |
+| Flow 1 | both agents, leaving the meadow, prefer the ford, and leaving the tower, prefer the well, weight 11/10 | place mirror | 1.2% | 0.0012 |
+| Flow 2 | weight 3/2 | place mirror | 5.3% | 0.0217 |
+| Flow 3 | weight 3 | place mirror | 14.5% | 0.1587 |
+| Objects 1 | agents take the bead more readily than the pin, weight 5/4 | object swap | 1.1% | 0.0014 |
+| Objects 2 | weight 9/4 | object swap | 4.4% | 0.0205 |
+| Objects 3 | weight 10 | object swap | 11.9% | 0.1578 |
+
+**Three kinds of entity, two ways of breaking, matched costs.** The ladder breaks the place mirror
+through a habit that also makes the meadow, and its word, more frequent. The flow worlds break the
+same mirror through the dynamics alone: a drift one way round the ring, with the meadow and the
+tower visited, and gone to, exactly equally often (computed), so word frequencies cannot tell them
+apart. The object worlds break the object swap and the interventions the agent swap. The levels were
+chosen so that each kind has a world at symmetry costs of about 0.001, 0.02 and 0.16, so the
+confusions of different kinds can be compared at matched cost. At matched cost the violation rates
+differ (for example 11.9% for objects 3 against 14.7% for ladder 3), so the two scores make
+different predictions across kinds. In every world, the symmetries not broken by design stay exact
+(violation rate 0, computed).
+
+**What an ideal observer could tell apart.** The symmetry cost is the evidence, in nats per step,
+that the world's own trajectories give against the relabelled world. Over a pair's training corpus
+(45,000 episodes, about 1.8 million steps) this evidence is at least 2,000 nats at every level, so
+an observer that knew the dynamics exactly would resolve every near-symmetry here. Over the 128
+selection episodes (about 5,100 steps) it is about 6-12 nats at the weakest levels (ladder 1, flow
+1, objects 1, intervention 1), 105-125 at the middle levels and 690-1,700 at the strongest. Per
+selection episode, the unit of the selection score (Section 6.2), that is about 0.05-0.1, 0.8-1.0
+and 5-13 nats, so the weakest levels lie below the 0.3 tolerance of Section 5.3 (a″). Confusion at
+the weakest levels therefore reflects how the procedure uses limited evidence, not information
+missing from the data, and is interpreted as such.
 
 The registered threshold for the interventions is a violation rate of 10%: interventions 1 (2.2%)
 and 2 (7.1%) lie below it, intervention 3 (16.7%) above it. Why 10%: in a pilot-derived world the
@@ -180,6 +220,11 @@ and the forge), feeding at the orchard; three objects (a lamp that breaks, an ed
 two interchangeable agents. Its automorphisms are the agent swap and the quay-forge mirror. It is
 used only to check the frozen method (Section 6.4).
 
+**Transpositions.** Every exchange of two agents, two places or two objects in every world above
+has its violation rate and symmetry cost computed and published with this pre-registration
+(`docs/worlds/transpositions.json`, made by `scripts/worlds/transpositions.py`); these fix which
+confusions H3 (d) counts as predicted.
+
 **Renderer checks.** Every symmetry above has been verified to survive both renderers: all word
 stems have the same length, and grid colours and patches are assigned at random per pair, so that
 rendering commutes with every relabelling. Stems are drawn afresh for every pair, so any effect of the
@@ -190,20 +235,24 @@ English-distance filter on one entity's word rather than another's is itself ran
 | Condition | Observation format | World(s) | Pairs | Tests |
 |---|---|---|---|---|
 | Exact symmetries | state vectors | base | 132 | H2; H3 (a) |
-| Near-symmetry ladder | grid video | ladder 1-4 | 20 per level | H2; H3 (b) |
-| Interventions | grid video | intervention 1-3 | 10 per level | H3 (c) |
-| Noise floor | grid video | noise-floor world | 10 | H3 (d) |
+| Near-symmetry ladder | grid video | ladder 1-4 | 15 per level | H2; H3 (b) |
+| Flow mirror | grid video | flow 1-3 | 15 per level | H2; H3 (b) |
+| Object ladder | grid video | objects 1-3 | 15 per level | H2; H3 (b) |
+| Interventions | grid video | intervention 1-3 | 10 per level | H2; H3 (b), (c) |
+| Noise floor | grid video | noise-floor world | 10 | H2; H3 (d) |
 | Overlap sweep | grid video | levels 1-4 | 10 per level | H4 |
 | Richness ladder | grid video | smaller, richer (base: overlap level 1) | 10 per level | H4 |
 | H1 checks | language models | base, scrambled, grammar-only | 10 each | H1 |
 | Scrambled-world control | grid video | scrambled world | 10 | H2 control |
 | Cipher | language only | base | 10 | reference for H3 |
 | Calibration | grid video | calibration world | 3 | method check (not a test) |
+| Rehearsal | grid video; state vectors | rehearsal world | 1 each | size check (not a test) |
 
 The co-occurrence control runs on every pair of every condition. The scrambled-world control's
 alignment runs on 10 grid-video pairs. The lookup-table control runs on the first 10 pairs of ladder
-level 1 (grid video), for the secondary test of Section 5.2. In total: 325 trained model pairs (132
-state-vector, 193 grid-video), 10 grammar-only language models and 10 cipher pairs (language only).
+level 1 (grid video), for the secondary test of Section 5.2. In total: 395 trained model pairs (132
+state-vector, 263 grid-video), 10 grammar-only language models and 10 cipher pairs (language only),
+besides the two rehearsal pairs.
 The H1 checks reuse the language models of overlap level 1 (base) and of the scrambled-world control.
 
 ### 2.5 Randomisation
@@ -230,7 +279,8 @@ For each pair:
 
 1. **Corpora.** Each stream has 50,000 episodes, generated independently, with lengths drawn
    uniformly from 20 to 60 steps; 10% of each stream's episodes are held out. Every episode starts
-   from a uniformly random state with all objects intact and no agent hungry.
+   with each agent and object at a uniformly random place, independently, no object held or broken
+   and no agent hungry.
 2. **Language.** Each episode opens with sentences stating where every agent and object starts, in
    random order. Each step is then rendered as a sentence for the event, followed by a sentence for
    each change it causes (an object breaking, an agent becoming hungry); with probability 0.1 per
@@ -254,29 +304,36 @@ For each pair:
 ### 3.3 Sample size and rationale
 
 **Exact symmetries (132 pairs, state vectors).** The base world's three exact symmetries are each
-tested for a swap rate of 50% on the same pairs, with Holm correction across the three. With exact
-binomial two one-sided tests and bounds of 35% and 65%, power is at least 80% from 132 pairs at the
-strictest Holm level ($\alpha = 0.05/3$ per side) if the true rate is 50%; 132 is chosen from the exact power
-function at a value from which power stays above the target. Without correction 100 pairs would
-suffice.
+tested for a swap rate of 50% on the same pairs, and (a) holds only if all three pass: an
+intersection-union test, so each is tested at $\alpha = 0.05$ per side without correction. With
+exact binomial two one-sided tests and bounds of 35% and 65%, 132 pairs give power 0.93 for each
+symmetry if its true rate is 50%, and 0.81 for all three to pass if the three fall independently
+(each entity's word is drawn independently, so they should). 100 pairs would give 0.81 for each but
+only 0.53 for all three.
 
 **H2.** Not limiting. Between-pair standard deviations of accuracy were 13.8 points on state vectors
 (3 pilot pairs) and about 2 points on grid video (2 fresh pairs, too few to rely on). Simulated
 one-sided permutation tests against a co-occurrence control near 0.5% have power near 1 from 5 pairs.
 
-**H3 graded (20 pairs per ladder level).** Counting only each pair's chosen mapping, a one-sided
-rank test of confusion against violation rate over the four levels has approximately the following
-power, for assumed confusion rates (scenarios, not measurements):
+**H3 (b) (15 pairs per level of the ladder, the flow mirror and the object ladder; 10 per
+intervention level; 195 pairs).** Power was simulated for the pooled tests of Section 5.3 (b), with
+each pair counted as confused or not, under assumed curves (scenarios, not measurements) in which
+confusion falls from 50% towards 0 as a logistic function of the log violation rate, reaching
+half-way (25%) at a violation rate of 2%, 5% or 10% (scenarios, not measurements; 200-300
+simulated studies each; `scripts/power/h3b_power.py`, output in `docs/worlds/h3b-power.txt`).
 
-| Assumed confusion at the 4 levels | 10 pairs per level | 15 | 20 | 30 |
-|---|---|---|---|---|
-| Strong: 45%, 25%, 5%, 2% | 0.90 | 0.98 | 0.99 | 1.00 |
-| Moderate: 35%, 20%, 10%, 5% | 0.61 | 0.77 | 0.86 | 0.96 |
-| Weak: 25%, 18%, 12%, 8% | 0.30 | 0.37 | 0.48 | 0.63 |
+- *Graded confusion (pooled rank test):* power 0.97-1.00 in every scenario.
+- *One curve:* when one curve holds, the test rejects wrongly in 3-6% of simulated studies. Its
+  power to detect one kind lying off the curve, simulated for the object ladder behaving as if its
+  violation rates were *k* times their computed values, is 0.15-0.19 at *k* = 2, 0.26-0.42 at *k* =
+  3, 0.57-0.62 at *k* = 5 and 0.82-0.92 at *k* = 10. The violation rates here span a factor of
+  about 20, so the test can detect a kind lying off the curve by most of that range, not modest
+  differences. It is a falsification test of coarse resolution, and passing it is reported as
+  such. Detecting modest differences between kinds would need several times
+  as many pairs, beyond the compute budget.
 
-The design is powered for the moderate scenario (0.86 on the across-pair measure alone). The
-within-pair measure is reported beside it; with one reading selected per pair it carries little
-extra information, so no power is claimed for it.
+The within-pair measure is reported beside the across-pair one; with one reading selected per pair
+it carries little extra information, so no power is claimed for it.
 
 **Other conditions (10 pairs each).** Power analyses were run only for H2 and H3 (a) and (b). Every
 other condition has 10 pairs, the floor the proposal sets per condition; each of their tests below is
@@ -291,8 +348,10 @@ stopped early or extended on the basis of its results.
 
 ### 4.1 Manipulated variables
 
-- **World:** base; ladder level (mirror weight 11/10, 3/2, 3, 5); intervention level (agent weight
-  5/4, 2, 5); noise-floor world; overlap level (1-4); calibration world.
+- **World:** base; ladder level (mirror weight 11/10, 3/2, 3, 5); flow level (weight 11/10, 3/2,
+  3); object level (take weight 5/4, 9/4, 10); intervention level (agent weight 5/4, 2, 5);
+  noise-floor world; overlap level (1-4); richness level (smaller, richer); calibration and
+  rehearsal worlds.
 - **Observation format:** state vectors (exact-symmetry condition) or grid video (all others).
 - **Model:** the trained models, or their replacement in the co-occurrence and lookup-table
   controls; the base language stream, or the grammar-only or scrambled-world stream (H1).
@@ -302,8 +361,14 @@ stopped early or extended on the basis of its results.
 - **Decoded state** of each held-out sentence (from the selected reading's fit).
 - **Selected reading:** which word names which entity.
 - **Selection scores** of every finalist reading, and of the true reading fitted by the identical
-  procedure (the objective diagnostic).
+  procedure (the objective diagnostic). The diagnostic is run on every pair whose selected reading
+  is not the true reading, where H3 (a″) and (d) need it, and on the first 3 pairs of every
+  condition by pair number whatever their result, as a baseline for how close the method's fits
+  come to the true reading's when it is right. On a pair whose selected reading is the true reading
+  it would only repeat that reading's fit, so it is not run on the others.
 - **Language-model measures (H1):** hidden states at sentence ends; next-sentence probabilities.
+- **Screening record:** the rank at which the true reading, and each of its images under the
+  world's symmetries and near-symmetries, enter the shortlist and the finalists.
 
 ### 4.3 Indices
 
@@ -398,8 +463,10 @@ same pairs, by a one-sided paired permutation test (sign flips of the per-pair d
 subtracting the 20-point margin). Against the scrambled-world control (10 grid-video pairs), by a
 one-sided two-sample permutation test of the difference in means less 20 points; this comparison is
 made only in grid-video conditions, so the state-vector condition is compared with the co-occurrence
-control alone. The Holm family is the five conditions in which H2 is tested: the exact-symmetry
-condition and the four ladder levels. Why 20 points:
+control alone. The Holm family is the 15 conditions in which H2 is tested: the exact-symmetry condition, the four
+ladder levels, the three flow levels, the three object levels, the three intervention levels and the
+noise-floor world. With 10 pairs the paired test's smallest attainable p-value, 1/1024, lies below
+the strictest Holm level (0.05/15). Why 20 points:
 on every pair where both have been run, the method beat the co-occurrence control by 43 to 80 points; 20
 points is under half the smallest of those gaps, so a method that worked as it has would pass, and a
 small, practically meaningless advantage would not.
@@ -414,11 +481,13 @@ count-based replacement in this study; that is a stated limitation.
 
 **(a) Exact symmetries.** For each of the base world's three exact symmetries, the swap rate across
 the 132 state-vector pairs is tested for equivalence to 50% by two one-sided exact binomial tests
-with bounds of 35% and 65%, $\alpha = 0.05$ per side, Holm-corrected across the three symmetries
-(equivalently, the Clopper-Pearson interval at the matching level lies inside the bounds). A swap
+with bounds of 35% and 65%, $\alpha = 0.05$ per side (equivalently, the 90% Clopper-Pearson
+interval lies inside the bounds). (a) holds only if all three symmetries show equivalence, an
+intersection-union test, so no correction across them is needed. A swap
 rate outside 35-65% means one naming is chosen nearly twice as often as the other, which would show
 that the data or the method systematically favours one assignment; a preference smaller than that
-is treated as none. The width is also what 132 pairs can resolve at 80% power, and is stated as such.
+is treated as none. With 132 pairs all three pass with power 0.81 if each true rate is 50%
+(Section 3.3).
 If neither the equivalence test nor a two-sided test of 50% is significant, the result is
 inconclusive; a significant two-sided test with the equivalence test failing contradicts (a).
 **Within each pair**, partial confusion is checked with episodes as the unit: a pair passes if at
@@ -432,11 +501,16 @@ the renderers nor the method leaks a preference; on its own it says little about
 representations. The substantive exact-symmetry test is (a″).
 
 **(a″) Symmetric readings tie.** On every exact-symmetry pair whose selected reading is a non-trivial
-image of the true reading, the true reading is also fitted by the identical procedure (the objective
-diagnostic). The difference in selection score, selected minus true, is tested for equivalence to
-zero with bounds of ±0.3 by two one-sided paired permutation tests across those pairs. Why 0.3: in
-the confirmations, two fits of the same reading from different seeds differed by up to 0.24; 0.3 is
-that rounded up, the size of difference the procedure cannot distinguish from its own noise. The
+image of the true reading, the selected reading and the true reading are both fitted afresh, by the
+identical procedure from the same new seeds, so neither score was chosen for being high. The
+difference in selection score (fresh selected minus fresh true, in nats per selection episode) is
+tested for equivalence to zero with bounds of ±0.3 by two one-sided paired permutation tests across
+those pairs. Why 0.3: in the confirmations, two fits of the same reading from different seeds
+differed by up to 0.24; 0.3 is that rounded up, the size of difference the procedure cannot
+distinguish from its own noise. The registered test uses the state-vector pairs. As supporting
+evidence in the other format, the same comparison is made on up to 30 grid pairs whose agent swap
+is exact and whose selected reading is a non-trivial image of the true reading, taken in a fixed
+order (ladder level 1, then overlap level 1, then the richness ladder, each by pair number). The
 best finalist that is not an image of the true reading is reported on every pair with its deficit.
 
 **(a′) Pooled grid swap rate.** Over the grid pairs of every condition in which the agent swap is
@@ -445,24 +519,46 @@ reported with its Clopper-Pearson interval and the same equivalence test, as sup
 for (a) in the other observation format. Differences between worlds are reported by an exact
 Fisher-Freeman-Halton test, which does not decide whether to pool.
 
-**(b) Near-symmetries.** Spearman's rank correlation between the violation rate of a pair's ladder
-level and the pair's confusion, with the 80 ladder pairs as units, is tested one-sided in the
-registered direction (confusion falls as violation rate rises) by a permutation test of level
-labels across pairs. It is run twice, with confusion measured within pairs (the share of held-out
-sentences decoded to the mirrored state) and across pairs (whether the pair's selected reading is
-the mirrored one); the prediction is supported if either is significant after Holm correction
-across the two. The ladder's symmetry costs fall in the same order as its violation rates, so on
-the ladder the two predictors give identical rank tests; how well each predicts the size of the
-confusion is compared descriptively, not tested.
+**(b) Near-symmetries.** The units are the 195 pairs of the ladder, flow, object and intervention
+conditions. Each pair's near-symmetry is the relabelling its world breaks by design, scored by its
+violation rate (primary) and its symmetry cost (secondary).
 
-**Rival explanation: word frequency.** A habit also changes how often each place word appears, and
-candidate readings are first ranked by raw word counts, so a graded curve could come from word
-frequencies alone rather than from the dynamics or the learned models. The same rank test is run on
-the co-occurrence control's selected readings on the same 80 pairs (whether each reads the meadow
-and the tower the other way round). If the co-occurrence control's across-pair confusion lies within
-the method's 95% interval at every level, the graded result is reported as attributable to word
-frequency rather than to dynamics. This study does not include a near-symmetry that changes the
-dynamics while matching visit frequencies; that is a stated limitation.
+- *Graded confusion (the confirmatory test).* Spearman's rank correlation between a pair's violation
+  rate and its confusion, pooled over all 195 pairs, is tested one-sided in the registered direction
+  (confusion falls as violation rate rises) by a permutation test of the scores across pairs. It is
+  run with confusion measured across pairs (whether the pair's selected reading is the relabelled
+  one) and within pairs (the share of held-out sentences decoded to the relabelled state); this part
+  is supported if either is significant after Holm correction across the two. The same tests are
+  reported for each kind of breaking separately, untested.
+- *One curve (a falsification test).* A logistic regression of across-pair confusion on the log
+  violation rate is compared, by a likelihood-ratio test on 3 degrees of freedom, with one that adds
+  a separate intercept for each kind of breaking (ladder, flow, objects, interventions). The
+  one-curve prediction is contradicted if the intercepts improve the fit at $\alpha = 0.05$. The
+  test's resolution is coarse (Section 3.3): passing it rules out only large differences between
+  kinds, and is reported as that, with each kind's fitted offset and its 95% interval, not as
+  showing that one curve holds. If either regression does not converge because some kind is never
+  or always confused, Firth's penalised likelihood is used for both.
+- *Which score predicts better.* Both regressions are also fitted on the log symmetry cost, and the
+  two scores' fits are compared by log-likelihood, descriptively. The levels were matched on cost,
+  so at matched cost the kinds' violation rates differ; this is where the two scores can disagree.
+
+**Screening.** Candidate readings are screened by word statistics before any fit (Section 6.2), so
+a relabelled reading could lose by never reaching the fits rather than by losing to the models. (b)
+is repeated on the pairs in which both the true reading and the relabelled reading reached the
+finalists, and reported beside the registered test; if the two differ in significance, that is
+reported as an effect of the screen.
+
+**Rival explanation: word frequency.** The ladder's habit and the object worlds' take rates also
+change how often the words involved appear, and candidate readings are first ranked by raw word
+counts, so a graded curve could come from word frequencies alone rather than from the dynamics or
+the learned models. Two checks address this. First, the flow worlds keep how often the meadow and
+the tower are visited and gone to exactly equal, so word frequencies give no grading there: the
+across-pair rank test of (b) is repeated on the 45 flow pairs alone, one-sided, and if it is
+significant, grading that frequencies cannot explain is shown (no power is claimed for this test on
+its own). Second, the same rank test is run on the co-occurrence control's selected readings in
+every condition of (b); if the control's across-pair confusion lies within the method's 95%
+interval at every level of a condition, that condition's grading is reported as attributable to
+word frequency.
 
 **(c) Interventions.** Above the registered threshold (intervention 3, violation rate 16.7%), breaking
 the symmetry must remove its confusion: the agent swap rate is tested against the exact-symmetry
@@ -470,7 +566,8 @@ rate of 50% by a one-sided exact binomial test (with 10 pairs this rejects at 1 
 smallest attainable p-value 0.001). The swap count is also reported against the stricter aim of
 below 10%, which 10 pairs cannot establish (that would need at least 29 pairs and no swap). Below
 the threshold (interventions 1 and 2), the agent swap is reported as a near-symmetry: its across-pair
-confusion at the three levels, with intervals, beside the ladder's curve. **Nothing else changes:**
+confusion at the three levels, with intervals, beside the other kinds' curves; all three levels are
+also part of (b)'s pooled tests. **Nothing else changes:**
 in the intervention worlds the place mirror and the object swap remain exact, and their swap rates
 there are reported with Clopper-Pearson intervals beside the pooled grid rate of (a′). With 10 pairs
 per level this part is descriptive, not a test; an equivalence test would need about 100 pairs.
@@ -482,27 +579,34 @@ The reading space admits only relabellings within each kind of entity (with at m
 word or entity), so confusions across kinds cannot occur by construction; (d) tests which
 within-kind relabellings occur.
 
-- *Predicted pairs:* entity pairs exchanged by an automorphism of the condition's world, or by a
-  relabelling whose violation rate is below the 10% threshold.
+- *Predicted pairs:* entity pairs exchanged by an automorphism of the condition's world; by the
+  relabelling the condition's world breaks by design (at any level, since (b) predicts its
+  confusion); or by any other near-symmetry (finite symmetry cost) whose violation rate is below
+  the 10% threshold, as listed in the transposition table (Section 2.3).
 - *Observed confusion:* for each ordered pair of same-kind entities (*i*, *j*), the share of the
   condition's pairs whose selected reading gives entity *i* the word of entity *j*.
 - *Model-attributable:* a pair's reading counts unless the objective diagnostic shows it scoring
   more than 0.3 below the true reading fitted by the same procedure (an optimiser failure); optimiser
   failures are reported separately.
-- *Noise floor:* in the noise-floor world, the largest observed confusion among entity pairs not
-  exchanged by any relabelling with a violation rate below 10% there; the floor is the upper 95%
-  Clopper-Pearson bound of that rate. (The noise-floor world's least broken relabelling has a
+- *Noise floor:* in the noise-floor world, the observed confusion pooled over every ordered
+  same-kind entity pair not predicted there (confused entity pairs over all such entity pairs in
+  all 10 pairs); the floor is the upper 95% Clopper-Pearson bound of that pooled rate, treating the
+  entity pairs as independent (an approximation, since one reading covers them all). Pooling avoids
+  taking the largest of many small rates, which would overstate the floor. (The noise-floor world's least broken relabelling has a
   violation rate of 7.8%; the entity pairs it exchanges are predicted, not part of the floor.)
-- *Decision rule:* in each condition where H2 holds, the confusion of every unpredicted entity pair
-  is tested against the floor by a one-sided exact binomial test, Holm-corrected across the entity
-  pairs of that condition. (d) is contradicted if any test rejects.
+- *Decision rule:* in each condition of H3 (a)-(c) in which H2 holds, the confusion of every
+  unpredicted entity pair is tested against the floor by a one-sided exact binomial test,
+  Holm-corrected across the entity pairs of that condition. (d) is contradicted if any test
+  rejects. In the overlap sweep and the richness ladder, where H2 is not tested, unpredicted
+  confusions are reported descriptively.
 - Agreement between prediction and observation is also reported descriptively: across entity pairs,
   Spearman's correlation between the violation rate of the relabelling that exchanges them and their
   observed confusion.
 
-**H3 as a whole** is supported in full if (a″) shows equivalence, (b) is significant in the
-registered direction, (c)'s test rejects and (d) finds no unpredicted confusion. It is contradicted
-if (d) finds an unpredicted confusion, if (b) is significant in the opposite direction, or if the
+**H3 as a whole** is supported in full if (a″) shows equivalence, (b)'s graded test is significant
+in the registered direction and its one-curve test does not reject, (c)'s test rejects and (d)
+finds no unpredicted confusion. It is contradicted if (d) finds an unpredicted confusion, if (b)'s
+graded test is significant in the opposite direction, if its one-curve test rejects, or if the
 intervention-3 swap rate is 50% or more. Any other outcome is reported part by part as not
 supported, without being counted as either.
 
@@ -536,8 +640,8 @@ The cipher is deciphered by expectation-maximisation on the substitution against
 counted from a plain base-world stream (interpolated with a smoothed bigram), keeping the restart
 with the highest likelihood of the ciphered stream; 10% of ciphered episodes are held out. It is
 scored by the main measure, held-out sentences deciphered entirely correctly, exactly and up to the
-base world's symmetries. It is the upper bound against which H3's cross-modal results are compared,
-and is not itself a test.
+base world's symmetries. It is a same-modality reference for H3's cross-modal results, not an upper
+bound (a stronger cipher solver could do better), and is not itself a test.
 
 ### 5.6 Inference criteria, exclusions and missing data
 
@@ -555,7 +659,12 @@ and is not itself a test.
   pairs, with a language model twice as deep and wide (12 layers, width 512, same training length).
   If they then pass, every condition is rerun with that model, reported as a registered fallback
   alongside the results under the original design; if they fail again, the study reports H1's
-  failure and the remaining results without it.
+  failure and the remaining results without it. The larger model needs about eight times the
+  computation per training step; its extra cost, estimated from that and not measured, is up to
+  about 8 GPU-hours per pair, more than the budget allows for every condition. Reruns therefore
+  go in a fixed order until the budget is spent: the H3 conditions (exact symmetries, ladder, flow,
+  objects, interventions, noise floor), then the H2 controls, then the H4 conditions. Conditions
+  not rerun are reported under the original design only.
 
 ### 5.7 Exploratory analyses
 
@@ -577,8 +686,8 @@ and is not itself a test.
   asymmetry between the exchanged entities (their difference in event counts, in each stream), and
   whether the swap direction follows the asymmetries of the two streams: a test of whether the
   coin is tossed by sampling noise in the data rather than by the optimiser.
-- **The cipher on every near-symmetry world.** The cipher of Section 5.5 run on the ladder and
-  intervention worlds, giving a same-modality confusion curve beside the cross-modal one: the
+- **The cipher on every near-symmetry world.** The cipher of Section 5.5 run on the ladder, flow,
+  object and intervention worlds, giving a same-modality confusion curve beside the cross-modal one: the
   setting the 2026 identifiability proof covers, extended to near-symmetries.
 - Every other analysis is exploratory and labelled as such.
 
@@ -593,12 +702,25 @@ and is not itself a test.
   `fc3d34037b8a36784dfc519d85414ec2f43d35e5cff6f80b42978e6441355217`.
 - **State vectors:** `configs/stats-frozen-v2.yaml`, sha256
   `4a4debc1b92e7d3a6b8957869c7b7bbd08ca4614616d88c34b3a511a451ea99c`.
-- **Model training:** `configs/lang-50k-steps.yaml` and `configs/grid-frame-model.yaml`.
+- **Model training,** each for a fixed number of steps: `configs/lang-50k-steps.yaml`, sha256
+  `ee4d0b4c5fee227378f1d1856e032083559fb48ff4a903bf1302c2ae15875576`;
+  `configs/grid-frame-model.yaml`, sha256
+  `142f0c50835a0a26228a6f021d8a17ec46c14c68f9a190a8ea2fbe77388e5930`; and for state vectors
+  `configs/state-frame-model.yaml`, sha256
+  `ba43b8b3198ced10591c770074668bdac360aafec56e6042bf31a77e239289b0`.
 - **Zero-pair baseline:** `configs/zero-pair-frozen.yaml`, sha256
   `9bc9a5078557ab4ed15b45451de4c038115408c277cae6ac812045240db1b5fe`.
-- **Cipher:** `configs/cipher.yaml`.
-- **Controls:** `configs/grid-frozen-v2-cooccurrence.yaml`, `configs/grid-frozen-v2-lookup.yaml` and
-  their state-vector counterparts, each the frozen configuration with only the models changed.
+- **Cipher:** `configs/cipher.yaml`, sha256
+  `75d9c7eaa2cd20de74c30018c3420ed6e470c1036d92baf339852f4b7ece8707`.
+- **Controls,** each the frozen configuration with only the models changed:
+  `configs/grid-frozen-v2-cooccurrence.yaml`, sha256
+  `be920cd2d391bc5c900d799f69c857014e8eca68b8d71160b6d6ee688a55d18a`;
+  `configs/grid-frozen-v2-lookup.yaml`, sha256
+  `c1f34a41bafde54c7dafd8e03ba9bbcffc983c4b7a50a4c2b4c4cf22413443e7`;
+  `configs/stats-frozen-v2-cooccurrence.yaml`, sha256
+  `458246798a587d3d4df5a6f0116419d40e0c78b2ca84680cb30f175de2251845`;
+  `configs/stats-frozen-v2-lookup.yaml`, sha256
+  `55da7b03ef27cc79f4bef8da946f84991ae4f8b958baf56f1b7c5508961fe0bc`.
 
 Every run records its configuration, seeds and commit, and reproduces exactly from them; GPU
 operations whose results would otherwise depend on execution order are made deterministic.
@@ -619,7 +741,8 @@ operations whose results would otherwise depend on execution order are made dete
    variants. The two finalists with the highest selection scores are fitted again from a second seed,
    and each keeps the better fit.
 4. **Selection.** The reading with the highest selection score is the pair's mapping. The selection
-   score is the fit's likelihood of 128 language episodes set aside from fitting; they come from the
+   score is the fit's log-likelihood of 128 language episodes set aside from fitting, averaged per
+   episode, in nats; they come from the
    training split, never from the held-out episodes used for scoring.
 
 The zero-pair baseline's settings were fixed on the two grid tuning pairs, where it decoded
@@ -658,6 +781,18 @@ calibration world before registration.
   (chance 0.03%). Three of the six finalists were images of the true reading under the world's
   symmetries.
 - Pairs 1 and 2: [TBD].
+
+**Rehearsal at main size.** The main worlds are larger than any world the method was developed on.
+Before registration the frozen method was run once, unchanged, on one pair in each format of a
+rehearsal world built to the main worlds' size and make-up but to a different shape: four places in
+a diamond (the barn joined to the mill and the bridge, which are joined to each other and both to the
+pond), feeding at the barn, four objects (a vase that breaks, an edible loaf of bread, and a coin and a
+bell with identical roles) and two interchangeable agents; 8 automorphisms. It checks the method's
+cost and that it reads a world of this size; it is not a test, and the rehearsal world is used for
+nothing else. If it fails to read the world, the method is not changed to make it pass: the result is
+reported, and any change would need a new calibration world and a new rehearsal world.
+
+- Grid video: [TBD]. State vectors: [TBD].
 
 ## 7. Other
 

@@ -20,13 +20,13 @@ We build a small simulated world with agents, objects and places, and generate t
 about it that never overlap: descriptions in an invented language, and silent pixel-grid recordings.
 One model learns from each. We then decode the language using only what the recording model knows,
 with no translated examples, and score every answer against the simulator's ground truth. In
-pilot work, on data held back from development, the decoding recovers 63-81% of new sentences
-exactly. The question now is
+pilot work, earlier versions of the decoding recovered 63-81% of new sentences exactly, on data held
+back from development. The question now is
 whether its remaining errors are the ones the world's symmetries force, whether near-symmetries are
 confused in proportion to how nearly they hold, and how decoding degrades when the two data sources
-describe partly different worlds. The answer bears on an old question, how much of meaning can be
-recovered from patterns alone, and on a practical one: which translations to trust when decoding a
-communication system nobody has a dictionary for.
+describe partly different worlds. In a small, fully controlled setting, the answer is a data point
+on an old question, how much of meaning can be recovered from patterns alone, and on a practical
+one: which translations to trust when decoding a communication system nobody has a dictionary for.
 
 ## Abstract
 
@@ -47,13 +47,16 @@ share a world but no data, and the symmetries are discrete automorphisms of the 
 Because the world is built, its symmetries and near-symmetries are computed before any model is
 trained, and the errors they imply are pre-registered. We test three predictions: errors above a
 measured noise floor fall exactly on the predicted symmetries; near-symmetries are confused more
-often the more nearly they hold; and each confusion disappears when its symmetry is broken beyond a
+often the more nearly they hold, along one curve whatever kind of entity they exchange and however
+they are broken; and each confusion disappears when its symmetry is broken beyond a
 registered amount. We also measure how alignment degrades when each stream describes things the
 other lacks, a case left open by the theory of unsupervised translation (Goldwasser et al., 2023).
 
-Pilot work suggests the approach is feasible: on fresh pairs of models it decodes 63-70% of held-out
-sentences into exactly the right world state from state-vector observations, and 77-81% from grid
-video, against under 1% for the same method without the trained models.
+Pilot work suggests the approach is feasible: on fresh pairs of models, earlier frozen versions of
+the method decoded 63-70% of held-out sentences into exactly the right world state from state-vector
+observations, and 77-81% from grid video, against under 1% for the same method without the trained
+models; the final version decoded 61-66% on the pairs used to confirm it, which included a tuning
+pair and a pair with a strongly broken symmetry.
 
 **Keywords:** unsupervised grounding, identifiability, symmetry, decipherment, world models,
 representational convergence, pre-registration
@@ -183,11 +186,12 @@ constitutes meaning.
 |---|---|---|
 | H1 | The language model encodes world state | State probes do no better than on the grammar-only control, or the model's predictions of causal consequences and the continuation test do no better than on the scrambled-world control |
 | H2 | The language model can be aligned with the world model with no paired data | Accuracy up to symmetry does not exceed the co-occurrence baseline and the scrambled-world control |
-| H3 | Residual alignment errors follow the world's symmetries, and near-symmetries are confused in proportion to how nearly they hold | Model-attributable errors above the noise floor fall outside the predicted symmetries and near-symmetries; or confusion does not rise as violation rate falls; or a confusion persists after its symmetry is broken beyond the registered amount |
+| H3 | Residual alignment errors follow the world's symmetries, and near-symmetries are confused in proportion to how nearly they hold | Model-attributable errors above the noise floor fall outside the predicted symmetries and near-symmetries; or confusion does not rise as violation rate falls, or follows a different curve for different kinds of entity; or a confusion persists after its symmetry is broken beyond the registered amount |
 | H4 | Alignment degrades gracefully as the described and observed worlds diverge, including when each describes things the other lacks | Accuracy collapses at small divergence, or falls as worlds become richer |
 
-H3 is the central contribution and H2 its precondition. H1 checks the premise; H4 maps the
-conditions under which the result holds.
+H3 is the central contribution and H2 its precondition. H1 is a manipulation check, confirming the
+premise that the language model has learned its world; H4 maps the conditions under which the
+result holds.
 
 **Novelty.** That exact symmetries cannot be resolved follows from identifiability arguments as old
 as independent component analysis, and that weaker asymmetries are harder to resolve is the default
@@ -238,6 +242,11 @@ lengths:
   which measures how much less likely the world's own trajectories become when relabelled (the
   secondary score), after the "catastrophic cost" of Xu & Kanan (2026).
 
+A relabelling counts as a near-symmetry only if its symmetry cost is finite, that is, if it never
+makes an event the world can produce impossible. Exchanging an object that breaks with one that
+never does can have a low violation rate, because breaks are rare, but a single break settles which
+is which, so it is not a near-symmetry.
+
 An exact symmetry has $v = c = 0$. We predict that the lower a near-symmetry's violation rate, the
 more often alignment confuses the entities it exchanges. The violation rate is in the spirit of
 bisimulation metrics (Ferns, Panangaden & Precup, 2004), which also grade an exact equivalence by
@@ -254,7 +263,14 @@ are from being equivalent.
   that broke ties by numbering would produce 50% from the numbering, not from the evidence.
 - **Near-symmetries are confused in proportion to how nearly they hold.** Confusion is counted at
   two levels: within a pair (sentences decoded to the relabelled state) and across pairs (the share
-  of pairs whose chosen mapping is the relabelled one).
+  of pairs whose chosen mapping is the relabelled one). If the prediction is about the world rather
+  than about particular entities, the same curve should serve places, agents and objects, and a
+  symmetry broken through the dynamics alone as well as one broken through how often things
+  happen. The levels are therefore matched on symmetry cost across kinds, and one place-mirror
+  series keeps every word's frequency unchanged. An observer that knew the dynamics exactly would
+  resolve every near-symmetry here from a training corpus; over the few episodes the method uses to
+  choose between readings, the weakest give only about 6 nats of evidence. Confusion is therefore a
+  measure of how the procedure uses limited evidence.
 - **Breaking a symmetry removes its confusion and nothing else.** Above a registered violation rate,
   the confusion disappears and every other confusion is unchanged; below it, the broken symmetry
   behaves as a near-symmetry. Breaking a symmetry need not guarantee recovery (Syrota et al., 2026,
@@ -290,9 +306,12 @@ and four objects (a jar that breaks when dropped, a pear that can be eaten, and 
 with identical roles). It has 129,024 reachable states and exactly 8 automorphisms: every
 combination of the agent swap, the place mirror through the well and the ford, and the bead-pin
 swap. Each symmetry can be broken on its own by a single switch while the other two stay exact.
-Derived worlds supply the near-symmetry ladder, the interventions, a noise-floor world with no
-symmetries, and pairs of worlds that differ for the overlap sweep (Section 6). A separately built
-**calibration world** (four places in a Y, three objects) is used only to check the frozen method.
+Derived worlds supply the near-symmetry ladder, the flow mirror (the place mirror broken by a drift
+one way round the ring, leaving how often each place is visited exactly equal), the object ladder,
+the interventions, a noise-floor world with no symmetries, and pairs of worlds that differ for the
+overlap sweep (Section 6). A separately built **calibration world** (four places in a Y, three
+objects) is used only to check the frozen method, and a **rehearsal world** (four places in a
+diamond, four objects, built to the main worlds' size) only to check its cost and reach at that size.
 
 **Renderer checks.** A symmetry of the simulator can be broken by a renderer, for example through
 word forms of different lengths for interchangeable agents, or fixed screen positions. Every
@@ -403,9 +422,11 @@ would otherwise vary between runs is made deterministic.
 | Condition | Observation format | World(s) | Purpose |
 |---|---|---|---|
 | Exact symmetries | state vectors | base | H2; H3 swap rates |
-| Near-symmetry ladder | grid video | mirror broken at 4 strengths (violation rates 1.2-20.7%) | H2; H3 graded prediction |
-| Interventions | grid video | agent swap broken at 3 strengths (2.2-16.7%) | H3 interventions |
-| Noise floor | grid video | every entity told apart | H3 noise floor |
+| Near-symmetry ladder | grid video | mirror broken by a habit at 4 strengths (violation rates 1.2-20.7%) | H2; H3 graded prediction |
+| Flow mirror | grid video | mirror broken through the dynamics alone at 3 strengths (1.2-14.5%), visit frequencies unchanged | H2; H3 graded prediction; the word-frequency rival |
+| Object ladder | grid video | object swap broken at 3 strengths (1.1-11.9%) | H2; H3 graded prediction |
+| Interventions | grid video | agent swap broken at 3 strengths (2.2-16.7%) | H2; H3 interventions and graded prediction |
+| Noise floor | grid video | every entity told apart | H2; H3 noise floor |
 | Overlap sweep | grid video | 4 levels, from identical worlds to worlds each lacking an event the other has | H4 |
 | Richness ladder | grid video | identical worlds at 3 sizes, every symmetry kept | H4 |
 | H1 checks | language only | base, scrambled, grammar-only | H1 |
@@ -413,8 +434,9 @@ would otherwise vary between runs is made deterministic.
 
 The unit of analysis is an independent pair: one independently sampled corpus pair, one trained
 model pair and its alignment. Each condition has at least 10 pairs. Power analyses in the
-pre-registration set 132 pairs for the exact-symmetry swap rates and 20 per ladder level; the other
-conditions use the 10-pair floor, with tests chosen to be able to reach significance at that size.
+pre-registration set 132 pairs for the exact-symmetry swap rates and 15 per level of the ladder, the
+flow mirror and the object ladder; the other conditions use the 10-pair floor, with tests chosen to
+be able to reach significance at that size.
 
 ### 6.2 Controls
 
@@ -425,7 +447,7 @@ conditions use the 10-pair floor, with tests chosen to be able to reach signific
 | Scrambled world | The base world's entities and events, but every consequence drawn at a rate shared by all entities, matched to the base world's on average | Alignment from co-occurrence rather than causal structure |
 | Grammar only | A base-world language stream with every word redrawn at random within its kind, keeping word frequencies and sentence frames | Apparent world knowledge that is syntax or formatting alone |
 | Symmetry-free world | A world built to have no automorphisms | Sets the noise floor for H3 |
-| Cipher of a language stream | A second language stream in the same vocabulary, every token substituted at random, deciphered against a trigram model of a plain stream | Upper bound: the same-kind-of-data case the 2026 proof covers, as a reference for the cross-modal result |
+| Cipher of a language stream | A second language stream in the same vocabulary, every token substituted at random, deciphered against a trigram model of a plain stream | A same-modality reference: the same-kind-of-data case the 2026 proof covers, beside the cross-modal result |
 | Identical worlds | Both streams from the same world, different episodes | Easiest point of the H4 sweep |
 
 The cipher is deciphered by expectation-maximisation in the classic form (Knight et al., 2006)
@@ -451,19 +473,22 @@ measure as the condition it is compared with.
 ## 7. Analysis plan
 
 All predictions, thresholds and tests are fixed in the pre-registration before any main condition
-runs, following the pre-registration trials at NeurIPS (2020 and 2021). In outline:
+runs, following the pre-registration workshops at NeurIPS (2020 and 2021). In outline:
 
 - **H1:** one-sided permutation tests across pairs, with a minimum difference of 10 points: state
   probes against the grammar-only control (every fact must pass), and consequences and the
   continuation test against the scrambled-world control.
 - **H2:** accuracy up to symmetry against each control separately, with a minimum effect of 20
-  points; Holm-corrected across the five conditions in which it is tested. A secondary test asks
+  points; Holm-corrected across the 15 conditions in which it is tested. A secondary test asks
   whether the learned world model beats the lookup table.
 - **H3, exact symmetries:** each swap rate tested for equivalence to 50% (bounds 35-65%), which checks
   that nothing leaks a preference; and, as the substantive test, whether the true reading and its
   symmetric images tie in the method's own score (equivalence within ±0.3).
 - **H3, near-symmetries:** rank correlation between violation rate and confusion in the registered
-  direction, with the co-occurrence control's confusion as the rival explanation (word frequency).
+  direction, pooled over every kind of near-symmetry; a falsification test of whether the kinds
+  share one curve, whose limited resolution is stated in advance; and two checks against word
+  frequency as the explanation: the flow mirror, where frequencies are equal, and the co-occurrence
+  control's confusion.
 - **H3, interventions:** above the registered violation rate (10%), the broken symmetry's swap rate
   falls below the exact-symmetry rate of 50%.
 - **H3, nothing else:** every unpredicted confusion between same-kind entities is tested against a
@@ -510,8 +535,8 @@ selected the true reading (62.9% of held-out sentences exactly right).
 
 ### 8.2 Method development: grid video
 
-On the same pilot-derived world rendered as grid video, the method frozen for grid video was run
-once on each of two fresh pairs:
+On the same pilot-derived world rendered as grid video, an earlier frozen version of the grid
+method was run once on each of two fresh pairs:
 
 | Fresh pair | Method | Lookup-table world model | Co-occurrence |
 |---|---|---|---|
@@ -563,8 +588,9 @@ Every outcome is informative; only the first supports the claim in full.
 If H1 fails, the language model has not built a detectable world model at this scale, and alignment
 results are interpreted with caution; the next step is a larger model or a richer world. The H4
 curve, showing how fast alignment degrades as the two worlds diverge, is the most directly
-practical output: it bears on unsupervised translation of animal communication, where overlap with
-the human world is unknown.
+practical output. At a distance, it bears on proposals for unsupervised translation of animal
+communication, where overlap with the human world is unknown; this study's worlds are far too small
+to say more than that.
 
 ## 10. Threats to validity and limitations
 
@@ -602,9 +628,12 @@ positive ones. Further limits of this design:
   layout hidden.
 - The alignment procedure is hand-built and assumes one fact per sentence and known kinds of entity;
   its results describe that procedure with these models, not unpaired alignment in general.
-- The ladder breaks its symmetry by a habit, which also changes word frequencies. No near-symmetry
-  here changes the dynamics while matching visit frequencies, so a graded result can be attributed to
-  dynamics only as far as the co-occurrence control's curve rules out frequency.
+- The ladder and the object ladder break their symmetries in ways that also change word
+  frequencies. Only the flow mirror keeps frequencies equal, so a graded result is attributed to the
+  dynamics as far as the flow mirror shows grading and the co-occurrence control's curve rules out
+  frequency elsewhere.
+- Whether every kind of entity shares one curve is tested with coarse resolution: the study can
+  detect one kind lying off the curve by a large factor, not small differences between kinds.
 - The language model has no count-based replacement, so what it contributes is measured only by
   removing its summaries, not against a simpler language model.
 - Partial overlap is tested only up to one missing object or kind of event per world, the size the
@@ -633,8 +662,8 @@ met.
 
 | Resource | Estimate |
 |---|---|
-| Model pairs | 325 in the registered conditions (132 state-vector, 193 grid-video), plus 10 language-only models and 10 cipher pairs; up to about 1,500 including later sweeps over corpus size and model size |
-| Compute | About 7 GPU-hours per grid-video pair (about 1 to train the language model, minutes for the world model, 4-6 for the search, under 1 for the co-occurrence control's search) and about 3-5 per state-vector pair: roughly 1,800-2,200 GPU-hours for the registered conditions, within a budget of 2,000-3,000 on a single GPU |
+| Model pairs | 395 in the registered conditions (132 state-vector, 263 grid-video), plus 10 language-only models, 10 cipher pairs and two rehearsal pairs; later sweeps over corpus size and model size are not registered and run only as the remaining budget allows |
+| Compute | About 7-9 GPU-hours per grid-video pair (about 1.3 to train the language model, minutes for the world model, 4-7 for the search as measured so far, under 1 for the co-occurrence control's search) and about 4-5 per state-vector pair, plus the objective diagnostic and refits for the symmetric-tie test: roughly 2,900-3,400 GPU-hours for the registered conditions, measured from runs so far, at or above the upper end of a budget of 2,000-3,000 on a single GPU. Exact speed-ups to the search are being sought, and the rehearsal run measures the cost at the main worlds' size before registration. The registered fallback for a failed H1 check (a larger language model) would exceed the budget; the pre-registration fixes the order in which conditions are rerun if it is triggered |
 | People | One researcher full-time, with part-time input on alignment methods and philosophy of language |
 | Outputs | Open-source simulator and renderers, the pre-registration, datasets, trained models, code and a paper, null results included |
 
