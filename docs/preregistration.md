@@ -551,9 +551,10 @@ its cause is understood. The calibration world is used for nothing else. Result:
 - **Reporting.** Full confusion matrices, the objective diagnostic, every control, both observation
   formats and all null results.
 - **Data and code.** The code, including the simulator, renderers and analysis, is public at
-  [github.com/AllomorphLabs/unsupervised-grounding](https://github.com/AllomorphLabs/unsupervised-grounding)
-  from registration. Corpus seeds, trained models and alignment outputs are released there with the
-  results.
+  [github.com/AllomorphLabs/unsupervised-grounding](https://github.com/AllomorphLabs/unsupervised-grounding),
+  and has been since the project's first commit, so its whole development history, including the
+  experiment log of every attempt, can be checked against this document. Corpus seeds, trained
+  models and alignment outputs are released there with the results.
 - **Departures from the proposal's wording,** each decided before registration: consequences are
   measured from the model's own predictions rather than a fitted probe (Section 5.1), and the cipher
   is deciphered against a trigram model rather than by the main method, since a cipher has no frames
