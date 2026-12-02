@@ -49,6 +49,10 @@ def unit_prior(units: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
 _REUSE = os.environ.get("LATENT_REUSE") == "1"
 # For checking the fused GPU version against the plain one (scripts/diagnostics/loglik_exact.py).
 _PLAIN = os.environ.get("LATENT_PLAIN") == "1"
+# The split step's row reductions fused in PyTorch's own order (``latent_rows``; decision 32).
+# Off until a whole split step is checked bit for bit against the committed code
+# (scripts/diagnostics/latent_exact.py with LATENT_ROWS=1).
+_ROWS = os.environ.get("LATENT_ROWS") == "1"
 
 
 _FUSED: dict = {}
@@ -134,6 +138,13 @@ def _loglik(
     """Per-summary log-likelihood under the mixture, and the responsibilities' sufficient
     statistics (summed per view)."""
     if z.is_cuda and temp == 1.0 and not _REUSE and not _PLAIN:
+        if _ROWS:
+            from grounding.align.latent_rows import applies, loglik_rows
+
+            if applies(min(chunk, len(z)), len(views)) and applies(
+                len(z) % chunk or chunk, len(views)
+            ):
+                return loglik_rows(z, views, logp, g, chunk)
         return _loglik_fused(z, views, logp, g, chunk)
     M = g.mean(views)  # K x D
     MA = M @ g.A  # K x D
