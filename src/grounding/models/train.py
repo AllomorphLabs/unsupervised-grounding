@@ -65,6 +65,11 @@ class TrainConfig:
     # choice of sentence ends, with far fewer kernel launches and no waits for the GPU
     # (decision 47).
     graphed: bool = False
+    # Each batch's episodes packed end to end for the language model's backbone instead of padded
+    # to the longest (LanguageModel.loss_packed), and the frame model's head run on real frames
+    # only (FrameModel.loss): the same loss up to rounding, about a third less work.
+    # Training-variation check: scripts/diagnostics/train_variants_check.py.
+    packed: bool = False
 
 
 @dataclass(frozen=True)
@@ -91,6 +96,8 @@ def _episodes(starts: np.ndarray, total: int) -> list[tuple[int, int]]:
 
 # See Batches: checked bit for bit under deterministic training (decision 46).
 HOST_ANCHORS = True
+# See train(): deterministic mode's NaN fill of new memory (bit for bit the same without it).
+FILL_UNINITIALISED = os.environ.get("GROUNDING_TRAIN_FILL") == "1"
 
 
 class Batches:
@@ -251,6 +258,11 @@ def train(
         # cuBLAS needs a fixed workspace to be deterministic; set before its first use here.
         os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
         torch.use_deterministic_algorithms(True)
+        # Deterministic mode also fills every new tensor's memory with NaN before use, a guard
+        # against reading memory never written; nothing here reads such memory, so the results are
+        # the same bit for bit without it (train_variants_check.py), and a step is about a sixth
+        # faster.
+        torch.utils.deterministic.fill_uninitialized_memory = FILL_UNINITIALISED
     root = read_record(pair / "data").seed
     seed = training_seed(root, stream)
     torch.manual_seed(seed)
@@ -264,7 +276,10 @@ def train(
     if graphed:
         lr_t = torch.tensor(tc.lr, device=dev)
         opt = torch.optim.AdamW(
-            model.parameters(), lr=lr_t, weight_decay=tc.weight_decay, capturable=True
+            model.parameters(),
+            lr=lr_t,
+            weight_decay=tc.weight_decay,
+            capturable=True,
         )
         arng = np.random.default_rng([seed, 2])  # the graphed step's own stream for anchors
         stepper = GraphedStep(model, opt, tc.amp, min(tc.batch_size, len(data.train)), data.vocab)
@@ -315,7 +330,13 @@ def train(
             with torch.autocast(
                 dev.type, dtype=torch.bfloat16, enabled=tc.amp and dev.type == "cuda"
             ):
-                loss = model.loss(*data.batch([data.train[i] for i in picks]))
+                batch = data.batch([data.train[i] for i in picks])
+                if tc.packed and stream == "lang":
+                    loss = model.loss_packed(*batch)
+                elif tc.packed:
+                    loss = model.loss(*batch, packed=True)
+                else:
+                    loss = model.loss(*batch)
             opt.zero_grad(set_to_none=True)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
