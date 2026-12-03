@@ -53,6 +53,8 @@ Status is **Decided** (code follows it), **Proposed** (current plan, not yet con
 | 45 | Overlap pairs are scored up to both worlds' symmetries | Decided |
 | 46 | Models train in deterministic mode | Decided |
 | 47 | The language model's training step is graphed | Proposed |
+| 48 | Training batches are packed, not padded | Proposed |
+| 49 | The split step's cost on the main worlds | Proposed |
 
 ## 1. Python 3.15, PyTorch, uv
 
@@ -400,6 +402,8 @@ Findings so far (experiment log, entry 115): fewer variants would cost accuracy 
 
 Entry 116: exact speed-ups, on by default (bit-identical to the committed code, checked on the CPU, on the GPU and on real data): the split step's arithmetic fused into a few GPU kernels, repeated split trials reused, and the waits for the GPU removed from the split step, the particle filter and the language model's training. Together with forking, a grid search is about 3 times cheaper. Three method options, off by default, for the re-freeze: the frame model's sampler with its hidden units sorted by degree (`sampler_order: degree`, 1.65 times faster sampling), fit and selection episodes batched by length (`sort_episodes`), and the word counts added in a fixed order on the GPU (`deterministic`), without which a fit doesn't reproduce itself. The first two are under test on the tuning pairs (entry 117); Shane chose the third for the re-freeze, once two runs with it are checked to agree exactly.
 
+Entry 124: the exact speed options (environment switches, off by default until the whole-search check) now cover the main worlds' shapes (grid frames of 270 values, state frames of 56) and the row counts a real search uses, and the split step's fused path covers the main worlds' view counts. A bug in the recorded sampler is fixed (its recording was reused for a new generator that happened to get a freed one's id), so earlier searches can't be reproduced bit for bit by any changed code; the whole-search check compares the committed path with every option on, both on the fixed code. On the main worlds the split step dominates: it grows with the number of distinct unit views (122,902 on the rehearsal grid world, 241,205 on the rehearsal state world, against 23,184 on the pilot grid), so the frozen method's split moves would cost several hours a pair. Reducing them is a method question (entry 124), not a speed option.
+
 **Proposed:** test both before the method is frozen for the main conditions. A 2-3x cheaper search would bring the grid conditions from about 1,700 to about 800 GPU-hours.
 
 ## 33. The main worlds: one new base world with switchable symmetries
@@ -525,6 +529,8 @@ Two trainings of the same language model, with the same seeds, code and data, en
 
 The calibration pairs' models were trained before this, without it. A model trained in deterministic mode is a draw from the same procedure, which differed between runs only in the last bits, so the calibration check stands.
 
+Deterministic mode also fills every new tensor's memory with NaN before use, a guard against reading memory never written. Training reads no such memory, so it is switched off (`torch.utils.deterministic.fill_uninitialized_memory`; `GROUNDING_TRAIN_FILL=1` restores it): every weight is the same bit for bit after 300 steps (`scripts/diagnostics/train_variants_check.py`), and a step is about a sixth faster.
+
 ## 47. The language model's training step is graphed
 
 A language model's training step took about 93 ms for a 6.5-million-parameter model whose arithmetic needs well under 20 ms: a profile showed about 1,130 kernel launches a step, and 32 calls to `randperm` a step (choosing each episode's sentence ends for the summary), each run through the computer's side and so a wait for the GPU. Training is about a sixth of the compute budget.
@@ -537,3 +543,23 @@ A language model's training step took about 93 ms for a 6.5-million-parameter mo
 - The first 3 steps run eagerly, then each length's step is recorded and replayed; every step runs once. Training stays deterministic, and a graphed run reproduces itself bit for bit.
 
 It is accepted if graphed training reproduces itself and its losses are within the spread between training seeds, and adopted only for models trained after that; the calibration pairs' models stand as trained.
+
+## 48. Training batches are packed, not padded
+
+A training batch's episodes are padded to the longest of them, and episodes average about two thirds of a batch's longest, so about a third of every step's work is on padding, which the loss then ignores.
+
+**Proposed**, behind `TrainConfig.packed`, until its check (`scripts/diagnostics/train_variants_check.py`, against the spread between training seeds) and a full-length comparison pass:
+
+- The language model's backbone runs on the batch's episodes packed end to end, with attention kept within each episode (`LanguageModel.loss_packed`, PyTorch's variable-length attention). Causal attention never let a real token see padding, so this is the same mathematics; the same tokens, targets, sentence ends and random draws are used. On a real batch the packed and padded losses agreed to every printed digit; only the rounding of the different shapes differs.
+- The frame model's head (most of its step) runs on real frames only (`FrameModel.loss(packed=True)`); the same values are averaged in the same order.
+- Over 3,000 steps of grid pair 1, alone on the GPU: a language-model step 51.2 ms packed against 59.3 ms; held-out losses 0.8285 and 0.8272 packed (two seeds) against 0.8244-0.8353 for three seeds of the plain step. Two packed runs agree bit for bit. The frame model is no faster packed (15.4 ms against 15.1), so only the language model would use it.
+
+It is accepted if packed training reproduces itself and its losses are within the spread between training seeds, and adopted only for models trained after that.
+
+## 49. The split step's cost on the main worlds
+
+The split step fits the summary model's mixture over every distinct unit view the frame stream shows (pruned to 0.999 of the frames), and its cost grows with their number. The rehearsal worlds (decision 44) have about five times as many as the pilot: 122,902 on the grid world and 241,205 on the state world, against 23,184 on the pilot grid, and the views are spread so evenly that pruning harder barely helps (0.9 of the frames still keeps 83,099 and 163,530). The frozen method's split moves would then take about 13 minutes a step on the main grid world, and a grid search and its lookup-table control have 16 steps each: about 7 hours a pair from split moves alone (experiment log, entry 124). The exact speed-ups don't close that gap.
+
+**Direction chosen (Shane), to be validated:** cap the split step's views (`split_views`, taking the commonest; drawing them by prior, `split_views_sample`, if the cap loses facts), and try the weak facts in two orders instead of three (`split_orders: 2`; over 274 past split steps the third order beat the first two by more than 0.01 in 3%: `split_orders_stats.py`). Every second summary (`split_summary_step: 2`) was dropped: replayed from three saved split states with the view cap, it lost 2.9 in likelihood on one (entry 124). Each change is checked on the tuning pairs, then the calibration world, before it enters a frozen config.
+
+**Open (for Shane), the background:** a method change for the main conditions, checked on the tuning pairs and the calibration world before the main conditions: for example a fixed number of the commonest views in the split step (`split_views`), every second summary (`split_summary_step`), or fewer orders of the weak facts. Both options exist, off by default and in no frozen config. First evidence, one saved state of grid pair 1: the commonest half of the views reached a higher score on all of them, in half the time (entry 124).

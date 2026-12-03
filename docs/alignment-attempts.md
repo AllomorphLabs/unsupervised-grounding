@@ -3541,3 +3541,108 @@ trained models, none tuned on or looked at.
   and its second seed lower still (49.51).
 - *Time:* screening 35 minutes, six finalists 3.6 hours, the two leaders' second seeds about 1.1
   hours. About 24% of the search was split moves and about 36% plain fit iterations (33 s each).
+
+**124. Overnight speed work on the main worlds' shapes: the speed options now cover them, a recorded-sampler bug is fixed, and the split step is what the main worlds can't afford.**
+- *Why:* the per-pair cost on the main worlds decides the compute budget. Shane set targets for
+  the night (2-3 December): a grid-video pair in 2.5 hours and a state-vector pair in under 2,
+  counting training, the neural search and both control searches, with the search bit for bit
+  unchanged and training changed only within its seed-to-seed spread.
+- *The speed options on the main shapes* (rehearsal worlds: grid frames of 270 values, state
+  frames of 56): the sampler kernel and the edit proposals' kernel reproduce the library's sums
+  only at the shapes and row counts whose orders are known, so both were extended and checked
+  there. The edit kernel had never run in a real search: the frozen config's edit settings give 4
+  edits a particle (8,192 rows), not the 7 it was checked at; at 8,192 rows the library splits
+  the second layer's sum at 512 and the main grid's output layer into four parts of 256, now
+  reproduced (`lognext_order_probe.py`, `lognext_kernel_exact.py`: every logit equal). Whole
+  filter passes on both main worlds and the pilot grid, every option on against none: the same
+  fingerprints (`filter_any_exact.py`).
+- *A bug in the recorded frame sampler (since entry 83):* its CUDA graph was cached by
+  `id(generator)`. A fit makes a new generator for every pass, Python often gives it the id of
+  the one just freed, and the old recording then drew from the old generator's state, not the new
+  seed (`sampler_graph_generators.py`: plain sampler from the second pass, kernel from the third).
+  Every neural search since 27 November depended on which ids Python happened to reuse: reruns of
+  one commit reproduced, but any change to the code's allocations could change a search. The
+  draws were still random, so earlier results stand as samples, but not as reproducible from the
+  seeds alone. Fixed: the cache holds the generator and re-records for a new one.
+  Consequence: no change can reproduce confirm-v2 bit for bit; the whole-search check is instead
+  a reduced search run on the committed path and with every option, compared bit for bit
+  (`configs/tuning/equiv-*.yaml`: four matchings screened and one finalist with its four variants
+  for grid video; one finalist for state vectors; no second seed): **identical** on grid pair 1
+  (37 minutes against 15) and on lured pair 0 (11 against 7), summaries and decoded frames.
+- *The full grid search with the fixed code and every option* (grid pair 1, `confirm-fixed`): 115
+  minutes, against 365 for confirm-v2 (screening 7.75 minutes, each finalist 12-13). It selected
+  the true reading with the agents' words exchanged, an exact symmetry: **86.7% of held-out
+  sentences right up to symmetry** (confirm-v2: 61.1%). Its random draws differ from confirm-v2's
+  (the sampler fix), so this is one more draw of the method, not evidence that the fix helps.
+- *Where a grid search's time goes now* (pilot grid pair 1, every option on, the GPU to itself;
+  a shortened search stopped after the first finalist's first variant): screening 24 matchings
+  in 8.7 minutes (confirm-v2: 33); a plain fit iteration 8 s (four batches of 64 episodes, 2 s a
+  batch pass, 33 ms a filter step on the main grid's shape, of which the sampler kernel is half);
+  the first variant 5 minutes, of which the split step 150 s. A full search has 16 split steps
+  (two variants each for six finalists and the two leaders' second seeds), so on the pilot about
+  40 minutes of it are split moves, and the lookup-table control has the same 16.
+- *Split moves are the main worlds' problem.* A split step's cost grows with the summary model's
+  mixture of distinct unit views (`unit_prior`, pruned to 0.999 of the frames): 23,184 on the
+  pilot grid, 122,902 on the rehearsal grid world and 241,205 on the rehearsal state world
+  (47,137 on lured pair 0); the views are spread so evenly that even 0.9 of the frames keeps
+  83,099 (grid) and 163,530 (state). The split step's summaries hardly change (13,326 pilot grid,
+  13,779 rehearsal grid; 26,642 lured pair 0, 27,573 rehearsal state). One log-likelihood pass,
+  synthetic data at those sizes: 33 ms (pilot grid), 176 ms (rehearsal grid), 1.9 s (rehearsal
+  state, beyond the fused path's limit, where the stored path spills out of the GPU's memory). So
+  a split step would take about 13 minutes on the main grid world, and 16 of them in each of the
+  neural search and the lookup control about 7 hours a pair.
+  - Exact relief: the fused path's limit of 130,000 views was conservative (PyTorch splits a row
+    across blocks only when there are no more rows than its target number of blocks, 138 here),
+    and it is bit for bit the same at 122,902 and 241,205 views (`loglik_rows_exact.py`); it now
+    applies there. Timed alone at the real summary counts: 236 ms against 145 ms a
+    pass on the main grid's sizes; on the main state's (27,573 summaries, 241,205 views) 27.0 s
+    against 15.2 s, both spilling out of the GPU's 8 GB. A column pass that never stores the
+    responsibilities (`LATENT_COLS=1`), which checks its configuration against the stored path
+    bit for bit on the first chunk of each shape and is used only if every number agrees, takes
+    5.7 s there, but is slower on the main grid (216 ms): it stays off. Either way the frozen
+    split step is not affordable on the main state world on this GPU.
+  - A method question for the main conditions: a split step on the commonest half of the views,
+    from a saved before-split state of grid pair 1 (`split_reduce_probe.py`), took 137 s against
+    275 s and reached a higher score on the full views and summaries (112.99 against 112.84),
+    though a different summary model (relative change 0.42); the commonest quarter scored 112.65
+    in 86 s. One state only: evidence for a decision, not a result.
+- *Culling the split step (graphics-style), 3 December morning* (saved before-split states of grid
+  pair 1; `cull_probe.py`, `cull_effect.py`, `cull_tiles_probe.py`, `cull_trie_probe.py`):
+  - Exact culling (terms whose exponentials underflow to exactly zero) would skip only 42-58% of
+    the summary x view terms: float32 reaches e^-104. Not pursued.
+  - Culling below e^-30 of each row's largest term leaves 1.6-3.8% of the terms. One pass moved by
+    at most 3e-9 (relative), but the split step amplifies it: a different set of weak facts and a
+    slightly higher final likelihood (112.8362 against 112.8360). A method change, like any change
+    of rounding in that step.
+  - Skipping work needs bounds. Bounding spheres around clusters of views skip nothing in 64
+    dimensions; bounds in the units' own basis (views grouped by their first units, the rest
+    bounded unit by unit) leave 26% of the work at 16 units and 16% at 24, per summary. But the
+    surviving views differ so much between summaries that tiles of 64 summaries (which the
+    matrix product needs for its speed) keep 92-100% of the work, sorted or not. Culling can't
+    beat the dense computation here; at most the work after each row's maximum could be done on
+    the few per cent of terms that matter (about 2x, not exact).
+- *Training:* deterministic mode's NaN fill of new memory is switched off: the same weights bit
+  for bit (300 language-model steps; 3,000 frame-model steps), a language-model step 59 ms alone
+  and a frame-model step 15.2 ms against 17.8. Packed batches (decision 48, off): language-model
+  steps 51.2 ms against 59.3 over 3,000 steps of grid pair 1, held-out losses 0.8285 and 0.8272
+  (two seeds) against 0.8244-0.8353 for three seeds of the plain step; for the frame model no
+  faster (15.4 ms), so not worth it. With both, a language model trains in about 43 minutes and
+  a frame model in about 5.
+- *Split moves, which options cost least* (3 December morning; Shane chose to validate a view cap
+  and two orders, with views drawn by prior as a fallback; decision 49):
+  over 274 past split steps with three orders (`split_orders_stats.py`), the first order was best
+  or tied in 61%, another beat it by more than 0.01 in 21%, a second round gained in 78%, and the
+  third order beat the first two by more than 0.01 in 3%. Replayed from three saved before-split
+  states of grid pair 1 (`split_reduce_probe.py`; scores on all the views and summaries, against
+  each state's frozen split step; merely reordering the views moved them by +0.00, +0.20 and
+  -0.23): the commonest 19% of the views (as about 23,000 are of the main grid's) scored +0.98,
+  +0.80 and -0.44, 3.4-7.9 times faster; every second summary alone +0.70, +0.11 and -0.40; both
+  together -0.19, +0.48 and -2.93. Halving the summaries was dropped; the view cap and two orders
+  go to the validation searches (`configs/tuning/*-split-main.yaml`, held in the queue).
+- *Per pair* (estimates from measured parts): pilot grid, about 1 hour of training, 1.9 hours of
+  neural search, and the two controls; main grid, about 8.5 hours, 6 of them split moves; main
+  state, not feasible with the frozen split step on this GPU.
+- *Meaning:* the exact speed-ups now hold on the main worlds' shapes and in whole searches, and a
+  pilot grid search is three times cheaper than on 2 December. The main worlds' cost is now the
+  split step's design, and changing it is a method decision (decision 49), validated on the tuning
+  pairs and the calibration world before the main conditions.

@@ -1,0 +1,35 @@
+# Validation of the split step's main-world changes (decision 49) on lured pair 0 (state vectors): the
+# frozen state config with the split step's views capped at 10% of the pair's (as about 23,000 are of the
+# main state world's 241,205) (it already uses one order). Compare with
+# confirm-v2.
+lang_model: lang-ps
+frame_model: obs-joint
+train_episodes: 512
+select_episodes: 128
+score_episodes: 300
+batch: 64
+max_sentences: 100
+sentence_tokens: 6
+particles: 32
+candidates: 4
+iterations: 12
+own_prior: 20.0
+smooth: 0.01
+summary_power: 0.2
+summary_features: linear
+emission: sentence
+summary_from: 5
+freeze_mixture: 8
+update_paths: 8
+shortlist: 8
+structure: statistics
+word_kinds: classes
+grid_units: joint
+valid_only: true
+split_at: 8
+split_weakest: 4
+split_rounds: 2
+split_together: true
+deterministic: true
+reseed_top: 2
+split_views: 4700
