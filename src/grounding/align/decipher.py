@@ -163,6 +163,13 @@ class DecipherConfig:
     # With ``split_views``: the views kept are drawn by their prior, without replacement, from a
     # fixed seed, rather than taking the commonest (so rare states keep some representatives).
     split_views_sample: bool = False
+    # The split step's passes without storing the summaries x views matrix (``align.latent_flash``,
+    # FlashAttention's tiling): about 1.7 times faster at the main grid's size and no large memory
+    # at any view count, the same quantities up to rounding (decision 49).
+    split_flash: bool = False
+    # EM's stopping tolerance in the split step (frozen: 1e-5); a trial is kept only if it gains
+    # more than 1e-4 (decision 49).
+    split_tolerance: float = 1e-5
     # Also restart one thing's appearances together while both stay weak (entry 72).
     split_together: bool = False
     # Screening (0: off): the ``screen`` matchings closest by raw counts each get a short fit
@@ -625,7 +632,7 @@ class CountedFrames:
             self.misses += (miss.sum() - len(sel)).clamp(min=0)
             return idx
         miss = torch.nonzero(self.codes[idx] != code).flatten()
-        fast = os.environ.get("GROUNDING_SMOOTH_FAST") == "1" and len(miss) and self._binary
+        fast = os.environ.get("GROUNDING_SMOOTH_FAST", "1") == "1" and len(miss) and self._binary
         if fast and bool(((h[miss] == 0) | (h[miss] == 1)).all()):
             # Each distinct missing frame searched once (decision 32). Frames of 0s and 1s have
             # whole-number distances, exact whatever the order of the sums, and argmin takes the
@@ -1041,10 +1048,10 @@ class Fit:
         moved_t = torch.zeros(R, Tm, dtype=torch.bool, device=dev)
         inc = cfg.context_cache and hasattr(D.fm, "context_at")
         # Only the positions written so far are copied when resampling, into second buffers
-        # swapped with the first, and attention reads only them (decision 32;
-        # GROUNDING_PREFIX=1, off until checked bit for bit). ``pw``: every particle's written
+        # swapped with the first, and attention reads only them (decision 32; on unless
+        # GROUNDING_PREFIX=0; checked bit for bit, entry 124). ``pw``: every particle's written
         # positions are below it, known without waiting for the GPU.
-        prefix_on = os.environ.get("GROUNDING_PREFIX") == "1" and hist.is_cuda and inc
+        prefix_on = os.environ.get("GROUNDING_PREFIX", "1") == "1" and hist.is_cuda and inc
 
         pw = 1
         upto = None
@@ -1070,15 +1077,17 @@ class Fit:
         no_actor = torch.full((R,), D.V, device=dev)
         # Particles that are copies of one another (decision 32): after resampling, children of
         # one parent share everything until they move, so per-particle work that depends only on
-        # their state is done once per distinct particle and copied (GROUNDING_DEDUPE=1; off until
-        # checked bit for bit). ``pid``: equal labels mean identical state; a particle that moves,
-        # or draws a start frame, gets a label of its own.
-        dedupe = os.environ.get("GROUNDING_DEDUPE") == "1" and full
+        # their state is done once per distinct particle and copied (on unless
+        # GROUNDING_DEDUPE=0; checked bit for bit, entry 124). ``pid``: equal labels mean
+        # identical state; a particle that moves, or draws a start frame, gets a label of its own.
+        dedupe = os.environ.get("GROUNDING_DEDUPE", "1") == "1" and full
         pid = ar.clone()
         # The edit proposals' frame-model pass by our own kernel, whose sums don't depend on the
         # number of rows, so with ``dedupe`` it runs once per distinct particle
-        # (GROUNDING_LOGNEXT_KERNEL=1; models.lognext_kernel; off until checked bit for bit).
-        lognext_on = os.environ.get("GROUNDING_LOGNEXT_KERNEL") == "1" and hist.is_cuda and full
+        # (models.lognext_kernel; on unless GROUNDING_LOGNEXT_KERNEL=0; checked bit for bit).
+        lognext_on = (
+            os.environ.get("GROUNDING_LOGNEXT_KERNEL", "1") == "1" and hist.is_cuda and full
+        )
         if lognext_on:
             from grounding.models import lognext_kernel
 
@@ -1624,7 +1633,7 @@ class Fit:
         """Split moves on the summary Gaussian (align.latent.split_moves): facts it has learned
         no effect for get a chance to start, from the summaries' own distribution and the frame
         stream's prior over unit views. Uses no pairing (entry 69)."""
-        from grounding.align.latent import prune, split_moves
+        from grounding.align.latent import prune
 
         D = self.D
         z = torch.cat([b.z[b.real] for b in batches])
@@ -1651,7 +1660,22 @@ class Fit:
         extra = None
         if cfg.split_looks:
             extra = [j for j, u in enumerate(D.units.units) if u[0] == "looks"]
-        out = split_moves(
+        from grounding.align import latent
+
+        latent.FLASH, latent.TOL = cfg.split_flash, cfg.split_tolerance
+        try:
+            out = self._split_moves(z, views, prior, together, extra, batches, log)
+        finally:
+            latent.FLASH, latent.TOL = False, 1e-5
+        fine = torch.isfinite(out.Wb).all() and torch.isfinite(out.A).all()
+        if fine and torch.isfinite(out.norm):
+            self.gauss = out
+
+    def _split_moves(self, z, views, prior, together, extra, batches, log):
+        from grounding.align.latent import split_moves
+
+        cfg = self.D.cfg
+        return split_moves(
             z,
             views,
             prior,
@@ -1664,9 +1688,6 @@ class Fit:
             judge=self._judge(batches) if cfg.split_judge else None,
             log=log,
         ).gauss
-        fine = torch.isfinite(out.Wb).all() and torch.isfinite(out.A).all()
-        if fine and torch.isfinite(out.norm):
-            self.gauss = out
 
     def _judge(self, batches: list[Batch]):
         """The method's own fit of a summary model: the filter's mean log-likelihood on the
@@ -2350,15 +2371,16 @@ _FORK_FREE = ("iterations", "exact_objects_from")
 
 
 def _speed_options(fm) -> None:
-    """Exact speed options for the frame model (decision 32), switched on by environment
-    variables while they await the whole-search check: ``GROUNDING_SAMPLER_KERNEL`` (1: the
-    sampler kernel, ``models.sampler_kernel``) and ``GROUNDING_SHARE_CONTEXT`` (the sampler's
-    context projections shared across a particle's candidates). Each gives the same numbers bit
-    for bit; none is a setting of the method, so none is in its configuration."""
-    k = os.environ.get("GROUNDING_SAMPLER_KERNEL")
+    """Exact speed options for the frame model (decision 32), on by default since the
+    whole-search check (entry 124); an environment variable set to 0 turns one off:
+    ``GROUNDING_SAMPLER_KERNEL`` (the sampler kernel, ``models.sampler_kernel``) and
+    ``GROUNDING_SHARE_CONTEXT`` (the sampler's context projections shared across a particle's
+    candidates). Each gives the same numbers bit for bit; none is a setting of the method, so
+    none is in its configuration."""
+    k = os.environ.get("GROUNDING_SAMPLER_KERNEL", "1")
     if k:
         fm.sampler_kernel = int(k)
-    if os.environ.get("GROUNDING_SHARE_CONTEXT") == "1":
+    if os.environ.get("GROUNDING_SHARE_CONTEXT", "1") == "1":
         fm.share_context = True
 
 

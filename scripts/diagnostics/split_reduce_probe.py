@@ -9,10 +9,13 @@ summaries, and compares the effect sizes of the weak facts. A method question fo
 freeze, not a speed option: the reduced steps don't give the same numbers. GPU.
 
     uv run python scripts/diagnostics/split_reduce_probe.py PAIR CHECKPOINT [view share ...]
-        [sample] [nohalf]
+        [sample] [nohalf] [flash] [tol=X ...]
 
 ``sample``: the views kept are drawn by their prior, without replacement, from a fixed seed (the
-``split_views_sample`` option) rather than the commonest. ``nohalf``: skip the half-summary runs.
+``split_views_sample`` option) rather than the commonest.
+``nohalf``: skip the half-summary runs. ``flash``: the reduced runs' passes by ``latent_flash``
+(the ``split_flash`` option). ``tol=X``: the reduced runs with EM's tolerance X (the
+``split_tolerance`` option); several give a run each.
 """
 
 import sys
@@ -33,7 +36,8 @@ from grounding.models.train import load_model
 from grounding.runs.record import read_record
 
 pair, ck = Path(sys.argv[1]), Path(sys.argv[2])
-flags = {a for a in sys.argv[3:] if not a[0].isdigit()}
+flags = {a for a in sys.argv[3:] if not a[0].isdigit() and not a.startswith("tol=")}
+tols = [float(a[4:]) for a in sys.argv[3:] if a.startswith("tol=")] or [1e-5]
 shares = [float(x) for x in sys.argv[3:] if x[0].isdigit()] or [0.25, 0.5]
 saved = torch.load(ck, map_location="cuda", weights_only=False)
 fields = DecipherConfig.__dataclass_fields__
@@ -95,12 +99,19 @@ for share in shares:
             keep = order[:n]
         vv, pp = views[keep], prior[keep] / prior[keep].sum()
         zz = z[::2] if halve else z
-        out, t, _ = split(zz, vv, pp)
-        d = float((out.gauss.Wb - ref.gauss.Wb).norm() / ref.gauss.Wb.norm())
-        print(
-            f"  views {share:.2f}{' sampled' if 'sample' in flags else ''}"
-            f"{', half the summaries' if halve else ''}: {t:.0f}s "
-            f"({tref / t:.1f}x), full score {full_score(out.gauss):.4f}, effects "
-            f"{norms(out.gauss)}, change from frozen {d:.3f}",
-            flush=True,
-        )
+        for tol in tols:
+            latent.FLASH, latent.TOL = "flash" in flags, tol
+            try:
+                out, t, _ = split(zz, vv, pp)
+            finally:
+                latent.FLASH, latent.TOL = False, 1e-5
+            d = float((out.gauss.Wb - ref.gauss.Wb).norm() / ref.gauss.Wb.norm())
+            print(
+                f"  views {share:.2f}{' sampled' if 'sample' in flags else ''}"
+                f"{' flash' if 'flash' in flags else ''}"
+                f"{', half the summaries' if halve else ''}"
+                f"{f', tolerance {tol:g}' if len(tols) > 1 or tol != 1e-5 else ''}: {t:.0f}s "
+                f"({tref / t:.1f}x), full score {full_score(out.gauss):.4f}, effects "
+                f"{norms(out.gauss)}, change from frozen {d:.3f}",
+                flush=True,
+            )

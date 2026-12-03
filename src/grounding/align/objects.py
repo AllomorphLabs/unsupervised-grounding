@@ -105,7 +105,7 @@ def smooth(fit, b, F: torch.Tensor, k: int) -> torch.Tensor:
     # of rows in the call, not on its neighbours (scripts/diagnostics/smooth_exact.py), so the
     # distinct frames of S steps at a time are packed into calls of exactly that many rows: the
     # same numbers, an S-th of the work.
-    fast = os.environ.get("GROUNDING_SMOOTH_FAST") == "1" and hasattr(D.fm, "backbone")
+    fast = os.environ.get("GROUNDING_SMOOTH_FAST", "1") == "1" and hasattr(D.fm, "backbone")
     if fast:
         M = Be * S * S
         prev = G[:, :-1].permute(1, 0, 2, 3).reshape(-1, d)  # (t - 1, episode, state) rows
@@ -118,7 +118,7 @@ def smooth(fit, b, F: torch.Tensor, k: int) -> torch.Tensor:
         ctx = torch.cat(ctx)[: len(prev)].reshape(Tm - 1, Be, S, -1)
     # Counted frames (the control): each pair's transition probability is a lookup per row,
     # the same whatever the rows around it, so they are found for many steps at a time.
-    counted = os.environ.get("GROUNDING_SMOOTH_FAST") == "1" and not hasattr(D.fm, "backbone")
+    counted = os.environ.get("GROUNDING_SMOOTH_FAST", "1") == "1" and not hasattr(D.fm, "backbone")
     if counted:
         lpn = []
         per = max(1, 120_000 // (Be * S * S))  # steps a chunk

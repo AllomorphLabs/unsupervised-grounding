@@ -50,9 +50,15 @@ _REUSE = os.environ.get("LATENT_REUSE") == "1"
 # For checking the fused GPU version against the plain one (scripts/diagnostics/loglik_exact.py).
 _PLAIN = os.environ.get("LATENT_PLAIN") == "1"
 # The split step's row reductions fused in PyTorch's own order (``latent_rows``; decision 32).
-# Off until a whole split step is checked bit for bit against the committed code
-# (scripts/diagnostics/latent_exact.py with LATENT_ROWS=1).
-_ROWS = os.environ.get("LATENT_ROWS") == "1"
+# On unless LATENT_ROWS=0: checked bit for bit (loglik_rows_exact.py; whole searches, entry 124).
+_ROWS = os.environ.get("LATENT_ROWS", "1") == "1"
+# The split step's pass computed without storing the summaries x views matrix (``latent_flash``):
+# the same quantities up to rounding, a method option (``split_flash``; decision 49), set by the
+# fit around its split step.
+FLASH = False
+# EM's stopping tolerance on the mean log-likelihood (the split step's ``split_tolerance``, set by
+# the fit around it; decision 49).
+TOL = 1e-5
 
 
 _FUSED: dict = {}
@@ -137,6 +143,10 @@ def _loglik(
 ):
     """Per-summary log-likelihood under the mixture, and the responsibilities' sufficient
     statistics (summed per view)."""
+    if z.is_cuda and temp == 1.0 and FLASH and z.shape[1] == 64:
+        from grounding.align.latent_flash import loglik_flash
+
+        return loglik_flash(z, views, logp, g)
     if z.is_cuda and temp == 1.0 and not _REUSE and not _PLAIN:
         if _ROWS:
             from grounding.align.latent_rows import applies, loglik_rows
@@ -255,7 +265,7 @@ def fit_latent(
             Li, info_i = torch.linalg.inv_ex(L)
             failed = (info_s != 0) | (info_c != 0) | (info_i != 0)
             g = Gauss(Wb, Li.T, pairs)
-            if temp <= 1.0 and abs(ll_new - ll) < 1e-5:
+            if temp <= 1.0 and abs(ll_new - ll) < TOL:
                 ll = ll_new
                 break
             ll = ll_new
