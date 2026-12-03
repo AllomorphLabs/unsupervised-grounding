@@ -14,7 +14,7 @@ $root = "C:\Sites\allomorphlabs\unsupervised-grounding"
 $q = Join-Path $root "runs\queue"
 Set-Location $root
 if ($Cpu) {
-    $env:CUDA_VISIBLE_DEVICES = ""
+    $env:CUDA_VISIBLE_DEVICES = "-1"  # (an empty value would delete the variable, leaving the GPU visible)
     $env:OMP_NUM_THREADS = "2"
 }
 $runlog = Join-Path $q "$Name.log"
