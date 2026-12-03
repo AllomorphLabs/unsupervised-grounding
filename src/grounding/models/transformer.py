@@ -26,6 +26,7 @@ from dataclasses import dataclass
 import torch
 import torch.nn.functional as F
 from torch import nn
+from torch.nn.attention.varlen import varlen_attn
 
 
 @dataclass(frozen=True)
@@ -64,6 +65,18 @@ class Block(nn.Module):
         x = x + self.proj(a.transpose(1, 2).reshape(b, t, w))
         return x + self.mlp(self.norm2(x))
 
+    def forward_packed(self, x: torch.Tensor, cu: torch.Tensor, longest: int) -> torch.Tensor:
+        """``forward`` for episodes packed end to end, shape (tokens, width): ``cu`` holds each
+        episode's start and the total (int32), ``longest`` the longest episode's length. Causal
+        attention within each episode only, so the same mathematics as padded episodes, without
+        the padding's work."""
+        n, w = x.shape
+        q, k, v = self.qkv(self.norm1(x)).split(w, dim=-1)
+        q, k, v = (z.view(n, self.heads, w // self.heads) for z in (q, k, v))
+        a = varlen_attn(q, k, v, cu, cu, longest, longest, window_size=(-1, 0))
+        x = x + self.proj(a.reshape(n, w))
+        return x + self.mlp(self.norm2(x))
+
 
 class Backbone(nn.Module):
     def __init__(self, cfg: ModelConfig):
@@ -87,6 +100,16 @@ class Backbone(nn.Module):
             layers.append(x)
         x = self.norm(x)
         return torch.stack(layers[:-1] + [x]) if all_layers else x
+
+    def forward_packed(self, x, pos, cu, longest: int) -> torch.Tensor:
+        """``forward`` for packed episodes (``Block.forward_packed``); ``pos``: each token's
+        position in its episode."""
+        if longest > self.cfg.context:
+            raise ValueError(f"episode of length {longest} exceeds context {self.cfg.context}")
+        x = x + self.pos(pos)
+        for block in self.blocks:
+            x = block.forward_packed(x, cu, longest)
+        return self.norm(x)
 
 
 class LanguageModel(nn.Module):
@@ -172,6 +195,48 @@ class LanguageModel(nn.Module):
             rows.append(torch.full_like(ends, b))
             cols.append(ends)
         return torch.cat(rows), torch.cat(cols)
+
+    def loss_packed(self, tokens: torch.Tensor, host: torch.Tensor) -> torch.Tensor:
+        """``loss`` with the backbone run on the batch's episodes packed end to end rather than
+        padded to the longest (``Backbone.forward_packed``): the same tokens, targets, sentence
+        ends and random draws, so the same loss up to the rounding of different shapes, with
+        about a third less work (episodes average two thirds of a batch's longest). ``host``: the
+        padded tokens in the computer's memory, from which the packing is planned without waiting
+        for the GPU."""
+        b, t = host.shape
+        lens = (host != self.pad).sum(1)
+        lens_l = lens.tolist()
+        starts = torch.cumsum(lens, 0) - lens
+        idx = torch.cat([i * t + torch.arange(n) for i, n in enumerate(lens_l)])
+        pos = torch.cat([torch.arange(n) for n in lens_l])
+        # Each token's target: the next token in its episode, padding (ignored) after the last.
+        ext = F.pad(host, (0, 1), value=self.pad).reshape(-1)
+        tgt = ext[idx + idx // t + 1]
+        cu = torch.cat([starts, lens.sum()[None]]).to(torch.int32)
+        dev = tokens.device
+
+        def put(x):
+            return x.pin_memory().to(dev, non_blocking=True) if tokens.is_cuda else x.to(dev)
+
+        flat, tgt, pos, cu, starts_d = (
+            put(x) for x in (host.reshape(-1)[idx], tgt, pos, cu, starts)
+        )
+        h = self.backbone.forward_packed(self.embed(flat), pos, cu, max(lens_l))
+        loss = F.cross_entropy(self.head(h), tgt, ignore_index=self.pad)
+        if not self.future:
+            return loss
+        rows, cols = self._anchors(tokens, host=host)
+        padded = F.pad(tokens, (0, self.future), value=self.pad)
+        fut = padded[rows[:, None], cols[:, None] + 1 + torch.arange(self.future, device=dev)]
+        x = torch.cat(
+            [self.up(self.down(h[starts_d[rows] + cols]))[:, None], self.future_embed(fut[:, :-1])],
+            1,
+        )
+        fut_logits = self.future_head(self.future_decoder(x))
+        fut_loss = F.cross_entropy(
+            fut_logits.reshape(-1, self.vocab), fut.reshape(-1), ignore_index=self.pad
+        )
+        return loss + fut_loss
 
     def loss(
         self, tokens: torch.Tensor, host: torch.Tensor | None = None, anchors=None
@@ -378,10 +443,15 @@ class FrameModel(nn.Module):
         order = getattr(self, "sampler_order", "plain")
         if order == "degree":
             self._sorted_plan()
-        key = (h.shape, h.device, id(generator), order, repeat, live is None)
+        key = (h.shape, h.device, order, repeat, live is None)
         graphs = self.__dict__.setdefault("_graphs", {})
+        # One generator at a time: a fit makes a new one for each pass, and a recording draws from
+        # the generator it was recorded with. The cache holds that generator and is checked by
+        # identity: keyed by ``id(generator)``, a pass's new generator often got a freed one's id,
+        # and replayed a recording that drew from the old generator's state, not the new seed.
+        if graphs and next(iter(graphs.values()))[-1] is not generator:
+            graphs.clear()
         if key not in graphs:
-            graphs.clear()  # one generator at a time: a fit makes a new one for each pass
             static_h = h.clone()
             static_live = None if live is None else live.clone()
             # Warm up on a side stream with a throwaway generator, so the real one's draws are
@@ -395,8 +465,8 @@ class FrameModel(nn.Module):
             graph = torch.cuda.CUDAGraph()
             with torch.cuda.graph(graph):
                 static_x = self._sample_eager(static_h, generator, repeat, static_live)
-            graphs[key] = (graph, static_h, static_x, static_live)
-        graph, static_h, static_x, static_live = graphs[key]
+            graphs[key] = (graph, static_h, static_x, static_live, generator)
+        graph, static_h, static_x, static_live, _ = graphs[key]
         static_h.copy_(h)
         if live is not None:
             static_live.copy_(live)
@@ -535,10 +605,19 @@ class FrameModel(nn.Module):
     def hidden(self, frames: torch.Tensor) -> torch.Tensor:
         return self.backbone(self.embed(frames), all_layers=True)
 
-    def loss(self, frames: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
-        """``mask[b, t]`` is true where frame ``t`` of episode ``b`` is real, not padding."""
+    def loss(self, frames: torch.Tensor, mask: torch.Tensor, packed: bool = False) -> torch.Tensor:
+        """``mask[b, t]`` is true where frame ``t`` of episode ``b`` is real, not padding.
+
+        ``packed``: the head runs on the real frames only, not on the padding too (the joint head
+        is most of a step's work): the same values averaged in the same order, the products'
+        rounding aside (their order can depend on the number of rows)."""
         target, keep = frames[:, 1:], mask[:, 1:]
-        logits = self.next_logits(self.context(frames[:, :-1]), target)
+        h = self.context(frames[:, :-1])
+        if packed:
+            target = target[keep]
+            logits = self.next_logits(h[keep], target)
+            return F.binary_cross_entropy_with_logits(logits, target, reduction="none").mean()
+        logits = self.next_logits(h, target)
         per_value = F.binary_cross_entropy_with_logits(logits, target, reduction="none")
         return per_value[keep].mean()
 
