@@ -1,0 +1,62 @@
+# CANDIDATE v3 (decision 49), not yet frozen: configs/grid-frozen-v2-cooccurrence.yaml with the split step changed for the main
+# worlds' size: the commonest 50,000 unit views (split_views), the pass without storing the
+# summaries x views matrix (split_flash) and EM's tolerance 3e-5 (split_tolerance). At the pilot's
+# size the cap doesn't bind (23,184 views on the grid). Measured on the first rehearsal grid pair:
+# a split step about 14x faster than frozen, fit within the split step's own noise (entry 125).
+# To be checked on the tuning pairs and the calibration world before it is frozen.
+#
+# CONTROL, not the method: the co-occurrence alignment, with no neural model. configs/grid-frozen-v3.yaml with
+# counted transitions of the observation stream in place of the world model and no language
+# model, so raw words are matched against raw frame statistics. Every other setting is
+# unchanged. With no sentence summaries, the split moves do not run.
+#
+# The re-frozen grid method (decision 32), candidate: the frozen grid config of entry 112 with spare words
+# (decision 35), variant forking (32), deterministic word counts (32) and a second seed for the two
+# leading finalists (37). Exact speed-ups are on by default. Checked on tuning pair 1 and the overlap
+# pair, then on the calibration world, before the main conditions.
+lang_model: none  # control
+frame_model: counts  # control
+train_episodes: 256
+select_episodes: 128
+score_episodes: 300
+batch: 64
+max_sentences: 100
+sentence_tokens: 6
+particles: 32
+candidates: 4
+iterations: 16
+own_prior: 20.0
+smooth: 0.01
+summary_power: 0.5
+summary_features: linear
+emission: sentence
+summary_from: 5
+freeze_mixture: 8
+update_paths: 8
+shortlist: 6
+screen: 24
+screen_episodes: 128
+screen_iterations: 4
+word_kinds: classes
+grid_units: split
+valid_only: true
+split_at: 12
+split_weakest: 4
+split_rounds: 2
+split_together: true
+split_orders: 3
+recent_change: true
+exact_objects: true
+exact_objects_kappa: 0.1
+fit_variants:
+  - {}
+  - {edit_proposals: true, edit_things: movers}
+  - {exact_objects_from: 16, iterations: 19}
+  - {edit_proposals: true, edit_things: movers, exact_objects_from: 16, iterations: 19}
+spare_words: true
+fork_variants: true
+deterministic: true
+reseed_top: 2
+split_views: 50000
+split_flash: true
+split_tolerance: 3.0e-5

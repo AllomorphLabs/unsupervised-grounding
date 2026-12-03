@@ -3646,3 +3646,62 @@ trained models, none tuned on or looked at.
   pilot grid search is three times cheaper than on 2 December. The main worlds' cost is now the
   split step's design, and changing it is a method decision (decision 49), validated on the tuning
   pairs and the calibration world before the main conditions.
+
+**125. The split step at the main worlds' size: flash pass, looser tolerance and a view cap; the rehearsal grid pair is spent.**
+- *Why:* on the main worlds the frozen split step dominates a pair's cost (entry 124). Shane chose
+  to look for big gains first, then validate the method changes on the tuning pairs and the
+  calibration world before the freeze (decision 49).
+- *Tried and dropped* (one or three saved before-split states of grid pair 1, a tuning pair):
+  culling terms below e^-30 (bounds can't skip work in tiles of summaries: entry 124 morning
+  notes); accelerated EM by SQUAREM (`trial_speed_probe.py`: 6,088 passes against 5,382, 14 of 128
+  decisions changed); coarse-to-fine trials on 5,000 views (wrongly rejected 14 of 19 accepted
+  trials); dropping the third order of the weak facts (`split_trace.py`: its trials are all
+  repeats, served by the trial cache, so it costs nothing); every second summary (lost 2.9 on one
+  state, entry 124); a second pass by rows with responsibility-weighted features (correct to
+  1e-7, but 114 ms against 104).
+- *Kept, as method options for validation:*
+  - `split_flash` (`align.latent_flash`): the split pass without storing the summaries x views
+    matrix, tiled as FlashAttention is, with an online softmax; float32, within 3e-6 of the stored
+    pass. Seven rounds of tuning with Nsight Compute (register tiles, coalesced transposed inputs,
+    a conflict-free responsibilities tile, the row pass split across views): 104 ms against 177
+    at the main grid's size (1.7x), and no large memory at any view count. Replayed from three
+    saved states, all views: scores +0.01, +0.20 and -0.23 against the frozen split step, the same
+    as merely reordering the views (+0.00, +0.20, -0.23); 1.5-1.6x faster.
+  - `split_tolerance: 3e-5` (EM's stopping tolerance in the split step, frozen 1e-5; a trial is
+    kept only if it gains 1e-4): with a 19% view cap and the flash pass, scores 113.820, 113.317
+    and 114.078 against 113.820, 113.321 and 114.036 at 1e-5, 1.4-1.7x faster; 1e-4 lost 0.37
+    and 0.24 on two states.
+  - `split_views` (the commonest N views in the split step): see below; drawing them by prior
+    (`split_views_sample`) did worse every time.
+- *At the main grid's size* (`main_split_measure.py`, the rehearsal grid pair, the matching whose
+  raw counts fit best, fitted to its first split step; no hidden truth): the frozen split step
+  took 1,162 s (score on all the data 100.625); flash on all views 495 s (100.520); with tolerance
+  3e-5, the commonest 23,000 views 66 s (100.049), 50,000 80 s (100.553), 80,000 203 s (99.832);
+  sampled 23,000 54 s (99.160), sampled 50,000 128 s (99.636). One state is noisy (80,000 views did
+  worse than 50,000), so three more matchings (the next by raw-count fit) were measured, each
+  against flash on all views (within 0.10 of frozen on the first state). Change in score:
+  50,000 views -0.03, -0.22, +0.58, -1.07 (mean -0.19, spread 0.68, mean 116 s); 23,000 views
+  -0.47, -0.54, +1.07, -1.15 (mean -0.27, spread 0.98, 64 s); flash on all views took 438-642 s.
+  Both caps cost a little fit on average, well inside the split step's own noise between states;
+  50,000 is the steadier. Shane chose the commonest 50,000 views, with the flash pass and
+  tolerance 3e-5, for the candidate re-freeze (v3); its accuracy is for the validation searches
+  on the tuning pairs and the calibration world to settle.
+- *The rehearsal grid pair is spent:* choosing the view cap on it is a use decision 44 rules out
+  (it was to be run once with the frozen method, used for nothing else). No hidden truth was read;
+  the scores were the method's own likelihoods. Shane chose to keep decision 44 and make a fresh
+  pair (`runs/rehearsal-grid/pair-001`, the next seed) for the one frozen run. The state rehearsal
+  pair was used only for exactness checks and cost measurements (no fitting, no method choice)
+  and stays.
+- *Cost:* with the commonest 50,000 views, the flash pass and tolerance 3e-5, a main grid pair is
+  about 3.45 hours (split moves about 43 minutes, against about 10 hours frozen) and the whole
+  experiment about 1,100-1,375 GPU-hours (estimates from measured parts), against 2,900-3,400 in
+  the proposal.
+- *Packed training at full length* (decision 48, Decided): the language model of the first
+  rehearsal grid pair (spent) trained again with packed batches (`configs/lang-v3.yaml`), same seed,
+  50,000 steps: best validation loss 0.8968 against 0.8971 for the plain model, held-out 0.8979
+  against 0.8983, best step 38,000 in both, 45.4 minutes alone on the GPU. The frame model stays
+  unpacked (no faster).
+- *Next* (Shane): commit, then validation on the tuning pairs (v3 against the fixed code's v2),
+  the calibration world with the view cap scaled to its size (9,600 views, as 50,000 are of the main
+  grid's; `configs/grid-frozen-v3-calibration.yaml`: at 23,650 views the cap would otherwise never
+  bind), and the one v3 run on each rehearsal pair.

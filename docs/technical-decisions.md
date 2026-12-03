@@ -53,7 +53,7 @@ Status is **Decided** (code follows it), **Proposed** (current plan, not yet con
 | 45 | Overlap pairs are scored up to both worlds' symmetries | Decided |
 | 46 | Models train in deterministic mode | Decided |
 | 47 | The language model's training step is graphed | Proposed |
-| 48 | Training batches are packed, not padded | Proposed |
+| 48 | Training batches are packed, not padded | Decided |
 | 49 | The split step's cost on the main worlds | Proposed |
 
 ## 1. Python 3.15, PyTorch, uv
@@ -513,6 +513,8 @@ The main worlds (129,024 reachable states) are larger than any world the method 
 
 **Decided (Shane):** a rehearsal world (`worlds.rehearsal`) is built to the main worlds' make-up (two interchangeable agents, four places, four objects with one fragile and one edible, one feeding place) but to a different shape: a diamond, with different names. It has 8 automorphisms (`tests/sim/test_rehearsal.py`). One pair in each format (`configs/rehearsal-grid.yaml`, `configs/rehearsal-state.yaml`) is run once with the frozen method, unchanged; the result is reported and is not a test. The rehearsal world is used for nothing else.
 
+The first rehearsal grid pair (`pair-000`) was used to choose the split step's view cap (experiment log, entry 125), so it is spent; the one frozen run uses a fresh pair (`pair-001`, the next seed). The state rehearsal pair was used only for exactness checks and cost measurements, and stays.
+
 The state-vector world model trains for a fixed number of steps (`configs/state-frame-model.yaml`), like the language model (decision 36), so its training does not depend on how fast the GPU runs.
 
 ## 45. Overlap pairs are scored up to both worlds' symmetries
@@ -556,10 +558,12 @@ A training batch's episodes are padded to the longest of them, and episodes aver
 
 It is accepted if packed training reproduces itself and its losses are within the spread between training seeds, and adopted only for models trained after that.
 
+**Decided (Shane):** packed batches for the language model in v3 (`configs/lang-v3.yaml`); the frame model stays unpacked. A full-length run (50,000 steps, the first rehearsal grid pair, against its plain model) is reported in the experiment log.
+
 ## 49. The split step's cost on the main worlds
 
 The split step fits the summary model's mixture over every distinct unit view the frame stream shows (pruned to 0.999 of the frames), and its cost grows with their number. The rehearsal worlds (decision 44) have about five times as many as the pilot: 122,902 on the grid world and 241,205 on the state world, against 23,184 on the pilot grid, and the views are spread so evenly that pruning harder barely helps (0.9 of the frames still keeps 83,099 and 163,530). The frozen method's split moves would then take about 13 minutes a step on the main grid world, and a grid search and its lookup-table control have 16 steps each: about 7 hours a pair from split moves alone (experiment log, entry 124). The exact speed-ups don't close that gap.
 
-**Direction chosen (Shane), to be validated:** cap the split step's views (`split_views`, taking the commonest; drawing them by prior, `split_views_sample`, if the cap loses facts), and try the weak facts in two orders instead of three (`split_orders: 2`; over 274 past split steps the third order beat the first two by more than 0.01 in 3%: `split_orders_stats.py`). Every second summary (`split_summary_step: 2`) was dropped: replayed from three saved split states with the view cap, it lost 2.9 in likelihood on one (entry 124). Each change is checked on the tuning pairs, then the calibration world, before it enters a frozen config.
+**Direction chosen (Shane), to be validated:** cap the split step's views (`split_views`, taking the commonest; drawing them by prior, `split_views_sample`, if the cap loses facts). Two orders instead of three (`split_orders: 2`) was dropped: over 274 past split steps the third order beat the first two by more than 0.01 in only 3% (`split_orders_stats.py`), but traced on three saved states it ran no extra trials and cost nothing, its trials all repeating cached ones (`split_trace.py`, entry 125). Every second summary (`split_summary_step: 2`) was dropped: replayed from three saved split states with the view cap, it lost 2.9 in likelihood on one (entry 124). Each change is checked on the tuning pairs, then the calibration world, before it enters a frozen config.
 
 **Open (for Shane), the background:** a method change for the main conditions, checked on the tuning pairs and the calibration world before the main conditions: for example a fixed number of the commonest views in the split step (`split_views`), every second summary (`split_summary_step`), or fewer orders of the weak facts. Both options exist, off by default and in no frozen config. First evidence, one saved state of grid pair 1: the commonest half of the views reached a higher score on all of them, in half the time (entry 124).

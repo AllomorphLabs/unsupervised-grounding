@@ -1,6 +1,7 @@
 # Validation of the split step's main-world changes (decision 49) on the grid tuning pairs: the frozen
 # grid config with the split step's views capped at 19% of the pilot's (as about 23,000 are of the main
-# grid world's 122,902), and two orders of the weak facts. Compare with each
+# grid world's 122,902); three orders as frozen (a third costs almost nothing: its trials repeat
+# cached ones, split_trace.py). Compare with each
 # pair's frozen search (accuracy up to symmetry, selection).
 lang_model: lang-ps
 frame_model: obs-joint
@@ -32,7 +33,7 @@ split_at: 12
 split_weakest: 4
 split_rounds: 2
 split_together: true
-split_orders: 2
+split_orders: 3
 recent_change: true
 exact_objects: true
 exact_objects_kappa: 0.1
