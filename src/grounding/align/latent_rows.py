@@ -137,16 +137,18 @@ extern "C" __global__ void row_sums(const float* __restrict__ G, const float* __
 
 // The responsibilities' column sums and their product with the summaries, without storing them
 // (LATENT_COLS=1): one thread per column, the chunk's rows in order. The column sum in PyTorch's
-// order for this shape (Reduce.cuh: 16 warps, each taking every 16th row into 4 running sums in
-// turn, combined in order, then a tree across the warps: classes row % 16 and (row / 16) % 4);
-// the product in the library's (sgemm_64x64_nt: two runs of rows, split at ``split``, each a
-// running fused multiply-add sum, then added). Each responsibility is recomputed with the formula
-// the stored ones were made with: exp((logp - ((hsq - X) + m2h)) - lse).
+// order (Reduce.cuh: BH warps, each taking every BH-th row into 4 running sums in turn, combined
+// in order, then a tree across the warps: classes row % BH and (row / BH) % 4; BH is 16 when one
+// column a thread, 8 when two); the product in the library's (a running fused multiply-add sum
+// over the rows, or two, split at ``split``, then added). Each responsibility is recomputed with
+// the formula the stored ones were made with: exp((logp - ((hsq - X) + m2h)) - lse). Which
+// configuration the library takes depends on the shape, so it is found by comparison
+// (``loglik_rows``).
 extern "C" __global__ void col_pass(const float* __restrict__ G, const float* __restrict__ hsq,
                                     const float* __restrict__ m2h, const float* __restrict__ logp,
                                     const float* __restrict__ lse, const float* __restrict__ zc,
                                     float* __restrict__ csum, float* __restrict__ rz,
-                                    int rows, int K, int split) {
+                                    int rows, int K, int split, int BH) {
     int k = blockIdx.x * blockDim.x + threadIdx.x;
     if (k >= K) return;
     const float lp = logp[k], mk = m2h[k];
@@ -159,7 +161,7 @@ extern "C" __global__ void col_pass(const float* __restrict__ G, const float* __
             for (int d = 0; d < 64; ++d) { rz[(long)k * 64 + d] = s[d]; s[d] = 0.0f; }
         }
         float r = expf((lp - ((hsq[row] - G[(long)row * K + k]) + mk)) - lse[row]);
-        int cls = (row % 16) * 4 + (row / 16) % 4;
+        int cls = (row % BH) * 4 + (row / BH) % 4;
         acc[cls] = acc[cls] + r;
         const float* z = zc + (long)row * 64;
         for (int d = 0; d < 64; ++d) s[d] = fmaf(r, z[d], s[d]);
@@ -170,11 +172,87 @@ extern "C" __global__ void col_pass(const float* __restrict__ G, const float* __
         for (int d = 0; d < 64; ++d) rz[(long)k * 64 + d] = s[d];
     }
     float v[16];
-    for (int y = 0; y < 16; ++y)
+    for (int y = 0; y < BH; ++y)
         v[y] = ((acc[y * 4] + acc[y * 4 + 1]) + acc[y * 4 + 2]) + acc[y * 4 + 3];
-    for (int off = 8; off > 0; off >>= 1)
+    for (int off = BH / 2; off > 0; off >>= 1)
         for (int y = 0; y < off; ++y) v[y] = v[y] + v[y + off];
     csum[k] = v[0];
+}
+
+// col_pass with the work spread out: a block of 32 columns x 4 groups of 16 summary dimensions
+// (threadIdx.y), so each thread keeps 16 running products instead of 64, and the column sum's
+// classes (fixed BH, rows taken in whole rounds of 4 BH) are indexed statically, so its 4 BH
+// running sums stay in registers; only group 0 keeps them. The same sums in the same orders as
+// col_pass. ``split`` must be ``rows`` or a multiple of 4 BH.
+template <int BH>
+__device__ __forceinline__ void col2_body(const float* __restrict__ G,
+        const float* __restrict__ hsq, const float* __restrict__ m2h,
+        const float* __restrict__ logp, const float* __restrict__ lse,
+        const float* __restrict__ zc, float* __restrict__ csum, float* __restrict__ rz,
+        int rows, int K, int split) {
+    const int k = blockIdx.x * 32 + threadIdx.x, g = threadIdx.y;
+    if (k >= K) return;
+    const float lp = logp[k], mk = m2h[k];
+    float acc[4 * BH];
+    #pragma unroll
+    for (int i = 0; i < 4 * BH; ++i) acc[i] = 0.0f;
+    float s[16];
+    #pragma unroll
+    for (int d = 0; d < 16; ++d) s[d] = 0.0f;
+    float* out = rz + (long)k * 64 + g * 16;
+    for (int base = 0; base < rows; base += 4 * BH) {
+        if (base == split) {  // the first run of rows is done: keep its sums, start the second
+            #pragma unroll
+            for (int d = 0; d < 16; ++d) { out[d] = s[d]; s[d] = 0.0f; }
+        }
+        #pragma unroll
+        for (int a = 0; a < 4; ++a) {
+            #pragma unroll
+            for (int y = 0; y < BH; ++y) {
+                const int row = base + a * BH + y;
+                if (row < rows) {
+                    float r = expf((lp - ((hsq[row] - G[(long)row * K + k]) + mk)) - lse[row]);
+                    if (g == 0) acc[y * 4 + a] = acc[y * 4 + a] + r;
+                    const float* z = zc + (long)row * 64 + g * 16;
+                    #pragma unroll
+                    for (int d = 0; d < 16; ++d) s[d] = fmaf(r, z[d], s[d]);
+                }
+            }
+        }
+    }
+    if (split < rows) {
+        #pragma unroll
+        for (int d = 0; d < 16; ++d) out[d] = out[d] + s[d];
+    } else {
+        #pragma unroll
+        for (int d = 0; d < 16; ++d) out[d] = s[d];
+    }
+    if (g == 0) {
+        float v[BH];
+        #pragma unroll
+        for (int y = 0; y < BH; ++y)
+            v[y] = ((acc[y * 4] + acc[y * 4 + 1]) + acc[y * 4 + 2]) + acc[y * 4 + 3];
+        #pragma unroll
+        for (int off = BH / 2; off > 0; off >>= 1) {
+            #pragma unroll
+            for (int y = 0; y < off; ++y) v[y] = v[y] + v[y + off];
+        }
+        csum[k] = v[0];
+    }
+}
+
+#define COLS2_ARGS const float* __restrict__ G, const float* __restrict__ hsq, \
+    const float* __restrict__ m2h, const float* __restrict__ logp, const float* __restrict__ lse, \
+    const float* __restrict__ zc, float* __restrict__ csum, float* __restrict__ rz, int rows, \
+    int K, int split
+extern "C" __global__ void col_pass2_16(COLS2_ARGS) {
+    col2_body<16>(G, hsq, m2h, logp, lse, zc, csum, rz, rows, K, split);
+}
+extern "C" __global__ void col_pass2_8(COLS2_ARGS) {
+    col2_body<8>(G, hsq, m2h, logp, lse, zc, csum, rz, rows, K, split);
+}
+extern "C" __global__ void col_pass2_4(COLS2_ARGS) {
+    col2_body<4>(G, hsq, m2h, logp, lse, zc, csum, rz, rows, K, split);
 }
 """
 
@@ -188,6 +266,10 @@ def _kernels() -> dict:
         _K["max"] = torch.cuda._compile_kernel(SRC, "row_max", nvcc_options=["--fmad=false"])
         _K["sums"] = torch.cuda._compile_kernel(SRC, "row_sums", nvcc_options=["--fmad=false"])
         _K["cols"] = torch.cuda._compile_kernel(SRC, "col_pass", nvcc_options=["--fmad=false"])
+        for bh in (16, 8, 4):
+            _K[f"cols2_{bh}"] = torch.cuda._compile_kernel(
+                SRC, f"col_pass2_{bh}", nvcc_options=["--fmad=false"]
+            )
         _K["r"] = _create_jit_fn(
             "template <typename T> T resp(T X, T hsq, T m2h, T logp, T lse) {"
             " return exp((logp - ((hsq - X) + m2h)) - lse); }"
@@ -195,8 +277,12 @@ def _kernels() -> dict:
     return _K
 
 
-# The column pass (LATENT_COLS=1; off until checked bit for bit against the stored path).
+# The column pass (LATENT_COLS=1; off until a whole split step is checked bit for bit). For each
+# shape (rows, views) it is used only once a comparison on the first chunk of that shape has found
+# a configuration that gives every column sum and every product exactly as the stored path does
+# (``_cols_config``); otherwise that shape keeps the stored path.
 COLS = os.environ.get("LATENT_COLS") == "1"
+_COLS_FOUND: dict = {}
 
 
 # The library's order for the product over a chunk's rows is known for full chunks of 2,048 rows
@@ -209,13 +295,63 @@ def rz_split(rows: int) -> int:
     return rows // 2
 
 
+def _target_blocks() -> int:
+    """The number of blocks PyTorch's reductions aim to fill the GPU with (``Reduce.cuh``:
+    multiprocessors x blocks of 512 threads each can hold)."""
+    p = torch.cuda.get_device_properties(torch.cuda.current_device())
+    return p.multi_processor_count * (p.max_threads_per_multi_processor // 512)
+
+
 def applies(rows: int, K: int) -> bool:
-    """Whether PyTorch's row sum takes the configuration transcribed here for this shape."""
-    return K >= 8161 and rows >= 16 and K < 130_000
+    """Whether PyTorch's row sum takes the configuration transcribed here for this shape.
+
+    From 130,561 views each thread has at least 256 values to add, and PyTorch would split a row
+    across blocks (a different order) if there were no more rows than its target number of blocks;
+    with more rows than that it keeps one block a row, as here (checked bit for bit at the main
+    worlds' 122,902 and 241,205 views: ``loglik_rows_exact.py``)."""
+    if K < 8161 or rows < 16:
+        return False
+    return K < 130_561 or rows > _target_blocks()
 
 
 def _finite_or_zero(m: torch.Tensor) -> torch.Tensor:
     return m.masked_fill(m.abs() == float("inf"), 0)
+
+
+COLS2 = os.environ.get("LATENT_COLS2", "1") == "1"  # the spread-out column pass, where it applies
+
+
+def _cols(k, X, hs, m2h, logp, lse_t, zc, rows, K, split, BH):
+    csum = torch.empty(K, device=X.device)
+    rz = torch.empty(K, 64, device=X.device)
+    lse = lse_t.reshape(-1).contiguous()
+    if COLS2 and (split == rows or split % (4 * BH) == 0):
+        k[f"cols2_{BH}"](
+            grid=((K + 31) // 32, 1, 1),
+            block=(32, 4, 1),
+            args=[X, hs, m2h, logp, lse, zc.contiguous(), csum, rz, rows, K, split],
+        )
+        return csum, rz
+    k["cols"](
+        grid=((K + 127) // 128, 1, 1),
+        block=(128, 1, 1),
+        args=[X, hs, m2h, logp, lse, zc.contiguous(), csum, rz, rows, K, split, BH],
+    )
+    return csum, rz
+
+
+def _cols_config(k, X, hs, hsq, m2h, logp, lse_t, zc, rows, K):
+    """The column pass's configuration (product split, warps of the column sum) that gives this
+    chunk's column sums and products bit for bit as the stored path does, or None."""
+    r = k["r"](X, hsq, m2h[None], logp[None], lse_t)
+    want_s, want_z = r.sum(0), r.T @ zc
+    del r
+    for split in (rows, rows // 2):
+        for BH in (16, 8, 4):
+            cs, rz = _cols(k, X, hs, m2h, logp, lse_t, zc, rows, K, split, BH)
+            if torch.equal(cs, want_s) and torch.equal(rz, want_z):
+                return split, BH
+    return None
 
 
 def loglik_rows(z, views, logp, g, chunk: int):
@@ -264,26 +400,14 @@ def loglik_rows(z, views, logp, g, chunk: int):
         ll = s_lp.log_().add_(m_lp[:, 0])
         lse_t = s_t[:, None].log_().add_(m_t)
         total = total + ll.sum().double()
-        if COLS and zc.shape[1] == 64 and rows == FULL_CHUNK:
-            csum = torch.empty(K, device=z.device)
-            rz = torch.empty(K, 64, device=z.device)
-            k["cols"](
-                grid=((K + 127) // 128, 1, 1),
-                block=(128, 1, 1),
-                args=[
-                    X,
-                    hs,
-                    m2h,
-                    logp,
-                    lse_t.reshape(-1).contiguous(),
-                    zc.contiguous(),
-                    csum,
-                    rz,
-                    rows,
-                    K,
-                    rz_split(rows),
-                ],
-            )
+        conf = None
+        if COLS and zc.shape[1] == 64 and rows >= 256:
+            key = (rows, K)
+            if key not in _COLS_FOUND:
+                _COLS_FOUND[key] = _cols_config(k, X, hs, hsq, m2h, logp, lse_t, zc, rows, K)
+            conf = _COLS_FOUND[key]
+        if conf is not None:
+            csum, rz = _cols(k, X, hs, m2h, logp, lse_t, zc, rows, K, *conf)
             R_sum += csum
             RZ += rz
         else:

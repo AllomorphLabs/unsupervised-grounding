@@ -154,6 +154,15 @@ class DecipherConfig:
     split_looks: bool = False
     split_rounds: int = 1
     split_orders: int = 1  # orders of the weak facts to try, keeping the likeliest (entry 74)
+    # The split step's cost grows with the number of distinct unit views, about five times larger
+    # on the main worlds than on the pilot (entry 124). Method options, not in any frozen config:
+    # ``split_views`` > 0 keeps only that many of the commonest views (renormalised) for the
+    # split step; ``split_summary_step`` > 1 uses every so-many-th summary.
+    split_views: int = 0
+    split_summary_step: int = 1
+    # With ``split_views``: the views kept are drawn by their prior, without replacement, from a
+    # fixed seed, rather than taking the commonest (so rare states keep some representatives).
+    split_views_sample: bool = False
     # Also restart one thing's appearances together while both stay weak (entry 72).
     split_together: bool = False
     # Screening (0: off): the ``screen`` matchings closest by raw counts each get a short fit
@@ -364,35 +373,37 @@ def _gather_prefix(x: torch.Tensor, src: torch.Tensor, P: int, out: torch.Tensor
     """``out[:, ..., :P, :] = x[src, ..., :P, :]`` for a tensor laid out (rows, heads, positions,
     values) or (rows, positions, values), in one pass; ``out``'s later positions are left as they
     are (decision 32). A copy, so exact."""
-    if "k" not in _PREFIX:
-        _PREFIX["k"] = torch.cuda._compile_kernel(
-            r"""
-extern "C" __global__ void gather_prefix(const float4* __restrict__ x, float4* __restrict__ out,
-                                         const long long* __restrict__ src, long long n,
-                                         int H, int T, int P, int D4) {
-    // One 16-byte piece a thread: each (row, head) block's first P positions are contiguous.
-    long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n) return;
-    const int e = i % (P * D4);
-    const long long rh = i / (P * D4);
-    const int h = rh % H;
-    const long long r = rh / H;
-    const long long s = src[r];
-    out[(r * H + h) * T * D4 + e] = x[(s * H + h) * T * D4 + e];
-}
-""",
-            "gather_prefix",
-        )
     shp = x.shape
     R, D = shp[0], shp[-1]
     T = shp[-2]
     H = shp[1] if x.dim() == 4 else 1
-    n = R * H * P * (D // 4)  # D is a multiple of 4 (cache rows of 32, frames of 240)
+    vec = 4 if D % 4 == 0 else 2 if D % 2 == 0 else 1  # the widest piece that divides a row
+    if vec not in _PREFIX:
+        t = {4: "float4", 2: "float2", 1: "float"}[vec]
+        _PREFIX[vec] = torch.cuda._compile_kernel(
+            r"""
+extern "C" __global__ void gather_prefix(const VT* __restrict__ x, VT* __restrict__ out,
+                                         const long long* __restrict__ src, long long n,
+                                         int H, int T, int P, int DV) {
+    // One piece a thread: each (row, head) block's first P positions are contiguous.
+    long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    const int e = i % (P * DV);
+    const long long rh = i / (P * DV);
+    const int h = rh % H;
+    const long long r = rh / H;
+    const long long s = src[r];
+    out[(r * H + h) * T * DV + e] = x[(s * H + h) * T * DV + e];
+}
+""".replace("VT", t),
+            "gather_prefix",
+        )
+    n = R * H * P * (D // vec)
     if n:
-        _PREFIX["k"](
+        _PREFIX[vec](
             grid=((n + 255) // 256, 1, 1),
             block=(256, 1, 1),
-            args=[x, out, src.contiguous(), n, H, T, P, D // 4],
+            args=[x, out, src.contiguous(), n, H, T, P, D // vec],
         )
     return out
 
@@ -951,7 +962,27 @@ class Fit:
     # -- the particle filter -----------------------------------------------------------------------
     @torch.no_grad()
     def filter(self, b: Batch, gen: torch.Generator, use_summary: bool = True):
-        """Per-episode log-likelihood, and each particle's frame and move flag per sentence."""
+        """Per-episode log-likelihood, and each particle's frame and move flag per sentence.
+
+        The speed options whose numbers depend on how many rows the library's calls have (the
+        sampler kernel, shared context projections, the edit pass's kernel, deduplication) were
+        checked bit for bit on full batches only, and the library picks its kernels, and so its
+        orders of summation, by row count (``sampler_shape_exact.py``): a batch with fewer
+        episodes than ``cfg.batch`` runs without them (decision 32)."""
+        full = b.real.shape[1] == self.D.cfg.batch
+        fm = self.D.fm
+        saved = {k: getattr(fm, k) for k in ("sampler_kernel", "share_context") if hasattr(fm, k)}
+        if not full:
+            for k in saved:
+                setattr(fm, k, False)
+        try:
+            return self._filter(b, gen, use_summary, full)
+        finally:
+            for k, v in saved.items():
+                setattr(fm, k, v)
+
+    @torch.no_grad()
+    def _filter(self, b: Batch, gen: torch.Generator, use_summary: bool, full: bool):
         D, cfg, dev = self.D, self.D.cfg, self.D.dev
         tok, real = b.tok, b.real
         Tm, Be = real.shape
@@ -1014,12 +1045,7 @@ class Fit:
         # GROUNDING_PREFIX=1, off until checked bit for bit). ``pw``: every particle's written
         # positions are below it, known without waiting for the GPU.
         prefix_on = os.environ.get("GROUNDING_PREFIX") == "1" and hist.is_cuda and inc
-        # (16-byte copies: frames and the cache's rows must be multiples of 4 values)
-        prefix_on = (
-            prefix_on
-            and d % 4 == 0
-            and D.fm.backbone.cfg.width % (4 * D.fm.backbone.cfg.heads) == 0
-        )
+
         pw = 1
         upto = None
         if inc:
@@ -1047,12 +1073,12 @@ class Fit:
         # their state is done once per distinct particle and copied (GROUNDING_DEDUPE=1; off until
         # checked bit for bit). ``pid``: equal labels mean identical state; a particle that moves,
         # or draws a start frame, gets a label of its own.
-        dedupe = os.environ.get("GROUNDING_DEDUPE") == "1"
+        dedupe = os.environ.get("GROUNDING_DEDUPE") == "1" and full
         pid = ar.clone()
         # The edit proposals' frame-model pass by our own kernel, whose sums don't depend on the
         # number of rows, so with ``dedupe`` it runs once per distinct particle
         # (GROUNDING_LOGNEXT_KERNEL=1; models.lognext_kernel; off until checked bit for bit).
-        lognext_on = os.environ.get("GROUNDING_LOGNEXT_KERNEL") == "1" and hist.is_cuda
+        lognext_on = os.environ.get("GROUNDING_LOGNEXT_KERNEL") == "1" and hist.is_cuda and full
         if lognext_on:
             from grounding.models import lognext_kernel
 
@@ -1068,10 +1094,19 @@ class Fit:
         # recorded as a CUDA graph and replayed (``_StepGraphs``): ``t`` is then a GPU tensor,
         # and its reads and writes become indexed copies of the same values.
         KEYS = ("hist", "L", "traj", "moved_t", "h", "last_prev", "u_last", "alpha0", "ll", "pid")
+        pre = None  # the next step's distinct particles, if already found
+
+        def distinct(pid):
+            _, inv = torch.unique(pid, return_inverse=True)
+            rep = torch.full((int(inv.max()) + 1,), R, device=dev).scatter_reduce(
+                0, inv, ar, "amin"
+            )
+            return inv, rep
+
         pos_t = torch.arange(Tm, device=dev)
 
         def body(S, t, any_un):
-            nonlocal cache, pw, upto, spare, hist2
+            nonlocal cache, pw, upto, spare, hist2, pre
             hist, L, traj, moved_t, h, last_prev, u_last, alpha0, ll, pid = (S[k] for k in KEYS)
             if isinstance(t, int):
                 tok_t, real_t = tok[t], real[t]
@@ -1105,10 +1140,14 @@ class Fit:
             cur = hist[:, 1].clone() if two else hist[ar, L - 1]
             if dedupe:
                 # One representative row per distinct particle (the lowest), and each row's.
-                _, inv = torch.unique(pid, return_inverse=True)
-                rep = torch.full((int(inv.max()) + 1,), R, device=dev).scatter_reduce(
-                    0, inv, ar, "amin"
-                )
+                # Usually found at the end of the step before, where the CPU already waits for the
+                # GPU, so that finding them (two waits) doesn't hold up the sampler (the same
+                # values: no random draws, and ``pid`` unchanged since unless a particle started).
+                if pre is None or any_un:
+                    inv, rep = distinct(pid)
+                else:
+                    inv, rep = pre
+                pre = None
             # The candidates first: the sampler is the step's longest GPU job, and the many small
             # ones below (which draw no random numbers) are queued while it runs (decision 32).
             cand = sample_next(h, gen, repeat=M, live=rt)
@@ -1186,8 +1225,8 @@ class Fit:
                     E, okE = Eu[inv], okEu[inv]
                     Ef = E.reshape(R * ne, d)
                     u_E = u_Eu.reshape(U, ne, -1)[inv].reshape(R * ne, -1)
-                    if lognext_on:
-                        lg = lognext_kernel.logits(D.fm, h[rep], Efu)
+                    if lognext_on and lognext_kernel.verified(D.fm, R * ne):
+                        lg = lognext_kernel.logits(D.fm, h[rep], Efu, R * ne)
                         lg = lg.reshape(U, ne, d)[inv].reshape(R * ne, d)
                         lpE = lognext_kernel.log_prob(lg, Ef).reshape(R, ne)
                     else:
@@ -1198,8 +1237,8 @@ class Fit:
                     E, okE = D.edits(cur)  # R x ne x d, R x ne
                     ne = E.shape[1]
                     Ef = E.reshape(R * ne, d)
-                    if lognext_on:
-                        lg = lognext_kernel.logits(D.fm, h, Ef)
+                    if lognext_on and lognext_kernel.verified(D.fm, R * ne):
+                        lg = lognext_kernel.logits(D.fm, h, Ef, R * ne)
                         lpE = lognext_kernel.log_prob(lg, Ef).reshape(R, ne)
                     else:
                         lpE = (log_prob_next or D.fm.log_prob_next)(
@@ -1327,6 +1366,8 @@ class Fit:
                 if prefix_on:
                     pw = int(lmax)  # computed before the wait above, so no further wait
                     upto = pw
+                if dedupe:  # for the next step (see above), now the GPU has caught up
+                    pre = distinct(pid)
                 if len(idx):
                     p_ = L[idx] - 1
                     h[idx] = D.fm.context_at(cache, hist[idx, p_], p_, idx, upto=upto)
@@ -1355,10 +1396,15 @@ class Fit:
         sg = step_graphs
         # Recorded steps only on the paths that never wait for the GPU within a step.
         sg = sg if (sg is not None and not inc and not dedupe and not lognext_on) else None
+        any_un = True
         for t in range(1, Tm):
             if not any_real[t]:
                 continue
-            any_un = bool((S["L"] == 1).any())  # one wait for the GPU per step
+            # One wait for the GPU per step, until every particle has started: a started
+            # particle's L only grows, and resampling copies started particles, so from then on
+            # none is unstarted (the same answer, without the wait).
+            if any_un:
+                any_un = bool((S["L"] == 1).any())
             S = sg.step(body, S, t, any_un) if sg is not None else body(S, t, any_un)
         ll, traj, moved_t = S["ll"], S["traj"], S["moved_t"]
         if packed:  # back to one byte per value
@@ -1585,6 +1631,17 @@ class Fit:
         # The rarest unit views (0.1% of frames) are dropped for speed, as in entries 70-74.
         views, prior = prune(*D.unit_prior())
         cfg = D.cfg
+        if cfg.split_views and len(views) > cfg.split_views:
+            if cfg.split_views_sample:
+                gen = torch.Generator(device=prior.device).manual_seed(cfg.seed)
+                keep = torch.multinomial(prior, cfg.split_views, replacement=False, generator=gen)
+                keep = torch.sort(keep).values  # (commonest first, as ``prune`` orders them)
+            else:  # ``prune`` returns the views commonest first
+                keep = torch.arange(cfg.split_views, device=prior.device)
+            views, prior = views[keep], prior[keep]
+            prior = prior / prior.sum()
+        if cfg.split_summary_step > 1:
+            z = z[:: cfg.split_summary_step]
         together = None
         if cfg.split_together:
             # One thing's appearances exclude each other, so their effects may only be placed

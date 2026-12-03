@@ -50,8 +50,8 @@ SRC_GRID = (
     (
         r"""
 #define H 1024
-#define D 240
-#define SPLIT 120
+#define D FRAME_D
+#define XW ((D + 31) / 32)  // 32-bit words of a row's drawn values
 #define RPB """
         + str(RPB)
         + r"""
@@ -60,7 +60,7 @@ SRC_GRID = (
 // The output row by lane: lane g's terms k = 8 (64 h + i) + g at g * 136 + h * 68 + i.
 #define WOT(k) (((k) & 7) * 136 + (((k) >> 9) & 1) * 68 + (((k) >> 3) & 63))
 #define WOSZ 1088
-#define OFF2 (5 * D)
+#define OFF2 ((5 * D + 3) / 4 * 4)  // (16-byte aligned)
 #define OFFO (OFF2 + 5 * S2)
 #define OFFC (OFFO + WOSZ)
 #define NCX 12
@@ -90,9 +90,16 @@ __device__ __forceinline__ void cpa(float* dst, const float* src) {
         const int na_ = nut[2 * (vn)], nb_ = nut[2 * (vn) + 1];                               \
         float* buf_ = sm + (b) * BUF;                                                         \
         const int* gu = gt + (vn) * 10;                                                       \
-        for (int e = tid; e < na_ * (D / 4); e += NT) {                                       \
-            int c = e / (D / 4), k = 4 * (e - c * (D / 4));                                   \
-            cpa16(buf_ + c * D + k, W1 + (long)gu[c] * D + k);                                \
+        if (D % 4 == 0) {                                                                     \
+            for (int e = tid; e < na_ * (D / 4); e += NT) {                                   \
+                int c = e / (D / 4), k = 4 * (e - c * (D / 4));                               \
+                cpa16(buf_ + c * D + k, W1 + (long)gu[c] * D + k);                            \
+            }                                                                                 \
+        } else {  /* (rows of D floats not 16-byte aligned: one float a copy) */              \
+            for (int e = tid; e < na_ * D; e += NT) {                                         \
+                int c = e / D, k = e - c * D;                                                 \
+                cpa(buf_ + c * D + k, W1 + (long)gu[c] * D + k);                              \
+            }                                                                                 \
         }                                                                                     \
         for (int e = tid; e < nb_ * (H / 4); e += NT) {                                       \
             int c = e >> 8, k = 4 * (e & 255);                                                \
@@ -131,11 +138,11 @@ extern "C" __global__ void __launch_bounds__(NT, 1) sample_grid(
     const int* __restrict__ PERM, const int* __restrict__ LIVE,     // slot -> row; per row
     float* __restrict__ XT,                                         // values x n
     float* __restrict__ A1out, float* __restrict__ A2out,           // rows x H (debug)
-    int n, int use_live, int debug, int write_dead)
+    int n, int use_live, int debug, int write_dead, int SPLIT)
 {
     extern __shared__ float sm[];                  // two staging buffers, then the tables
-    unsigned* xbs = (unsigned*)(sm + 2 * BUF);     // RPB x 8: each row's values drawn so far
-    int* gt = (int*)(xbs + RPB * 8);               // D x 10: each value's new units, both layers
+    unsigned* xbs = (unsigned*)(sm + 2 * BUF);     // RPB x XW: each row's values drawn so far
+    int* gt = (int*)(xbs + RPB * XW);              // D x 10: each value's new units, both layers
     int* nut = gt + D * 10;                        // D x 2: how many
     int* rows = nut + D * 2;                       // RPB: the block's rows
     const int tid = threadIdx.x, j = tid & 15, r = tid >> 4;
@@ -148,7 +155,7 @@ extern "C" __global__ void __launch_bounds__(NT, 1) sample_grid(
     }
     for (int e = tid; e < D * 2; e += NT) nut[e] = NU[e];
     if (j == 0) rows[r] = row;
-    if (j < 8) xbs[r * 8 + j] = 0u;
+    for (int i = j; i < XW; i += 16) xbs[r * XW + i] = 0u;
     const int g1 = j >> 2, s1 = j & 3, g2 = j >> 1, h2 = j & 1;
     float A1[64], A2[64];
     #pragma unroll
@@ -177,7 +184,7 @@ extern "C" __global__ void __launch_bounds__(NT, 1) sample_grid(
                 const int k0 = hf ? SPLIT : 0, k1 = hf ? v : min(v, SPLIT);
                 const float* w = W1s + c * D;
                 for (int wd = k0 >> 5; wd * 32 < k1; ++wd) {
-                    unsigned bits = xbs[r * 8 + wd];
+                    unsigned bits = xbs[r * XW + wd];
                     while (bits) {
                         int b = __ffs(bits) - 1;
                         bits &= bits - 1;
@@ -283,7 +290,7 @@ extern "C" __global__ void __launch_bounds__(NT, 1) sample_grid(
             const float l = ((m + W1s[OFFB + 10]) + CX[10]);
             const bool x = CX[11] < 1.0f / (1.0f + expf(-l));
             if (j == 0 && alive) {
-                if (x) xbs[r * 8 + (v >> 5)] |= 1u << (v & 31);
+                if (x) xbs[r * XW + (v >> 5)] |= 1u << (v & 31);
                 XT[(long)v * n + row] = x ? 1.0f : 0.0f;
             } else if (write_dead && j == 0 && row >= 0) {
                 XT[(long)v * n + row] = 0.0f;
@@ -308,18 +315,26 @@ extern "C" __global__ void __launch_bounds__(NT, 1) sample_grid(
 )
 
 _KERNEL: dict = {}
-BUF = 5 * 240 + 5 * 1028 + 1088 + RPB * 12 + 12
-BUF += -BUF % 4
-SMEM = (2 * BUF + RPB * 8 + 240 * 12 + RPB) * 4  # staging buffers and tables, in bytes
 
 
-def _kernel():
-    """The grid kernel, compiled on first use."""
-    if "k" not in _KERNEL:
-        k = torch.cuda._compile_kernel(SRC_GRID, "sample_grid", nvcc_options=["--fmad=false"])
-        k.set_shared_memory_config(SMEM)
-        _KERNEL["k"] = k
-    return _KERNEL["k"]
+def _smem(d: int) -> int:
+    """The grid kernel's shared memory for frames of ``d`` values, in bytes."""
+    off2 = (5 * d + 3) // 4 * 4
+    buf = off2 + 5 * 1028 + 1088 + RPB * 12 + 12
+    buf += -buf % 4
+    return (2 * buf + RPB * ((d + 31) // 32) + d * 12 + RPB) * 4
+
+
+def _kernel(d: int = 240):
+    """The grid-sized kernel (1,024 hidden units) for frames of ``d`` values, compiled on first
+    use."""
+    key = ("grid", d)
+    if key not in _KERNEL:
+        src = SRC_GRID.replace("FRAME_D", str(d))
+        k = torch.cuda._compile_kernel(src, "sample_grid", nvcc_options=["--fmad=false"])
+        k.set_shared_memory_config(_smem(d))
+        _KERNEL[key] = k
+    return _KERNEL[key]
 
 
 def plan_counts(kp) -> torch.Tensor:
@@ -347,17 +362,20 @@ def launch(kp, NU, C1T, C2T, COT, U, XT, live=None, A1=None, A2=None, write_dead
         C1T, C2T, COT, U, kp["G1"], kp["G2"], NU, PERM, L, XT,
         A1 if debug else XT, A2 if debug else XT, n, use, int(debug), int(write_dead),
     ]  # fmt: skip
-    if d == 240:
-        _kernel()(
-            grid=((n + RPB - 1) // RPB, 1, 1), block=(RPB * 16, 1, 1), args=args, shared_mem=SMEM
+    if kp["W2"].shape[0] == 1024:
+        _kernel(d)(
+            grid=((n + RPB - 1) // RPB, 1, 1),
+            block=(RPB * 16, 1, 1),
+            args=args + [kp["split"]],
+            shared_mem=_smem(d),
         )
     else:
-        _state_kernel()(grid=((n + 15) // 16, 1, 1), block=(256, 1, 1), args=args)
+        _state_kernel(d)(grid=((n + 15) // 16, 1, 1), block=(256, 1, 1), args=args)
 
 
 SRC_STATE = r"""
 #define HS 256
-#define DS 45
+#define DS FRAME_D
 #define FULL 0xffffffffu
 
 __device__ __forceinline__ float gelu(float s) {
@@ -495,6 +513,8 @@ extern "C" __global__ void __launch_bounds__(256) sample_state(
 ORDERS = {
     (240, 1024): (120, False, 8),  # grid video, pilot-derived worlds
     (45, 256): (45, True, 16),  # state vectors, pilot-derived worlds
+    (270, 1024): (135, False, 8),  # grid video, main worlds (checked: sampler_kernel_exact.py)
+    (56, 256): (56, True, 16),  # state vectors, main worlds (checked: sampler_kernel_exact.py)
 }
 
 
@@ -533,23 +553,30 @@ def kernel_plan(fm) -> dict:
         "BO": j.out.bias.contiguous(),
         "G1": G1.to(dev),
         "G2": G2.to(dev),
+        "split": ORDERS[(d, j.l1.weight.shape[0])][0],  # the first layer's split point
     }
     fm._kplan = (version, kp)
     return kp
 
 
-def _state_kernel():
-    """The state-vector kernel, compiled on first use."""
-    if "s" not in _KERNEL:
-        _KERNEL["s"] = torch.cuda._compile_kernel(
-            SRC_STATE, "sample_state", nvcc_options=["--fmad=false"]
+def _state_kernel(d: int = 45):
+    """The state-vector-sized kernel (256 hidden units) for frames of ``d`` values (at most 64),
+    compiled on first use."""
+    key = ("state", d)
+    if key not in _KERNEL:
+        src = SRC_STATE.replace("FRAME_D", str(d))
+        _KERNEL[key] = torch.cuda._compile_kernel(
+            src, "sample_state", nvcc_options=["--fmad=false"]
         )
-    return _KERNEL["s"]
+    return _KERNEL[key]
 
 
 def compile_for(fm) -> None:
     """Compile this model's kernel (before recording a CUDA graph)."""
-    _kernel() if fm.frame_size == 240 else _state_kernel()
+    if fm.joint.l1.weight.shape[0] == 1024:
+        _kernel(fm.frame_size)
+    else:
+        _state_kernel(fm.frame_size)
 
 
 @torch.no_grad()
@@ -563,8 +590,8 @@ def sample_kernel(fm, h: torch.Tensor, generator, repeat: int = 1, debug: bool =
     dev = h.device
     C1T, C2T, COT = c1.T.contiguous(), c2.T.contiguous(), co.T.contiguous()
     U = torch.empty(d, n, device=dev)
-    for v in range(d):  # one call per value, as the plain sampler draws
-        U[v] = torch.rand(n, device=dev, generator=generator)
+    for v in range(d):  # one call per value, as the plain sampler draws (into place: no copy)
+        U[v].uniform_(generator=generator)
     lr = None if live is None else live.repeat_interleave(repeat, 0)
     XT = torch.empty(d, n, device=dev)
     A1 = torch.zeros(n, H, device=dev) if debug else None

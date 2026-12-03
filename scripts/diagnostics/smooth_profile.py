@@ -5,7 +5,11 @@ variant, after iteration 8, as ``filter_options_exact.py``) or the co-occurrence
 matching), runs one filter pass over the fit episodes, then times ``exact_frames`` on its paths,
 and lists the GPU kernels taking most time. GPU.
 
-    uv run python scripts/diagnostics/smooth_profile.py [neural|control] [episodes]
+    uv run python scripts/diagnostics/smooth_profile.py [neural|control|fresh] [episodes] [pair]
+
+``fresh``: the neural fit for any pair without a language model or checkpoint (no summaries; a
+fresh fit for the first matching, edit proposals on, as ``filter_any_exact.py``): for the main
+worlds' shapes before their language models exist.
 """
 
 import json
@@ -33,15 +37,21 @@ from grounding.runs.record import read_record
 kind = sys.argv[1] if len(sys.argv) > 1 else "neural"
 episodes = int(sys.argv[2]) if len(sys.argv) > 2 else 256
 R = Path(__file__).resolve().parents[2]
-pair = R / "runs/pilot-grid-facts/pair-001"
-if kind == "neural":
+pair = Path(sys.argv[3]) if len(sys.argv) > 3 else R / "runs/pilot-grid-facts/pair-001"
+if kind == "fresh":
+    cfg = replace(
+        DecipherConfig.from_yaml(R / "configs/grid-frozen-v2.yaml"),
+        edit_proposals=True,
+        edit_things="movers",
+    )
+elif kind == "neural":
     cfg = DecipherConfig.from_yaml(R / "configs/tuning/one-variant-edits.yaml")
 else:
     cfg = DecipherConfig.from_yaml(R / "configs/grid-frozen-v2-cooccurrence.yaml")
 cfg = replace(cfg, train_episodes=episodes, batch=min(cfg.batch, episodes))
 D = GridDecipherer(pair, cfg, "cuda")
 eps = sample(D.lang, read_record(pair / "data").seed, cfg)
-lm = None if kind == "control" else load_model(pair / "models" / cfg.lang_model, "cuda")
+lm = None if kind != "neural" else load_model(pair / "models" / cfg.lang_model, "cuda")
 batches = make_batches(D.lang, eps["fit"], cfg, lm, "cuda")
 if kind == "neural":
     standardise(batches)

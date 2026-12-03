@@ -30,21 +30,28 @@ __device__ __forceinline__ float gelu(float s) {
 // C[m, n] = sum_k A[m, k] * B[n, k] as one running fused multiply-add sum in order of k, then
 // (+ bias[n]); mode 1: gelu(that + X[m / ne, n]); mode 2: that + X[m / ne, n]. Tiles of 64 x 64
 // outputs, 16 inputs at a time; thread (ty, tx) holds rows ty*4.., columns tx*4.. of its tile.
-// KLO/KHI: per tile of 64 columns, the range of k with any non-zero weight.
+// KLO/KHI: per tile of 64 columns, the range of k with any non-zero weight. SPLIT > 0: the inputs
+// in parts of SPLIT (a multiple of 16), a running sum each, combined as
+// ((first + bias) + second) + ... (the library's split of a long sum at some shapes and row
+// counts; lognext_order_probe.py).
 extern "C" __global__ void seq_gemm(const float* __restrict__ A, const float* __restrict__ B,
                                     const float* __restrict__ bias,
                                     const int* __restrict__ KLO, const int* __restrict__ KHI,
                                     const float* __restrict__ X, int ne, int mode,
-                                    float* __restrict__ C, int M, int N, int K) {
+                                    float* __restrict__ C, int M, int N, int K, int SPLIT) {
     __shared__ float As[16][64 + 4];
     __shared__ float Bs[16][64 + 4];
     const int tx = threadIdx.x, ty = threadIdx.y, t = ty * 16 + tx;
     const int m0 = blockIdx.y * 64, n0 = blockIdx.x * 64;
-    float acc[4][4];
+    float acc[4][4], r[4][4];
+    const int klo = KLO[blockIdx.x] & ~15, khi = KHI[blockIdx.x];
+    const int parts = SPLIT ? (K + SPLIT - 1) / SPLIT : 1;
+    for (int part = 0; part < parts; ++part) {
     for (int i = 0; i < 4; ++i)
         for (int j = 0; j < 4; ++j) acc[i][j] = 0.0f;
-    const int klo = KLO[blockIdx.x] & ~15, khi = KHI[blockIdx.x];
-    for (int k0 = klo; k0 < khi; k0 += 16) {
+    const int ka = SPLIT ? max(klo, part * SPLIT) : klo;
+    const int kb = SPLIT ? min(khi, (part + 1) * SPLIT) : khi;
+    for (int k0 = ka; k0 < kb; k0 += 16) {
         // 64 x 16 of each operand: thread t loads 4 of each (row t / 4, inputs (t % 4) * 4..)
         {
             int r = t >> 2, c = (t & 3) * 4;
@@ -66,13 +73,20 @@ extern "C" __global__ void seq_gemm(const float* __restrict__ A, const float* __
         }
         __syncthreads();
     }
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j) {
+            int n = n0 + tx * 4 + j;
+            float bn = n < N ? bias[n] : 0.0f;
+            r[i][j] = part == 0 ? acc[i][j] + bn : r[i][j] + acc[i][j];
+        }
+    }
     for (int i = 0; i < 4; ++i) {
         int m = m0 + ty * 4 + i;
         if (m >= M) continue;
         for (int j = 0; j < 4; ++j) {
             int n = n0 + tx * 4 + j;
             if (n >= N) continue;
-            float s = acc[i][j] + bias[n];
+            float s = r[i][j];
             if (mode) s = s + X[(long)(m / ne) * N + n];
             if (mode == 1) s = gelu(s);
             C[(long)m * N + n] = s;
@@ -107,10 +121,31 @@ def _ranges(W: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     )
 
 
-def plan(fm) -> dict:
+# Where the library splits a layer's sum, by (frame values, hidden units, rows of its call): the
+# layer and the width of each part, found by lognext_order_probe.py at a full filter batch's rows
+# (2,048 particles x 7 or 4 edited frames; the frozen grid config's edits give 4).
+SPLITS = {
+    (270, 1024, 14336): {"out": 512},
+    (240, 1024, 8192): {"l2": 512, "out": 512},
+    (270, 1024, 8192): {"l2": 512, "out": 256},
+}
+# The (frame values, hidden units, rows of the library's call) at which this kernel was checked bit
+# for bit against the library (lognext_kernel_exact.py). The library picks its kernels, and so its
+# orders, by shape and row count; anything else uses the library itself.
+VERIFIED = {(240, 1024, 14336), (270, 1024, 14336), (240, 1024, 8192), (270, 1024, 8192)}
+
+
+def verified(fm, rows: int) -> bool:
+    """Whether the kernel reproduces the library's call of ``rows`` rows for this model."""
+    return (fm.frame_size, fm.joint.l1.weight.shape[0], rows) in VERIFIED
+
+
+def plan(fm, rows: int) -> dict:
     """The joint head's weights as the library uses them (masked weights as ``weight * mask``),
-    with each layer's input ranges; made once per model."""
-    p = getattr(fm, "_lognext_plan", None)
+    with each layer's input ranges and its split for a library call of ``rows`` rows; made once
+    per model and row count."""
+    plans = fm.__dict__.setdefault("_lognext_plans", {})
+    p = plans.get(rows)
     if p is None:
         j = fm.joint
         p = {}
@@ -120,12 +155,14 @@ def plan(fm) -> dict:
         for name, lin in (("l1", j.l1), ("l2", j.l2), ("out", j.out)):
             W = (lin.weight * lin.mask).detach().contiguous()
             p[name] = (W, lin.bias.detach().contiguous(), *_ranges(W))
-        fm._lognext_plan = p
+        splits = SPLITS.get((fm.frame_size, j.l1.weight.shape[0], rows), {})
+        p = {k: (*v, splits.get(k, 0)) for k, v in p.items()}
+        plans[rows] = p
     return p
 
 
 def _gemm(A, layer, X=None, ne=1, mode=0):
-    W, b, lo, hi = layer
+    W, b, lo, hi, split = layer
     M, K = A.shape
     N = W.shape[0]
     C = torch.empty(M, N, device=A.device)
@@ -134,17 +171,18 @@ def _gemm(A, layer, X=None, ne=1, mode=0):
     _kernel()(
         grid=((N + 63) // 64, (M + 63) // 64, 1),
         block=(16, 16, 1),
-        args=[A.contiguous(), W, b, lo, hi, X if X is not None else b, ne, mode, C, M, N, K],
+        args=[A.contiguous(), W, b, lo, hi, X if X is not None else b, ne, mode, C, M, N, K, split],
     )
     return C
 
 
 @torch.no_grad()
-def logits(fm, h: torch.Tensor, nxt: torch.Tensor) -> torch.Tensor:
+def logits(fm, h: torch.Tensor, nxt: torch.Tensor, rows: int) -> torch.Tensor:
     """``fm.next_logits(h.repeat_interleave(ne, 0), nxt)`` for ``ne = len(nxt) // len(h)``: the
-    contexts' projections once per row of ``h``, the masked layers once per row of ``nxt``."""
-    p = plan(fm)
+    contexts' projections once per row of ``h``, the masked layers once per row of ``nxt``, each
+    summed in the order of the library's call of ``rows`` rows (the reference: the whole batch)."""
     ne = len(nxt) // max(len(h), 1)
+    p = plan(fm, rows)
     h = h.contiguous()
     c1, c2, co = (_gemm(h, p[k]) for k in ("c1", "c2", "co"))
     a1 = _gemm(nxt, p["l1"], c1, ne, 1)

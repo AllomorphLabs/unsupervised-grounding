@@ -13,7 +13,7 @@ real split step's sizes (2,048 x 23,183 responsibilities, 64 summary dimensions)
 
 GPU only; seconds.
 
-    uv run python scripts/diagnostics/split_order_probe.py
+    uv run python scripts/diagnostics/split_order_probe.py [rows] [views]
 """
 
 import itertools
@@ -84,7 +84,7 @@ colsum = torch.cuda._compile_kernel(SRC, "colsum")
 hyp = torch.cuda._compile_kernel(SRC, "hyp")
 gen = torch.Generator(device="cuda").manual_seed(0)
 rows = int(sys.argv[1]) if len(sys.argv) > 1 else 2048  # a chunk's rows (the last is shorter)
-K, D = 23183, 64
+K, D = (int(sys.argv[2]) if len(sys.argv) > 2 else 23183), 64  # views (main grid: 122902)
 t = torch.randn(rows, K, device="cuda", generator=gen) * 3
 r = torch.softmax(t, 1)  # responsibilities: rows sum to 1
 zc = torch.randn(rows, D, device="cuda", generator=gen)

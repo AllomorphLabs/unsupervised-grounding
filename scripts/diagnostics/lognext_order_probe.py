@@ -27,7 +27,7 @@ fm = load_model(pair / "models/obs-joint", "cuda")
 fm.eval()
 j = fm.joint
 d, width = fm.frame_size, fm.embed.weight.shape[0]
-M = 6144 * 10  # particles x edits, as a filter step
+M = int(sys.argv[2]) if len(sys.argv) > 2 else 2048 * 7  # particles x edits, as a filter batch
 gen = torch.Generator(device="cuda").manual_seed(0)
 h = torch.randn(M, width, device="cuda", generator=gen)
 nxt = (torch.rand(M, d, device="cuda", generator=gen) < 0.05).float()
@@ -48,6 +48,18 @@ extern "C" __global__ void hyp(const float* __restrict__ A, const float* __restr
         g[s] = fma ? fmaf(a[k], b[k], g[s]) : __fadd_rn(g[s], __fmul_rn(a[k], b[k]));
     }
     float r;
+    if (comb == 3) {  // the bias into the first part, then the others in order (split-K epilogue)
+        r = g[0] + bias[c];
+        for (int s = 1; s < S; ++s) r = r + g[s];
+        C[i] = r;
+        return;
+    }
+    if (comb == 4) {  // the bias into the last part, then the others from the first
+        r = g[S - 1] + bias[c];
+        for (int s = 0; s < S - 1; ++s) r = r + g[s];
+        C[i] = r;
+        return;
+    }
     if (comb == 0) {
         for (int off = S / 2; off > 0; off /= 2)
             for (int s = 0; s < off; ++s) g[s] = g[s] + g[s + off];
@@ -86,7 +98,7 @@ for name, (X, W, b) in layers.items():
     A, B, want = X[:rows].contiguous(), W.contiguous(), Y[:rows]
     best = []
     for S, v, fma, comb in itertools.product(
-        (1, 2, 4, 8, 16, 32), (1, 2, 4, 8, 16, 32, 64, 128, 256, 512), (1, 0), (0, 1, 2)
+        (1, 2, 4, 8, 16, 32), (1, 2, 4, 8, 16, 32, 64, 128, 256, 512), (1, 0), (0, 1, 2, 3, 4)
     ):
         if S == 1 and comb:
             continue

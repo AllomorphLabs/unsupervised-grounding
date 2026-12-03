@@ -7,7 +7,9 @@ middle (as the frozen search's later variants), once with the switches off and o
 compares every iteration's log-likelihood and the learned state (every tensor). Later iterations
 draw frames never counted as sources, so this covers the counted frames' search for them. GPU.
 
-    uv run python scripts/diagnostics/cooccurrence_fit_exact.py [iterations]
+    uv run python scripts/diagnostics/cooccurrence_fit_exact.py [iterations] [pair]
+
+``pair``: another pair (e.g. the rehearsal grid world, for the main worlds' shapes).
 """
 
 import hashlib
@@ -23,7 +25,7 @@ from grounding.align.decipher import DecipherConfig, GridDecipherer, make_batche
 from grounding.runs.record import read_record
 
 R = Path(__file__).resolve().parents[2]
-pair = R / "runs/pilot-grid-facts/pair-001"
+pair = Path(sys.argv[2]) if len(sys.argv) > 2 else R / "runs/pilot-grid-facts/pair-001"
 its = int(sys.argv[1]) if len(sys.argv) > 1 else 8
 cfg = DecipherConfig.from_yaml(R / "configs/grid-frozen-v2-cooccurrence.yaml")
 cfg = replace(cfg, iterations=its, exact_objects_from=its // 2)

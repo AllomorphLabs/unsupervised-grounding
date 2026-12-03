@@ -3,7 +3,7 @@ bit for bit, at the filter's shape (6,144 particles x 10 edited frames), both ov
 computed for a subset of distinct particles then copied out? Prints the number of differing
 values and each path's time. GPU only; seconds.
 
-    uv run python scripts/diagnostics/lognext_kernel_exact.py [pair]
+    uv run python scripts/diagnostics/lognext_kernel_exact.py [pair] [particles] [edits]
 """
 
 import sys
@@ -20,7 +20,10 @@ pair = Path(sys.argv[1]) if len(sys.argv) > 1 else R_ / "runs/pilot-grid-facts/p
 fm = load_model(pair / "models/obs-joint", "cuda")
 fm.eval()
 d, width = fm.frame_size, fm.embed.weight.shape[0]
-R, ne = 6144, 10
+# Particles x edited frames, as a full filter batch: 64 episodes x 32 particles, and the world's
+# edits per particle (7 on the pilot and main grid worlds); the library's order depends on rows.
+R = int(sys.argv[2]) if len(sys.argv) > 2 else 2048
+ne = int(sys.argv[3]) if len(sys.argv) > 3 else 7
 gen = torch.Generator(device="cuda").manual_seed(0)
 bad = 0
 for trial in range(3):
@@ -33,7 +36,7 @@ for trial in range(3):
         want = fm.log_prob_next(h.repeat_interleave(ne, 0), nxt)
         torch.cuda.synchronize()
         t1 = time.perf_counter()
-        got_l = lk.logits(fm, h, nxt)
+        got_l = lk.logits(fm, h, nxt, R * ne)
         torch.cuda.synchronize()
         t2 = time.perf_counter()
         n1 = int((got_l != want_l).sum())
@@ -46,7 +49,7 @@ for trial in range(3):
         want2 = fm.log_prob_next(h2.repeat_interleave(ne, 0), nxt2)
         torch.cuda.synchronize()
         t3 = time.perf_counter()
-        lu = lk.logits(fm, hs, ns).reshape(U, ne, d)[src].reshape(R * ne, d)
+        lu = lk.logits(fm, hs, ns, R * ne).reshape(U, ne, d)[src].reshape(R * ne, d)
         got2 = lk.log_prob(lu, nxt2)
         torch.cuda.synchronize()
         t4 = time.perf_counter()
