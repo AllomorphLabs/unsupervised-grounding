@@ -423,6 +423,52 @@ class FrameModel(nn.Module):
             return self._sample_graph(h, generator, repeat, live)
         return self._sample_eager(h, generator, repeat, live)
 
+    @torch.no_grad()
+    def sample_next_speculative(
+        self,
+        h: torch.Tensor,
+        draft: torch.Tensor,
+        generator: torch.Generator | None = None,
+        repeat: int = 1,
+        live: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        """``sample_next`` by speculative sampling (a method option; decision 49): each frame
+        starts as ``draft`` (one per context, e.g. the particle's current frame), and in rounds one
+        parallel pass of the joint head gives every value's probability given the frame so far;
+        values are drawn from them in order, those equal to the draft accepted up to the first that
+        differs, which is set, and the rows that changed go round again from the next value. Every
+        value is drawn from its own conditional, so the frames have the plain sampler's
+        distribution; a frame needs one round more than its number of values that differ from the
+        draft (about 3 at the main grid's size). Not the same random draws as the plain sampler.
+
+        ``live``: per context, whether its frames will be used; the others are returned as the
+        draft, unsampled."""
+        j = self.joint
+        c1, c2, co = (x.repeat_interleave(repeat, 0) for x in (j.c1(h), j.c2(h), j.co(h)))
+        x = draft.repeat_interleave(repeat, 0).float().clone()
+        n, d = x.shape
+        pos = torch.zeros(n, dtype=torch.long, device=x.device)
+        cols = torch.arange(d, device=x.device)
+        active = torch.ones(n, dtype=torch.bool, device=x.device)
+        if live is not None:
+            active &= live.repeat_interleave(repeat, 0)
+        idx = torch.nonzero(active).flatten()
+        while len(idx):
+            xi = x[idx]
+            a1 = F.gelu(j.l1(xi) + c1[idx])
+            a2 = F.gelu(j.l2(a1) + c2[idx])
+            p = torch.sigmoid(j.out(a2) + co[idx])
+            s = (torch.rand(p.shape, device=p.device, generator=generator) < p).float()
+            diff = (s != xi) & (cols[None] >= pos[idx, None])
+            changed = diff.any(1)
+            first = torch.argmax(diff.to(torch.int8), 1)
+            rows = idx[changed]
+            f = first[changed]
+            x[rows, f] = s[changed, f]
+            pos[rows] = f + 1
+            idx = rows[pos[rows] < d]
+        return x
+
     def _contexts(self, h: torch.Tensor, repeat: int):
         """The joint head's three context projections, one row per sampled frame."""
         j = self.joint

@@ -16,7 +16,7 @@ select_episodes: 128
 score_episodes: 300
 batch: 64
 max_sentences: 100
-sentence_tokens: 6
+sentence_tokens: 0  # the longest sentence in the language stream (7 on every world so far)
 particles: 32
 candidates: 4
 iterations: 16

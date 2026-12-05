@@ -60,11 +60,42 @@ class DecipherConfig:
     lang_model: str = "lang-ps"  # folders under <pair>/models/
     frame_model: str = "obs-joint"
     train_episodes: int = 512  # language episodes for fitting
+    # Online EM (development): the fit episodes are cut into this many windows, each iteration
+    # filters one window in turn, and the tables' counts blend with the previous iteration's
+    # as memory * old + (1 - memory) * new. 1 and 0.0: the plain batch EM.
+    episode_windows: int = 1
+    # Annealed word evidence (development): the word emissions are raised to a power that rises
+    # linearly from word_ramp_start to 1 over the first word_ramp iterations. 0: off.
+    word_ramp: int = 0
+    # The summary model is refitted only before this iteration (development); 0: always.
+    summary_until: int = 0
+    # The summary model's sums blended across refits, memory * old + (1 - memory) * new
+    # (development); 0.0: each refit stands alone.
+    summary_memory: float = 0.0
+    # Keep the split step's result only if the method's own fit doesn't fall (development).
+    split_guard: bool = False
+    # (development) The summaries' leftover after the summary model carries over between
+    # sentences: each sentence's summary is scored on z_t - rho z_{t-1} against
+    # mean(view_t) - rho mean(view_{t-1}), and the model refitted on the same differences
+    # (pre-whitening for first-order autocorrelated noise). 0.0: independent noise.
+    summary_ar: float = 0.0
+    # (development) In the update with recent_change, a sentence on which the path stepped to an
+    # identical frame counts as moved, as the filter weighs it ("nothing changed"); off: it is
+    # recounted as a stay, so E- and M-step differ for such sentences (found 4 Dec).
+    update_wait_moves: bool = False
+    # Particle Gibbs (development): each fit batch's filter keeps one reference path per episode
+    # from the previous pass (conditional SMC), with ancestor sampling among the particles whose
+    # frame equals the reference's (exact for a Markov frame model, approximate otherwise).
+    particle_gibbs: bool = False
+    word_ramp_start: float = 1.0
+    count_memory: float = 0.0
     select_episodes: int = 128  # language episodes for choosing between finalists
     score_episodes: int = 300  # held-out language episodes decoded for scoring
     batch: int = 64  # episodes per particle-filter batch
     max_sentences: int = 100  # per episode
-    sentence_tokens: int = 6  # word positions per sentence
+    # word positions per sentence; 0: the language stream's longest sentence (``positions``), so
+    # no sentence is cut short (a fixed 6 cut the tense off the main worlds' 7-token sentences)
+    sentence_tokens: int = 6
     particles: int = 32
     candidates: int = 4  # next frames sampled per particle per sentence
     # Also weigh, exactly, every frame one appearance change or one disappearance away from each
@@ -170,6 +201,16 @@ class DecipherConfig:
     # EM's stopping tolerance in the split step (frozen: 1e-5); a trial is kept only if it gains
     # more than 1e-4 (decision 49).
     split_tolerance: float = 1e-5
+    # Particle filter resampling (development; frozen: multinomial at every step).
+    # ``resampling: systematic``: one uniform draw per episode and evenly spaced positions through
+    # the cumulative weights (lower variance). ``resample_ess`` > 0: particles carry weights across
+    # steps, and an episode is resampled only when its effective sample size falls below
+    # ``resample_ess`` x particles (keeps diversity between informative steps).
+    resampling: str = "multinomial"
+    resample_ess: float = 0.0
+    # The frame sampler by speculative sampling from each particle's current frame (development;
+    # FrameModel.sample_next_speculative): the same distribution of candidates, other draws.
+    speculative_sampler: bool = False
     # Also restart one thing's appearances together while both stay weak (entry 72).
     split_together: bool = False
     # Screening (0: off): the ``screen`` matchings closest by raw counts each get a short fit
@@ -247,6 +288,23 @@ def _index_add(t: torch.Tensor, dim: int, index, source, deterministic: bool) ->
         torch.use_deterministic_algorithms(prev, warn_only=warn)
 
 
+def positions(cfg: DecipherConfig, lang: LangStream) -> int:
+    """Word positions per sentence: ``cfg.sentence_tokens``, or with 0 the number of words in the
+    longest sentence of the language stream's non-held-out episodes (episode markers left out).
+    Read from the language stream alone; a fixed number shorter than the longest sentence cuts
+    its last words (on the main worlds, the tense of "drops" sentences, so a past drop read as a
+    new one)."""
+    if cfg.sentence_tokens:
+        return cfg.sentence_tokens
+    stop, epi = lang.words.index(STOP), lang.words.index(EPISODE)
+    starts = np.append(lang.episode_start, len(lang.tokens))
+    keep = np.repeat(~lang.held_out, np.diff(starts))  # each token's episode is not held out
+    toks = lang.tokens[keep]
+    toks = toks[toks != epi]
+    ends = np.flatnonzero(toks == stop)
+    return int((np.diff(np.concatenate([[-1], ends])) - 1).max())
+
+
 def make_batches(
     lang: LangStream, eps: np.ndarray, cfg: DecipherConfig, lm, dev, cache: dict | None = None
 ) -> list[Batch]:
@@ -257,6 +315,7 @@ def make_batches(
     summaries don't depend on what else is computed; a cached copy is the same bit for bit."""
     starts = np.append(lang.episode_start, len(lang.tokens))
     stop, epi, V = lang.words.index(STOP), lang.words.index(EPISODE), len(lang.words)
+    J = positions(cfg, lang)
     out = []
     for i in range(0, len(eps), cfg.batch):
         chunk = eps[i : i + cfg.batch]
@@ -267,7 +326,7 @@ def make_batches(
             b = 0
             s = []
             for x in end:
-                s.append([t for t in toks[b:x] if t != epi][: cfg.sentence_tokens])
+                s.append([t for t in toks[b:x] if t != epi][:J])
                 b = x + 1
             sents.append(s)
             ends.append(starts[e] + end)
@@ -282,7 +341,7 @@ def make_batches(
                 if cache is not None:
                     cache[key] = zs[-1].cpu()
         T = max(map(len, sents))
-        tok = np.full((T, len(chunk), cfg.sentence_tokens), V, np.int64)
+        tok = np.full((T, len(chunk), J), V, np.int64)
         real = np.zeros((T, len(chunk)), bool)
         for b, s in enumerate(sents):
             for t, w in enumerate(s):
@@ -344,8 +403,13 @@ class Gauss:
         reg: float = 1e-2,
         pairs: torch.Tensor | None = None,
         chunk: int = 32768,
+        prior: tuple | None = None,
+        memory: float = 0.0,
     ) -> Gauss:
-        """Ridge regression of Y on phi(X), accumulated in chunks to bound memory."""
+        """Ridge regression of Y on phi(X), accumulated in chunks to bound memory.
+
+        ``prior`` and ``memory`` (development): the sums are blended with an earlier fit's
+        (its ``stats``), as memory * earlier + (1 - memory) * these."""
         n = len(X)
         XtX = XtY = None
         YtY = Y.T @ Y
@@ -353,11 +417,40 @@ class Gauss:
             P = cls.features(X[i : i + chunk], pairs)
             a, b = P.T @ P, P.T @ Y[i : i + chunk]
             XtX, XtY = (a, b) if XtX is None else (XtX + a, XtY + b)
+        if prior is not None and memory:
+            pXX, pXY, pYY, pn = prior
+            XtX, XtY = memory * pXX + (1 - memory) * XtX, memory * pXY + (1 - memory) * XtY
+            YtY, n = memory * pYY + (1 - memory) * YtY, memory * pn + (1 - memory) * n
+        stats = (XtX, XtY, YtY, n)
         eye = torch.eye(XtX.shape[0], device=X.device)
         Wb = torch.linalg.solve(XtX + reg * eye, XtY)
         # Residual covariance from the sums: (Y - P Wb)^T (Y - P Wb) / n.
         RtR = YtY - Wb.T @ XtY - XtY.T @ Wb + Wb.T @ XtX @ Wb
         Sig = (RtR + RtR.T) / (2 * n) + 1e-3 * torch.eye(Y.shape[1], device=X.device)
+        L, bad = torch.linalg.cholesky_ex(Sig)
+        if int(bad) and X.dtype == torch.float32:
+            # With many sentences the sums' float32 rounding can leave the residual covariance
+            # not positive-definite: only then, the same fit in float64 (where float32 succeeds,
+            # the result is unchanged, bit for bit).
+            g = cls.fit(X.double(), Y.double(), reg, pairs, chunk)
+            return cls(g.Wb.float(), g.A.float(), pairs)
+        g = cls(Wb, torch.linalg.inv(L).T, pairs)
+        if memory:
+            g.stats = stats
+        return g
+
+    @classmethod
+    def fit_ar(cls, Xc, Xp, Y, Yp, rho: float, reg: float = 1e-2, pairs=None) -> Gauss:
+        """Ridge regression of Y - rho Yp on phi(Xc) - rho phi(Xp): the summary model under
+        first-order autocorrelated noise; A is the innovations' (development)."""
+        P = cls.features(Xc, pairs) - rho * cls.features(Xp, pairs)
+        W_ = Y - rho * Yp
+        n = len(P)
+        XtX, XtY, YtY = P.T @ P, P.T @ W_, W_.T @ W_
+        eye = torch.eye(XtX.shape[0], device=P.device)
+        Wb = torch.linalg.solve(XtX + reg * eye, XtY)
+        RtR = YtY - Wb.T @ XtY - XtY.T @ Wb + Wb.T @ XtX @ Wb
+        Sig = (RtR + RtR.T) / (2 * n) + 1e-3 * torch.eye(Y.shape[1], device=P.device)
         return cls(Wb, torch.linalg.inv(torch.linalg.cholesky(Sig)).T, pairs)
 
     def mean(self, f: torch.Tensor) -> torch.Tensor:
@@ -697,7 +790,7 @@ class Decipherer:
         self.lang, obs = load_lang(self.pair / "data"), load_obs(self.pair / "data")
         self.layout: FrameLayout = frame_layout(obs)
         self.types: WordTypes = word_types(self.lang)
-        self.V, self.d, self.J = len(self.lang.words), self.layout.size, cfg.sentence_tokens
+        self.V, self.d, self.J = len(self.lang.words), self.layout.size, positions(cfg, self.lang)
         # Emissions read a frame through ``view``; for state vectors its units are the values.
         self.U, self.view, self.own_classes = self.d, (lambda f: f), (0, 2, 4)
         if cfg.frame_model == COUNTS:
@@ -1007,6 +1100,10 @@ class Fit:
             step_graphs, cg = _StepGraphs(dev), None
         emit = cg.wrap("emit", self.emit_words) if cg else self.emit_words
         start_emit = cg.wrap("start_emit", self.start_emit) if cg else self.start_emit
+        beta = getattr(self, "beta_now", 1.0)
+        if beta != 1.0:
+            emit = (lambda f: lambda *a, **k: f(*a, **k) ** beta)(emit)
+            start_emit = (lambda f: lambda *a, **k: f(*a, **k) ** beta)(start_emit)
         view = cg.wrap("view", D.view) if cg else D.view
         valid = cg.wrap("valid", D.valid) if cg else D.valid
         actor_word = cg.wrap("actor_word", D.actor_word) if cg else D.actor_word
@@ -1080,7 +1177,11 @@ class Fit:
         # their state is done once per distinct particle and copied (on unless
         # GROUNDING_DEDUPE=0; checked bit for bit, entry 124). ``pid``: equal labels mean
         # identical state; a particle that moves, or draws a start frame, gets a label of its own.
-        dedupe = os.environ.get("GROUNDING_DEDUPE", "1") == "1" and full
+        ref = getattr(self, "_pg_ref", {}).get(id(b)) if cfg.particle_gibbs else None
+        if ref is not None:
+            ref_tr, ref_mv = ref[0].float(), ref[1]
+            pg0 = torch.arange(Be, device=dev) * N  # each episode's reference slot
+        dedupe = os.environ.get("GROUNDING_DEDUPE", "1") == "1" and full and ref is None
         pid = ar.clone()
         # The edit proposals' frame-model pass by our own kernel, whose sums don't depend on the
         # number of rows, so with ``dedupe`` it runs once per distinct particle
@@ -1102,7 +1203,10 @@ class Fit:
         # The step as a function of the particles' state (``KEYS``), so that it can also be
         # recorded as a CUDA graph and replayed (``_StepGraphs``): ``t`` is then a GPU tensor,
         # and its reads and writes become indexed copies of the same values.
-        KEYS = ("hist", "L", "traj", "moved_t", "h", "last_prev", "u_last", "alpha0", "ll", "pid")
+        KEYS = (
+            "hist", "L", "traj", "moved_t", "h", "last_prev", "u_last", "alpha0", "ll", "pid",
+            "wbar",
+        )  # fmt: skip
         pre = None  # the next step's distinct particles, if already found
 
         def distinct(pid):
@@ -1113,10 +1217,29 @@ class Fit:
             return inv, rep
 
         pos_t = torch.arange(Tm, device=dev)
+        systematic = cfg.resampling == "systematic"
+        if cfg.resampling not in ("multinomial", "systematic"):
+            raise ValueError(f"unknown resampling {cfg.resampling!r}")
+        adaptive = cfg.resample_ess > 0
+        if adaptive and ref is not None:
+            raise ValueError("particle_gibbs needs every step resampled (resample_ess 0)")
+        keep_idx = torch.arange(N, device=dev).expand(Be, N)
+        spread = torch.arange(N, device=dev)[None].float() / N
+
+        def resample_idx(p):
+            """N ancestors per episode from normalised weights ``p`` (episodes x N)."""
+            if systematic:
+                c = torch.cumsum(p, 1)
+                c[:, -1] = 1.0  # (rounding)
+                u = torch.rand(Be, 1, device=dev, generator=gen) / N + spread
+                return torch.searchsorted(c, u).clamp(max=N - 1)
+            return multinomial(p, N, replacement=True, generator=gen)
 
         def body(S, t, any_un):
             nonlocal cache, pw, upto, spare, hist2, pre
-            hist, L, traj, moved_t, h, last_prev, u_last, alpha0, ll, pid = (S[k] for k in KEYS)
+            hist, L, traj, moved_t, h, last_prev, u_last, alpha0, ll, pid, wbar = (
+                S[k] for k in KEYS
+            )
             if isinstance(t, int):
                 tok_t, real_t = tok[t], real[t]
                 z_t = b.z[t] if b.z is not None else None
@@ -1129,6 +1252,8 @@ class Fit:
                 E0 = start_emit(TS, tok_t)
                 draw = multinomial(alpha0, N, replacement=True, generator=gen).reshape(-1)
                 hist[:, 0] = torch.where(un[:, None], D.start[draw], hist[:, 0])
+                if ref is not None:  # an unstarted reference keeps its own start frame
+                    hist[pg0, 0] = torch.where(un[pg0, None], ref_tr[:, 0], hist[pg0, 0])
                 if two:
                     hist[:, 1] = torch.where(un[:, None], hist[:, 0], hist[:, 1])
                 if dedupe:
@@ -1147,6 +1272,33 @@ class Fit:
                     h = torch.where(un[:, None], D.fm.context(hist[:, :1])[:, 0], h)
             # (a copy, as indexing by L makes: the slot is written again below)
             cur = hist[:, 1].clone() if two else hist[ar, L - 1]
+            if ref is not None and isinstance(t, int):
+                # Ancestor sampling: the reference takes the history of particle j (all equally
+                # weighted after resampling) with probability proportional to the world model's
+                # probability of its own next frame after j's history: staying, if j is in it, or
+                # moving there. One step ahead only (the frame model reads whole histories).
+                want = ref_tr[:, t][ep]
+                lp_ref = D.fm.log_prob_next(h, want)
+                qq = torch.where(rt, q_real, q_one)
+                qq = torch.where(L >= D.ctx, torch.ones_like(qq), qq)
+                same = (cur == want).all(1).float()
+                pr = qq * same + (1 - qq) * torch.exp(lp_ref)
+                pr = torch.where(un, torch.zeros_like(pr), pr).reshape(Be, N)
+                pr[:, 0] = pr[:, 0] + tiny
+                jj = multinomial(pr / pr.sum(1, keepdim=True), 1, generator=gen)[:, 0]
+                jj = torch.where(un[pg0] | ~rt[pg0], torch.zeros_like(jj), jj)
+                sel = pg0 + jj
+                hist[pg0], L[pg0] = hist[sel], L[sel]
+                traj[pg0], moved_t[pg0] = traj[sel], moved_t[sel]
+                h, cur = h.clone(), cur.clone()
+                h[pg0], cur[pg0] = h[sel], cur[sel]
+                if recent_on:
+                    last_prev, u_last = last_prev.clone(), u_last.clone()
+                    last_prev[pg0], u_last[pg0] = last_prev[sel], u_last[sel]
+                if inc:
+                    for K_, V_ in cache:
+                        K_[pg0], V_[pg0] = K_[sel], V_[sel]
+                un = L == 1
             if dedupe:
                 # One representative row per distinct particle (the lowest), and each row's.
                 # Usually found at the end of the step before, where the CPU already waits for the
@@ -1159,7 +1311,10 @@ class Fit:
                 pre = None
             # The candidates first: the sampler is the step's longest GPU job, and the many small
             # ones below (which draw no random numbers) are queued while it runs (decision 32).
-            cand = sample_next(h, gen, repeat=M, live=rt)
+            if cfg.speculative_sampler and hasattr(D.fm, "sample_next_speculative"):
+                cand = D.fm.sample_next_speculative(h, cur, gen, repeat=M, live=rt)
+            else:
+                cand = sample_next(h, gen, repeat=M, live=rt)
             q = torch.where(rt, q_real, q_one)
             q = torch.where(L >= D.ctx, torch.ones_like(q), q)
             # Each frame's unit view, computed once per step (it was computed up to four times).
@@ -1272,13 +1427,33 @@ class Fit:
             E0z = E0 if any_un else None
             if G is not None:
                 zt = z_t[ep]
-                ls_ = kappa * logp(u_cur, zt)
-                lm_ = kappa * logp(u_cand, zt.repeat_interleave(M, 0)).reshape(R, M)
+                rho_ar = cfg.summary_ar if (isinstance(t, int) and t >= 1) else 0.0
+                if rho_ar:
+                    # whitened: what this sentence's summary adds to the last one's
+                    wz = zt - rho_ar * b.z[t - 1][ep]
+                    mc = G.mean(u_cur)
+
+                    def lpa(u_new, rep_):
+                        r_ = (
+                            wz.repeat_interleave(rep_, 0)
+                            - G.mean(u_new)
+                            + rho_ar * mc.repeat_interleave(rep_, 0)
+                        ) @ G.A
+                        return -0.5 * (r_ * r_).sum(-1) + G.norm
+
+                    ls_ = kappa * lpa(u_cur, 1)
+                    lm_ = kappa * lpa(u_cand, M).reshape(R, M)
+                else:
+                    ls_ = kappa * logp(u_cur, zt)
+                    lm_ = kappa * logp(u_cand, zt.repeat_interleave(M, 0)).reshape(R, M)
                 mx = torch.maximum(
                     ls_.reshape(Be, N).max(1).values, lm_.reshape(Be, -1).max(1).values
                 )
                 if ne:
-                    lE = kappa * logp(u_E, zt.repeat_interleave(ne, 0)).reshape(R, ne)
+                    if rho_ar:
+                        lE = kappa * lpa(u_E, ne).reshape(R, ne)
+                    else:
+                        lE = kappa * logp(u_E, zt.repeat_interleave(ne, 0)).reshape(R, ne)
                     mx = torch.maximum(mx, lE.reshape(Be, -1).max(1).values)
                 if any_un:
                     r0 = (z_t[:, None, :] - MS[None]) @ G.A
@@ -1306,11 +1481,19 @@ class Fit:
             contrib[:, 0] = contrib[:, 0] + tiny
             w = torch.where(rt, contrib.sum(1), torch.ones(R, device=dev))
             wb = w.reshape(Be, N)
-            ll = ll + torch.log(wb.mean(1).clamp(min=tiny)) * real_t
+            if adaptive:  # the step's likelihood against the carried weights
+                ll = ll + torch.log((wbar * wb).sum(1).clamp(min=tiny)) * real_t
+            else:
+                ll = ll + torch.log(wb.mean(1).clamp(min=tiny)) * real_t
             choice = multinomial(contrib, 1, generator=gen)[:, 0]
             mv = (choice > 0) & rt
             pool = cand.reshape(R, M, d) if not ne else torch.cat([cand.reshape(R, M, d), E], 1)
             newf = torch.where(mv[:, None], pool[ar, (choice - 1).clamp(min=0)], cur)
+            if ref is not None:  # the reference follows its path
+                want = ref_tr[:, t]
+                rm = (ref_mv[:, t] | (cur[pg0] != want).any(1)) & rt[pg0] & (L[pg0] < D.ctx)
+                mv[pg0] = rm
+                newf[pg0] = torch.where(rm[:, None], want, cur[pg0])
             at = L.clamp(max=D.ctx - 1)
             if two:
                 hist[:, 1] = torch.where(mv[:, None], newf, hist[:, 1])
@@ -1346,7 +1529,20 @@ class Fit:
                 alpha0 = torch.nan_to_num(alpha0 * E0z, nan=0.0, posinf=0.0) + tiny
                 alpha0 = alpha0 / alpha0.sum(1, keepdim=True)
             wb = torch.nan_to_num(wb, nan=0.0, posinf=0.0) + tiny
-            idx = multinomial(wb / wb.sum(1, keepdim=True), N, replacement=True, generator=gen)
+            if adaptive:
+                wn = wbar * wb
+                wn = wn / wn.sum(1, keepdim=True)
+                ess = 1.0 / (wn * wn).sum(1)
+                again = ess < cfg.resample_ess * N  # episodes that resample this step
+                idx = resample_idx(wn)
+                idx = torch.where(again[:, None], idx, keep_idx)
+                wbar = torch.where(again[:, None], torch.full_like(wn, 1.0 / N), wn)
+            elif systematic:
+                idx = resample_idx(wb / wb.sum(1, keepdim=True))
+            else:
+                idx = multinomial(wb / wb.sum(1, keepdim=True), N, replacement=True, generator=gen)
+            if ref is not None:
+                idx[:, 0] = 0  # the reference keeps its line; ancestor sampling is at the next step
             src = (idx + torch.arange(Be, device=dev)[:, None] * N).reshape(-1)
             if recent_on:
                 last_prev = torch.where(mv[:, None], cur, last_prev)[src]
@@ -1390,7 +1586,7 @@ class Fit:
             return dict(
                 zip(
                     KEYS,
-                    (hist, L, traj, moved_t, h, last_prev, u_last, alpha0, ll, pid),
+                    (hist, L, traj, moved_t, h, last_prev, u_last, alpha0, ll, pid, wbar),
                     strict=True,
                 )
             )
@@ -1399,8 +1595,13 @@ class Fit:
             cache = spare = None
         if not prefix_on:
             spare = hist2 = None
+        wbar = torch.full((Be, N), 1.0 / N, device=dev)  # carried weights (resample_ess)
         S = dict(
-            zip(KEYS, (hist, L, traj, moved_t, h, last_prev, u_last, alpha0, ll, pid), strict=True)
+            zip(
+                KEYS,
+                (hist, L, traj, moved_t, h, last_prev, u_last, alpha0, ll, pid, wbar),
+                strict=True,
+            )
         )
         sg = step_graphs
         # Recorded steps only on the paths that never wait for the GPU within a step.
@@ -1434,6 +1635,11 @@ class Fit:
             paths, total, n = [], 0.0, 0
             for b in batches:
                 ll, traj, mv = self.filter(b, gen, use_summary)
+                if self.D.cfg.particle_gibbs:  # the next pass's reference: a random final path
+                    N_ = self.D.cfg.particles
+                    if not hasattr(self, "_pg_ref"):
+                        self._pg_ref = {}
+                    self._pg_ref[id(b)] = (traj[1::N_].clone(), mv[1::N_].clone())
                 total += ll.sum().item()
                 n += int(b.real.sum())
                 paths.append((b, traj, mv))
@@ -1468,7 +1674,10 @@ class Fit:
                     last = torch.cummax(torch.where(m_, idx, torch.zeros_like(idx)), 1).values
                     prev = tr.gather(1, (last - 1).clamp(min=0)[..., None].expand_as(tr))
                     prev = torch.where((last > 0)[..., None], prev, tr)
-                    m_ = (prev != tr).any(-1)
+                    changed = (prev != tr).any(-1)
+                    # (update_wait_moves, development) a step to an identical frame stays a
+                    # move, as the filter weighs it (its change is "nothing changed")
+                    m_ = changed | m_ if self.D.cfg.update_wait_moves else changed
                 cur = tr[keep]
                 yield (
                     tok_k,
@@ -1524,8 +1733,39 @@ class Fit:
         if it < D.cfg.freeze_mixture:
             t.lam = (lamc + 1.0) / (lamc + 1.0).sum(-1, keepdim=True)
         self.project()
-        if X and it + 1 >= D.cfg.summary_from:
-            self.gauss = Gauss.fit(torch.cat(X), torch.cat(Y), pairs=D.pairs)
+        if X and it + 1 >= D.cfg.summary_from and not (
+            D.cfg.summary_until and it >= D.cfg.summary_until
+        ):
+            self.gauss = self._refit_summary(torch.cat(X), torch.cat(Y), paths)
+
+    def _refit_summary(self, X, Y, paths=None) -> Gauss:
+        """The summary model refitted to the paths' views, its sums blended with the current
+        model's if ``summary_memory`` (development); with ``summary_ar``, on the whitened
+        differences between each sentence and the one before (its first sentence left out)."""
+        rho = self.D.cfg.summary_ar
+        if rho and paths is not None:
+            D, N = self.D, self.D.cfg.particles
+            Xc, Xp, Yc, Yp = [], [], [], []
+            for b, traj, _ in paths:
+                if b.z is None:
+                    continue
+                Be = b.real.shape[1]
+                for k in range(D.cfg.update_paths):
+                    one = torch.arange(Be, device=D.dev) * N + k
+                    tr = traj[one].float()  # Be x Tm x d
+                    V = D.view(tr.reshape(-1, tr.shape[-1])).reshape(Be, tr.shape[1], -1)
+                    zz = b.z.permute(1, 0, 2)  # Be x Tm x Dz
+                    keep = b.real.T[:, 1:] & b.real.T[:, :-1]
+                    Xc.append(V[:, 1:][keep])
+                    Xp.append(V[:, :-1][keep])
+                    Yc.append(zz[:, 1:][keep])
+                    Yp.append(zz[:, :-1][keep])
+            return Gauss.fit_ar(
+                torch.cat(Xc), torch.cat(Xp), torch.cat(Yc), torch.cat(Yp), rho, pairs=D.pairs
+            )
+        mem = self.D.cfg.summary_memory
+        prior = getattr(self.gauss, "stats", None) if self.gauss is not None else None
+        return Gauss.fit(X, Y, pairs=self.D.pairs, prior=prior, memory=mem)
 
     def learned(self) -> dict:
         """Everything the fit has learned (tables, summary model, mixture weights). The particle
@@ -1580,7 +1820,12 @@ class Fit:
                 self.kappa_now = cfg_.summary_ramp_start + frac * (
                     cfg_.summary_power - cfg_.summary_ramp_start
                 )
-            paths, ll = self.run(batches, seed=it + 1000 * self.D.cfg.seed)
+            if cfg_.word_ramp:
+                frac = min(1.0, it / cfg_.word_ramp)
+                self.beta_now = cfg_.word_ramp_start + frac * (1.0 - cfg_.word_ramp_start)
+            W = cfg_.episode_windows
+            now = batches[it % W :: W] if W > 1 else batches
+            paths, ll = self.run(now, seed=it + 1000 * self.D.cfg.seed)
             if (
                 cfg_.exact_objects_from
                 and it + 1 > cfg_.exact_objects_from
@@ -1668,6 +1913,14 @@ class Fit:
         finally:
             latent.FLASH, latent.TOL = False, 1e-5
         fine = torch.isfinite(out.Wb).all() and torch.isfinite(out.A).all()
+        if fine and torch.isfinite(out.norm) and cfg.split_guard and self.gauss is not None:
+            # (development) the split step's own objective is the summaries alone, which can
+            # prefer a summary model the method's fit rejects: keep its result only if the
+            # method's fit on the first fit batch doesn't fall.
+            judge = self._judge(batches)
+            before, after = judge(self.gauss), judge(out)
+            log(f"    split guard: method's fit {before:.4f} before, {after:.4f} after")
+            fine = after >= before
         if fine and torch.isfinite(out.norm):
             self.gauss = out
 
@@ -1820,6 +2073,9 @@ class SentenceFit(Fit):
         P = (a[:, None] + b + c[:, None]) * scale[:, None]  # n x F x J
         P = torch.where(ok[:, None], P, torch.ones_like(P))
         pi = self._focus(prev, cur, moved, views, focus)
+        fm = getattr(self, "focus_mask", None)  # (development) which facts each sentence may be about
+        if fm is not None:
+            pi = pi * fm(tok if rows is None else tok[rows])
         return pi * P.prod(-1), (a, b, c, scale, ok, P)
 
     def emit_words(
@@ -1882,6 +2138,13 @@ class SentenceFit(Fit):
                 lamc[j] += torch.stack(
                     [(ra[:, j] * mm).sum(), (rb[:, :, j].sum(1) * mm).sum(), (rc[:, j] * mm).sum()]
                 )
+        mem = D.cfg.count_memory
+        if mem and getattr(self, "_counts", None) is not None:
+            o0, oT, ol, osg = self._counts
+            c0, cT = mem * o0 + (1 - mem) * c0, mem * oT + (1 - mem) * cT
+            lamc, sigc = mem * ol + (1 - mem) * lamc, mem * osg + (1 - mem) * sigc
+        if mem:
+            self._counts = (c0, cT, lamc, sigc)
         sm = D.cfg.smooth
         t.cs, t.cc = cT[:, :d], cT[:, d:]
         t.p0 = (c0 + sm) / (c0 + sm).sum(-1, keepdim=True)
@@ -1891,8 +2154,10 @@ class SentenceFit(Fit):
         self.project()
         if D.cfg.summary_soft and X:
             X, Y = self._soft_views(paths)
-        if X and it + 1 >= D.cfg.summary_from:
-            self.gauss = Gauss.fit(torch.cat(X), torch.cat(Y), pairs=D.pairs)
+        if X and it + 1 >= D.cfg.summary_from and not (
+            D.cfg.summary_until and it >= D.cfg.summary_until
+        ):
+            self.gauss = self._refit_summary(torch.cat(X), torch.cat(Y), paths)
 
     @torch.no_grad()
     def _soft_views(self, paths):
@@ -1971,7 +2236,7 @@ class GridDecipherer(Decipherer):
             raise ValueError(f"unknown word_kinds {cfg.word_kinds!r}")
         if not self.roles:
             raise ValueError(f"no word classes fit {n_things} things and {n_places} places")
-        self.V, self.d, self.J = len(self.lang.words), self.units.size, cfg.sentence_tokens
+        self.V, self.d, self.J = len(self.lang.words), self.units.size, positions(cfg, self.lang)
         self.U, self.own_classes = self.units.n, (0, 2)
         if cfg.frame_model == COUNTS:
             self.fm = CountedFrames(
@@ -2163,10 +2428,15 @@ class GridDecipherer(Decipherer):
             n_ch = self.units.shape[2]
             plan = []
             skip: set[int] = set()
-            if self.cfg.edit_things == "movers":
+            relocate: list[int] = []
+            if self.cfg.edit_things in ("movers", "movers+objects"):
                 from grounding.align.objects import objects
 
                 skip = set(objects(self))
+                if self.cfg.edit_things == "movers+objects":
+                    # (development, the Rao-Blackwellisation mock-up) every object relocated to
+                    # each of its other states: each single-object change weighed exactly
+                    relocate = sorted(skip)
             for k, vals in enumerate(self.units.things):
                 if k in skip:
                     continue
@@ -2176,6 +2446,15 @@ class GridDecipherer(Decipherer):
                 vt = torch.tensor(sorted(vals), device=self.dev)
                 for c2 in chans if len(chans) > 1 else []:
                     plan.append((vt, member, c2))
+                if k in self.view.gone:
+                    plan.append((vt, member, None))
+            for k in relocate:
+                vals = sorted(self.units.things[k])
+                vt = torch.tensor(vals, device=self.dev)
+                member = torch.zeros(self.d, dtype=torch.bool, device=self.dev)
+                member[vals] = True
+                for v in vals:
+                    plan.append((vt, member, ("at", v)))
                 if k in self.view.gone:
                     plan.append((vt, member, None))
             self._edit_plan = plan
@@ -2188,7 +2467,11 @@ class GridDecipherer(Decipherer):
             present = on.any(1)
             v = vt[on.float().argmax(1)]  # the thing's drawn value (where present)
             f = cur.clone()
-            if c2 is None:  # the thing disappears
+            if isinstance(c2, tuple):  # the thing moved to value c2[1] (its cell and channel)
+                f[:, vt] = 0
+                f[:, c2[1]] = 1
+                good = cur[:, c2[1]] < 0.5
+            elif c2 is None:  # the thing disappears
                 f[:, vt] = 0
                 good = present
             else:  # the thing takes appearance c2 in the same cell
