@@ -164,16 +164,20 @@ def assemble(host, label):
         if name.split()[0] in ("looks", "gone"):
             scales.append(-1.0)
         cands += [(f"x{s:g}", rescaled(W, r, s)) for s in scales]
-        scored = [(judge(host, Gauss(with_rows(W, r, new), A, D.pairs), screen_b), c, new)
-                  for c, new in cands]  # fmt: skip
+        scored = [
+            (judge(host, Gauss(with_rows(W, r, new), A, D.pairs), screen_b), c, new)
+            for c, new in cands
+        ]
         s_best, c_best, new_best = max(scored, key=lambda x: x[0])
         if s_best <= cur_s + thr / 2:
             continue
         W2 = with_rows(W, r, new_best)
         c2 = judge(host, Gauss(W2, A, D.pairs), confirm_b)
         if c2 > cur_c + thr:
-            say(f"{label}: {name} <- {c_best}: screen {cur_s:.4f} -> {s_best:.4f}, "
-                f"confirm {cur_c:.4f} -> {c2:.4f}")  # fmt: skip
+            say(
+                f"{label}: {name} <- {c_best}: screen {cur_s:.4f} -> {s_best:.4f}, "
+                f"confirm {cur_c:.4f} -> {c2:.4f}"
+            )
             W, cur_s, cur_c, kept = W2, s_best, c2, kept + 1
     host.gauss = Gauss(W, A, D.pairs)
     say(f"{label}: {kept} groups changed")

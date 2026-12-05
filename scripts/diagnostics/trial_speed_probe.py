@@ -79,13 +79,23 @@ def recording(z_, views_, prior_, best, moves, iterations, judge=None, cache=Non
 latent._try = recording
 t = time.perf_counter()
 latent.split_moves(
-    z, views, prior, start, weakest=cfg.split_weakest, rounds=cfg.split_rounds,
-    together=together if cfg.split_together else None, orders=cfg.split_orders, log=lambda s: None,
-)  # fmt: skip
+    z,
+    views,
+    prior,
+    start,
+    weakest=cfg.split_weakest,
+    rounds=cfg.split_rounds,
+    together=together if cfg.split_together else None,
+    orders=cfg.split_orders,
+    log=lambda s: None,
+)
 latent._try = try0
 n_acc = sum(o is not None for _, _, o in trials)
-print(f"{ck.parent.name}: frozen split step {time.perf_counter() - t:.0f}s, {len(trials)} "
-      f"distinct trials, {n_acc} accepted", flush=True)  # fmt: skip
+print(
+    f"{ck.parent.name}: frozen split step {time.perf_counter() - t:.0f}s, {len(trials)} "
+    f"distinct trials, {n_acc} accepted",
+    flush=True,
+)
 
 # -- the EM map, as fit_latent does it ------------------------------------------------------
 P_full = Gauss.features(views, None)
@@ -192,16 +202,21 @@ tp, ts = sum(r[3] for r in rows), sum(r[6] for r in rows)
 print(f"  plain: {tp} passes in all; squarem: {ts} passes ({tp / max(1, ts):.1f}x fewer)")
 same = sum(r[1] == r[4] for r in rows)
 d = [r[5] - r[2] for r in rows]
-print(f"  squarem decisions same as plain: {same}/{n}; final likelihood minus plain's: "
-      f"min {min(d):+.5f}, max {max(d):+.5f}")  # fmt: skip
+print(
+    f"  squarem decisions same as plain: {same}/{n}; final likelihood minus plain's: "
+    f"min {min(d):+.5f}, max {max(d):+.5f}"
+)
 miss = sum(r[1] and not r[7] for r in rows)
 extra = sum(r[7] and not r[1] for r in rows)
 passed = sum(r[7] for r in rows)
 nb_all = sum(v[3] for v in base_cache.values())  # the baselines' refits count too
 cost = (sum(r[8] for r in rows) + nb_all) * coarse_n / len(views) + sum(r[3] for r in rows if r[7])
-print(f"  coarse ({coarse_n} views): rejects a trial the full one accepts: {miss}; lets through "
-      f"one it rejects: {extra}; passed to the full stage {passed}/{n}; work against plain "
-      f"{cost / sum(r[3] for r in rows):.2f}", flush=True)  # fmt: skip
+print(
+    f"  coarse ({coarse_n} views): rejects a trial the full one accepts: {miss}; lets through "
+    f"one it rejects: {extra}; passed to the full stage {passed}/{n}; work against plain "
+    f"{cost / sum(r[3] for r in rows):.2f}",
+    flush=True,
+)
 # -- looser convergence: the same plain EM stopped at a coarser tolerance ---------------------
 for tol in tols:
     passes = changed = 0
@@ -209,5 +224,8 @@ for tol in tols:
         ll, _, _, nt = plain(best, moves, views, prior, P_full, tol=tol)
         passes += nt
         changed += (ll > best.loglik + 1e-4) != r[1]
-    print(f"  tolerance {tol:g}: {passes} passes ({tp / passes:.2f}x fewer than 1e-5); "
-          f"decisions changed {changed}/{n}", flush=True)  # fmt: skip
+    print(
+        f"  tolerance {tol:g}: {passes} passes ({tp / passes:.2f}x fewer than 1e-5); "
+        f"decisions changed {changed}/{n}",
+        flush=True,
+    )

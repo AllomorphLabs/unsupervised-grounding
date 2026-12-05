@@ -40,10 +40,12 @@ se = torch.sqrt((fa * (1 - fa) + fb * (1 - fb)) / reps).clamp(min=1e-6)
 z = ((fa - fb) / se)[(fa > 0) | (fb > 0)]
 da = (a != x[None]).sum(-1).float().mean()
 db = (b != x[None]).sum(-1).float().mean()
-print(f"per-value frequencies: z-scores of the differences, mean {z.mean():+.3f}, sd {z.std():.3f} "
-      f"(same distribution: about 0 and 1), |z| > 4: {int((z.abs() > 4).sum())} of {len(z)}; "
-      f"values differing from the draft: plain {da:.3f}, speculative {db:.3f}",
-      flush=True)  # fmt: skip
+print(
+    f"per-value frequencies: z-scores of the differences, mean {z.mean():+.3f}, sd {z.std():.3f} "
+    f"(same distribution: about 0 and 1), |z| > 4: {int((z.abs() > 4).sum())} of {len(z)}; "
+    f"values differing from the draft: plain {da:.3f}, speculative {db:.3f}",
+    flush=True,
+)
 h8, x8 = h.repeat_interleave(4, 0), x
 fm.sampler_kernel, fm.share_context = 1, True
 

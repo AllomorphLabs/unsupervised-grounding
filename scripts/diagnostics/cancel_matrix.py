@@ -35,7 +35,7 @@ t0 = time.time()
 lang = load_lang(pair / "data")
 w = lang.words
 stop, epi = w.index(STOP), w.index(EPISODE)
-lm = load_model(pair / "models" / "lang-ps", dev).eval()
+lm = load_model(pair / "models" / opt.get("model", "lang-ps"), dev).eval()  # (model=NAME)
 
 # candidate sentences: the most frequent in the (non-held-out) corpus
 use = np.flatnonzero(~lang.held_out)
@@ -47,8 +47,11 @@ for e in use[:20000]:
         cnt[tuple(int(v) for v in t[b:x] if v != epi)] += 1
         b = x + 1
 cands = [s for s, _ in cnt.most_common(N)]
-print(f"[{time.time() - t0:.0f}s] {len(cands)} candidates cover "
-      f"{sum(cnt[s] for s in cands) / sum(cnt.values()):.3f} of sentences", flush=True)  # fmt: skip
+print(
+    f"[{time.time() - t0:.0f}s] {len(cands)} candidates cover "
+    f"{sum(cnt[s] for s in cands) / sum(cnt.values()):.3f} of sentences",
+    flush=True,
+)
 
 # contexts: random episodes cut after ctx_sent sentences
 rng = np.random.default_rng(0)
@@ -74,15 +77,24 @@ def z_last(seqs):
         for r, s in enumerate(chunk):
             t[r, : len(s)] = torch.from_numpy(s)
         z = lm.summaries(t.to(dev)).float()
-        out.append(z[torch.arange(len(chunk), device=dev), torch.tensor([len(s) - 1 for s in chunk], device=dev)])
+        out.append(
+            z[
+                torch.arange(len(chunk), device=dev),
+                torch.tensor([len(s) - 1 for s in chunk], device=dev),
+            ]
+        )
     return torch.cat(out)
 
 
 z0 = z_last(ctxs)  # n_ctx x dz
 z1 = z_last([np.concatenate([c, s]) for s in S for c in ctxs]).view(N, n_ctx, -1)
-sd = (z1.reshape(-1, z1.shape[-1]).std(0) + 1e-6)
+sd = z1.reshape(-1, z1.shape[-1]).std(0) + 1e-6
 E1 = (z1 - z0[None]) / sd  # N x n_ctx x dz: each sentence's effect in each context
-print(f"[{time.time() - t0:.0f}s] single effects done; |effect| median {float(E1.mean(1).norm(dim=1).median()):.2f}", flush=True)
+print(
+    f"[{time.time() - t0:.0f}s] single effects done; |effect| median "
+    f"{float(E1.mean(1).norm(dim=1).median()):.2f}",
+    flush=True,
+)
 # z(c + s2) is z1[s2]; z(c + s1 + s2) for all pairs, one s1 at a time
 r = torch.zeros(N, N, device=dev)
 for i in range(N):
@@ -95,10 +107,22 @@ for i in range(N):
 R = r / r.median(1, keepdim=True).values
 words = [" ".join(w[x] for x in s) for s in cands]
 if "out" in opt:
-    torch.save({"cands": cands, "words": words, "r": r.cpu(), "R": R.cpu(), "counts": [cnt[s] for s in cands],
-                "E1": E1.mean(1).cpu()}, opt["out"])  # fmt: skip
+    torch.save(
+        {
+            "cands": cands,
+            "words": words,
+            "r": r.cpu(),
+            "R": R.cpu(),
+            "counts": [cnt[s] for s in cands],
+            "E1": E1.mean(1).cpu(),
+        },
+        opt["out"],
+    )
 # a readable digest: for each of the first rows, the sentences that cancel it most
 for i in range(min(N, int(opt.get("show", 20)))):
     o = torch.argsort(R[i])[:3].tolist()
-    print(f"'{words[i]}' undone most by: " + "; ".join(f"'{words[j]}' {float(R[i, j]):.2f}" for j in o))
+    print(
+        f"'{words[i]}' undone most by: "
+        + "; ".join(f"'{words[j]}' {float(R[i, j]):.2f}" for j in o)
+    )
 print(f"[{time.time() - t0:.0f}s] done")

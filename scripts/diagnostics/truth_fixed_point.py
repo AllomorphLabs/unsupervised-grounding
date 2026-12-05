@@ -65,7 +65,11 @@ for start in starts:
     f = make_fit(D, m)
     f.__dict__.update(saved["oracle" if start == "oracle" else "fit"])
     s, a, c = measure(f)
-    print(f"FIXED {start:6s} freeze={freeze or '-'} exact={int(use_exact)} it 0: selection {s:.4f}, accuracy {a:.3f}  {c}", flush=True)
+    print(
+        f"FIXED {start:6s} freeze={freeze or '-'} exact={int(use_exact)} it 0: selection {s:.4f}, "
+        f"accuracy {a:.3f}  {c}",
+        flush=True,
+    )
     for k in range(n_it):
         t0 = time.time()
         it = last + k
@@ -85,7 +89,8 @@ for start in starts:
         del paths
         s, a, c = measure(f)
         print(
-            f"FIXED {start:6s} freeze={freeze or '-'} exact={int(use_exact)} it {k + 1}: fit {ll:.4f}, selection {s:.4f}, accuracy {a:.3f}  "
+            f"FIXED {start:6s} freeze={freeze or '-'} exact={int(use_exact)} it {k + 1}: fit "
+            f"{ll:.4f}, selection {s:.4f}, accuracy {a:.3f}  "
             f"{c} ({time.time() - t0:.0f}s)",
             flush=True,
         )

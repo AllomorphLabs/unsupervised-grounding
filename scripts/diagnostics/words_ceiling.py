@@ -49,5 +49,8 @@ for label in ("fit", "oracle"):
         r = score_predictions(world, group, pred, lang_truth(data, positions))
         comp = " ".join(f"{k.split()[0][:5]}:{v:.2f}" for k, v in r["components"].items())
         tables = "true-frame" if label == "oracle" else "fit's"
-        print(f"WORDS {tables:10s} tables, summary {'on ' if summary else 'off'}: accuracy "
-              f"{r['modulo_symmetry']:.3f}  {comp}", flush=True)  # fmt: skip
+        print(
+            f"WORDS {tables:10s} tables, summary {'on ' if summary else 'off'}: accuracy "
+            f"{r['modulo_symmetry']:.3f}  {comp}",
+            flush=True,
+        )

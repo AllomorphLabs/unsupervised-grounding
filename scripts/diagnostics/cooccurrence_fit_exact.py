@@ -46,8 +46,14 @@ def digest(x, h):
 
 
 def fit(on: bool):
-    for e in ("GROUNDING_CALL_GRAPHS", "GROUNDING_SMOOTH_FAST", "GROUNDING_DEDUPE",
-              "GROUNDING_LOGNEXT_KERNEL", "GROUNDING_PREFIX", "LATENT_ROWS"):  # fmt: skip
+    for e in (
+        "GROUNDING_CALL_GRAPHS",
+        "GROUNDING_SMOOTH_FAST",
+        "GROUNDING_DEDUPE",
+        "GROUNDING_LOGNEXT_KERNEL",
+        "GROUNDING_PREFIX",
+        "LATENT_ROWS",
+    ):
         os.environ[e] = "1" if on else "0"  # (most are on by default: off must be explicit)
     D = GridDecipherer(pair, cfg, "cuda")
     eps = sample(D.lang, read_record(pair / "data").seed, cfg)

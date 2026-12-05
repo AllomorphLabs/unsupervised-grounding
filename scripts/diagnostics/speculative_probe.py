@@ -43,9 +43,12 @@ with torch.no_grad():
         X.append(fr[:-1])
     d = torch.cat(diffs).float()
     rounds = 1 + d
-    print(f"{pair}: {len(d)} sampled frames; values differing from the previous frame: mean "
-          f"{d.mean():.2f}, median {d.median():.0f}, 90% {d.quantile(0.9):.0f}, max {d.max():.0f}; "
-          f"rounds a frame: mean {rounds.mean():.2f}", flush=True)  # fmt: skip
+    print(
+        f"{pair}: {len(d)} sampled frames; values differing from the previous frame: mean "
+        f"{d.mean():.2f}, median {d.median():.0f}, 90% {d.quantile(0.9):.0f}, max {d.max():.0f}; "
+        f"rounds a frame: mean {rounds.mean():.2f}",
+        flush=True,
+    )
     # timing at a filter batch's size
     h8 = torch.cat(H)[:8192]
     x8 = torch.cat(X)[:8192]
@@ -64,7 +67,9 @@ with torch.no_grad():
     tp = timed(lambda: fm.next_logits(h8, x8))
     fm.sampler_kernel, fm.share_context = 1, True  # the fast path the search uses
     ts = timed(lambda: fm.sample_next(h8, gen))
-    print(f"  one parallel pass of the joint head (8,192 rows): {tp:.2f} ms; the sequential "
-          f"sampler: {ts:.2f} ms; speculative at {rounds.mean():.2f} rounds ~ "
-          f"{tp * rounds.mean():.2f} ms ({ts / (tp * rounds.mean()):.1f}x)",
-          flush=True)  # fmt: skip
+    print(
+        f"  one parallel pass of the joint head (8,192 rows): {tp:.2f} ms; the sequential "
+        f"sampler: {ts:.2f} ms; speculative at {rounds.mean():.2f} rounds ~ "
+        f"{tp * rounds.mean():.2f} ms ({ts / (tp * rounds.mean()):.1f}x)",
+        flush=True,
+    )

@@ -86,8 +86,11 @@ ref, tref, lines = split(z, views, prior)
 weak = next(x for x in lines if "weak facts" in x)
 dims = eval(weak.split(":")[1])
 norms = lambda g: [round(float(g.Wb[j].norm()), 2) for j in dims]  # noqa: E731
-print(f"  frozen: {tref:.0f}s, full score {full_score(ref.gauss):.4f}; {weak.strip()}; "
-      f"effects {norms(ref.gauss)}", flush=True)  # fmt: skip
+print(
+    f"  frozen: {tref:.0f}s, full score {full_score(ref.gauss):.4f}; {weak.strip()}; "
+    f"effects {norms(ref.gauss)}",
+    flush=True,
+)
 order = torch.argsort(prior, descending=True)
 for share in shares:
     for halve in (False,) if "nohalf" in flags else (False, True):

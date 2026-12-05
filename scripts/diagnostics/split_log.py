@@ -74,8 +74,10 @@ def measure(f, label):
     pred = np.stack([state_to_array(decode(world, x, key)) for x in frames])
     r = score_predictions(world, group, pred, lang_truth(data, positions))
     comp = " ".join(f"{k}:{v:.2f}" for k, v in r["components"].items())
-    print(f"SPLIT {label}: selection {np.mean(sel):.4f}, accuracy {r['modulo_symmetry']:.3f}  "
-          f"{comp}", flush=True)  # fmt: skip
+    print(
+        f"SPLIT {label}: selection {np.mean(sel):.4f}, accuracy {r['modulo_symmetry']:.3f}  {comp}",
+        flush=True,
+    )
 
 
 f = make_fit(D, m)

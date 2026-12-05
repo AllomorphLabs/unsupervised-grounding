@@ -39,19 +39,22 @@ for log in sorted(Path("runs/queue").glob("*.log")):
             if len(cur["orders"]) > 1:
                 steps.append(cur)
             cur = None
-print(f"{len(steps)} split steps with several orders, from "
-      f"{len({s['log'] for s in steps})} logs")  # fmt: skip
+print(f"{len(steps)} split steps with several orders, from {len({s['log'] for s in steps})} logs")
 first = sum(1 for s in steps if s["orders"][0] >= max(s["orders"]) - 1e-4)
 print(f"order 1 best (or tied within 1e-4): {first} ({first / len(steps):.0%})")
 gaps = sorted(max(s["orders"]) - s["orders"][0] for s in steps)
 n = len(gaps)
-print(f"best minus order 1: median {gaps[n // 2]:.4f}, 90% {gaps[int(n * 0.9)]:.4f}, "
-      f"max {gaps[-1]:.4f}")  # fmt: skip
+print(
+    f"best minus order 1: median {gaps[n // 2]:.4f}, 90% {gaps[int(n * 0.9)]:.4f}, "
+    f"max {gaps[-1]:.4f}"
+)
 big = sum(1 for g in gaps if g > 0.01)
 print(f"steps where another order beat order 1 by more than 0.01: {big} ({big / n:.0%})")
 r2 = sum(any(s["round2"]) for s in steps)
 print(f"steps where a second round gained in some order: {r2} ({r2 / n:.0%})")
 three = [s for s in steps if len(s["orders"]) >= 3]
 o3 = sum(1 for s in three if s["orders"][2] > max(s["orders"][:2]) + 0.01)
-print(f"of {len(three)} steps with 3 orders, order 3 beat orders 1-2 by more than 0.01: {o3} "
-      f"({o3 / max(1, len(three)):.0%})")  # fmt: skip
+print(
+    f"of {len(three)} steps with 3 orders, order 3 beat orders 1-2 by more than 0.01: {o3} "
+    f"({o3 / max(1, len(three)):.0%})"
+)

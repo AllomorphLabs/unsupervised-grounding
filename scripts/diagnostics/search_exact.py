@@ -1,8 +1,10 @@
 """Prototype matching search around the exact engine (joint_exact.py); design note in the scratchpad
-(design-note-search.md). No truth inside: the true matching, if given, is only printed beside the result.
+(design-note-search.md). No truth inside: the true matching, if given, is only printed beside the
+result.
 
 1. Every matching the word classes allow, ranked by count mismatch (the method's existing ranking).
-2. The top one is the current best; the choices to resolve are the single swaps (two slots exchanged)
+2. The top one is the current best; the choices to resolve are the single swaps (two slots
+exchanged)
    that turn it into another of the top ``top`` candidates.
 3. A full cold fit of the current best (engine driver schedule).
 4. Equal footing: one refit of the current best with the union of all swap slots reset (the shared
@@ -31,10 +33,16 @@ top = int(opt.get("top", 32))
 passes = int(opt.get("passes", 2))
 work = Path(opt.get("work", Path(log_path).parent))
 # the schedules (engine stage options); defaults are the cold pipeline and the equal-footing refit
-FULL = opt.get("full", "s1.kind=0 s1.summary=none s1.em=8 s2.kind=1 s2.summary=fit s2.summary_init=words "
-               "s2.em=3 s2.tables_from=words s2.cavity=1").split()
-REFIT = opt.get("refit", "kind=1 s1.summary=none s1.em=2 s2.summary=fit s2.summary_init=words s2.em=2 "
-                "s2.tables_from=words s2.cavity=1").split()
+FULL = opt.get(
+    "full",
+    "s1.kind=0 s1.summary=none s1.em=8 s2.kind=1 s2.summary=fit s2.summary_init=words "
+    "s2.em=3 s2.tables_from=words s2.cavity=1",
+).split()
+REFIT = opt.get(
+    "refit",
+    "kind=1 s1.summary=none s1.em=2 s2.summary=fit s2.summary_init=words s2.em=2 "
+    "s2.tables_from=words s2.cavity=1",
+).split()
 t0 = time.time()
 logf = open(log_path, "a", encoding="utf-8")
 
@@ -59,8 +67,20 @@ def swap(m, i, j):
 
 def engine(matching, tables, extra, tag):
     """One engine run; returns its held-out joint log-likelihood per sentence (the SELECT line)."""
-    cmd = ["uv", "run", "python", "scripts/diagnostics/joint_exact.py", pair, raw, config, matching, tables,
-           *engine_opts, *extra, "select=1"]
+    cmd = [
+        "uv",
+        "run",
+        "python",
+        "scripts/diagnostics/joint_exact.py",
+        pair,
+        raw,
+        config,
+        matching,
+        tables,
+        *engine_opts,
+        *extra,
+        "select=1",
+    ]
     say(f"run {tag}: {matching} {' '.join(extra)}")
     if opt.get("dry") == "1":
         return float("nan")
@@ -70,7 +90,9 @@ def engine(matching, tables, extra, tag):
     for line in out.stdout.splitlines():
         if line.startswith("JOINT") and ("RESULT" in line or "SELECT" in line):
             logf.write(f"    {tag}: {line}\n")
-        mm = re.search(r"SELECT matching .*: joint log-likelihood per sentence (-?[0-9.]+|nan)", line)
+        mm = re.search(
+            r"SELECT matching .*: joint log-likelihood per sentence (-?[0-9.]+|nan)", line
+        )
         if mm:
             score = float(mm.group(1))
     logf.flush()
@@ -85,12 +107,17 @@ ranked = sorted(D.matchings(), key=D.count_mismatch)
 best = ranked[0]
 pool = set(ranked[:top])
 n_slots = len(best.things) + len(best.places)
-say(f"{len(ranked)} matchings; current best by count mismatch {mstr(best)} ({D.count_mismatch(best):.4f})")
+say(
+    f"{len(ranked)} matchings; current best by count mismatch {mstr(best)} "
+    f"({D.count_mismatch(best):.4f})"
+)
 if "true" in opt:
     say(f"(diagnosis only) the true matching is {opt['true']}")
 
 for p in range(passes):
-    swaps = [(i, j) for i, j in itertools.combinations(range(n_slots), 2) if swap(best, i, j) in pool]
+    swaps = [
+        (i, j) for i, j in itertools.combinations(range(n_slots), 2) if swap(best, i, j) in pool
+    ]
     n_th = len(best.things)
     say(f"pass {p + 1}: swaps to resolve {swaps}")
     if not swaps:
@@ -99,24 +126,35 @@ for p in range(passes):
     state = work / f"search-{tag}-full.pt"
     last_stage = max(int(a[1 : a.index(".")]) for a in FULL if re.match(r"s\d+\.", a))
     engine(mstr(best), "cold", FULL + [f"s{last_stage}.out={state}"], f"{tag} full fit")
-    # Equal footing PER SWAP: the swap and its control (the current best) reset exactly the swap's two
-    # slots, so each comparison resets as little as possible (a shared union reset covered every slot on
+    # Equal footing PER SWAP: the swap and its control (the current best) reset exactly the swap's
+    # two
+    # slots, so each comparison resets as little as possible (a shared union reset covered every
+    # slot on
     # pair 1, making each refit a cold fit). Controls with the same reset set are shared.
     kept, ctls = [], {}
     for i, j in swaps:
         rt = ",".join(str(s) for s in (i, j) if s < n_th)
         rp = ",".join(str(s - n_th) for s in (i, j) if s >= n_th)
-        reset = ["reset=1", f"relabel_from={mstr(best)}"] + ([f"reset_things={rt}"] if rt else []) \
+        reset = (
+            ["reset=1", f"relabel_from={mstr(best)}"]
+            + ([f"reset_things={rt}"] if rt else [])
             + ([f"reset_places={rp}"] if rp else [])
+        )
         key_ = (rt, rp)
         if key_ not in ctls:
-            ctls[key_] = engine(mstr(best), f"{state}@fit", REFIT + reset, f"{tag} control {i}<->{j}")
+            ctls[key_] = engine(
+                mstr(best), f"{state}@fit", REFIT + reset, f"{tag} control {i}<->{j}"
+            )
         ctl = ctls[key_]
         sc = engine(mstr(swap(best, i, j)), f"{state}@fit", REFIT + reset, f"{tag} swap {i}<->{j}")
         if sc > ctl:
             kept.append((i, j))
-        say(f"{tag} swap {i}<->{j}: {sc:.4f} vs control {ctl:.4f} -> {'KEEP' if sc > ctl else 'reject'}")
-    # kept swaps must not overlap (a slot in two kept swaps): keep the larger margin's (conservative)
+        say(
+            f"{tag} swap {i}<->{j}: {sc:.4f} vs control {ctl:.4f} -> "
+            f"{'KEEP' if sc > ctl else 'reject'}"
+        )
+    # kept swaps must not overlap (a slot in two kept swaps): keep the larger margin's
+    # (conservative)
     used, kept2 = set(), []
     for i, j in kept:
         if i in used or j in used:

@@ -65,8 +65,9 @@ for i in range(0, len(obs.frames), 65536):
     v = D.view(torch.tensor(obs.frames[i : i + 65536], dtype=torch.float32, device=dev))
     codes.append((v.round().long() * bits).sum(1))
 codes = torch.cat(codes)
-ep = torch.tensor(np.searchsorted(obs.episode_start, np.arange(len(obs.frames)), side="right") - 1,
-                  device=dev)  # fmt: skip
+ep = torch.tensor(
+    np.searchsorted(obs.episode_start, np.arange(len(obs.frames)), side="right") - 1, device=dev
+)
 train = ~torch.tensor(obs.held_out, device=dev)[ep]
 uniq, inv, cnt = torch.unique(codes[train], return_inverse=True, return_counts=True)
 order = torch.argsort(cnt, descending=True)[:n_views]
@@ -97,8 +98,11 @@ st = state[torch.tensor(obs.episode_start, device=dev)]
 st = st[(st >= 0) & train[torch.tensor(obs.episode_start, device=dev)]]
 pi0 = torch.zeros(K, device=dev).index_add_(0, st, torch.ones(len(st), device=dev))
 pi0 = pi0 / pi0.sum()
-print(f"HMM views kept {K} ({covered:.4f} of frames), transitions {T.values().numel()}, "
-      f"q {q:.3f}, kappa {kappa} ({time.time() - t0:.0f}s)", flush=True)  # fmt: skip
+print(
+    f"HMM views kept {K} ({covered:.4f} of frames), transitions {T.values().numel()}, "
+    f"q {q:.3f}, kappa {kappa} ({time.time() - t0:.0f}s)",
+    flush=True,
+)
 
 
 def load_gauss(spec):
@@ -145,5 +149,8 @@ for spec in specs:
     label, g = load_gauss(spec)
     t1 = time.time()
     s_iid, s_hmm = scores(g)
-    print(f"HMM {label:24s} time-blind {s_iid:10.4f}   with time {s_hmm:10.4f} "
-          f"({time.time() - t1:.0f}s)", flush=True)  # fmt: skip
+    print(
+        f"HMM {label:24s} time-blind {s_iid:10.4f}   with time {s_hmm:10.4f} "
+        f"({time.time() - t1:.0f}s)",
+        flush=True,
+    )

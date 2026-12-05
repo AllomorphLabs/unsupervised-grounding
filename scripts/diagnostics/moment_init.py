@@ -110,8 +110,10 @@ for v in phi_all:
             nM[k] += len(v) - k
 M = [m / n for m, n in zip(M, nM, strict=True)]
 M = [(m + m.T) / 2 for m in M]
-say(f"q {q:.3f}; summaries {len(Z_all)} (dims {Dz}); simulated sentence sequences {len(seqs)}; "
-    f"lag-1 scale: summaries {float(C[1].norm()):.3f}, views {float(M[1].norm()):.3f}")  # fmt: skip
+say(
+    f"q {q:.3f}; summaries {len(Z_all)} (dims {Dz}); simulated sentence sequences {len(seqs)}; "
+    f"lag-1 scale: summaries {float(C[1].norm()):.3f}, views {float(M[1].norm()):.3f}"
+)
 
 # --- W from the lagged covariances -------------------------------------------------------------
 scale = [float(C[k].norm()) for k in range(L + 1)]
@@ -131,8 +133,11 @@ if "eval" in opt:
         s_ = s_[key] if key else s_.get("state", s_)
         We = s_["gauss"].Wb[:U]
         per = [float(((C[k] - We.T @ M[k] @ We).norm() / scale[k]) ** 2) for k in range(L + 1)]
-        say(f"eval {label}: misfit {sum(per[1:]):.5f} (lags 0..{L}: "
-            + " ".join(f"{p:.4f}" for p in per) + ")")
+        say(
+            f"eval {label}: misfit {sum(per[1:]):.5f} (lags 0..{L}: "
+            + " ".join(f"{p:.4f}" for p in per)
+            + ")"
+        )
     sys.exit(0)
 
 best = None
@@ -150,8 +155,10 @@ for s in range(n_starts):
     if best is None or f < best[0]:
         best = (f, W.detach().clone())
 W = best[1]
-say(f"best misfit {best[0]:.5f}; lag-0 explained share "
-    f"{float((W.T @ M[0] @ W).trace() / C[0].trace()):.3f}")  # fmt: skip
+say(
+    f"best misfit {best[0]:.5f}; lag-0 explained share "
+    f"{float((W.T @ M[0] @ W).trace() / C[0].trace()):.3f}"
+)
 Wb = torch.cat([W, (zbar - mu @ W)[None]], 0)  # rows: units, then the bias
 Sig = C[0] - W.T @ M[0] @ W
 ev, evec = torch.linalg.eigh((Sig + Sig.T) / 2)

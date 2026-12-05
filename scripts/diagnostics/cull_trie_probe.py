@@ -88,6 +88,8 @@ for d in (8, 12, 16, 20, 24, U):
             else:
                 tiled_sorted += v
     tot = len(z) * K
-    print(f"  depth {d:2d} ({ng} groups): work left {work / tot:.2%}, in tiles of 64 summaries "
-          f"{tiled / tot:.2%}, sorted first {tiled_sorted / tot:.2%} (matters {need / tot:.2%})",
-          flush=True)  # fmt: skip
+    print(
+        f"  depth {d:2d} ({ng} groups): work left {work / tot:.2%}, in tiles of 64 summaries "
+        f"{tiled / tot:.2%}, sorted first {tiled_sorted / tot:.2%} (matters {need / tot:.2%})",
+        flush=True,
+    )

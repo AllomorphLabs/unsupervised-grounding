@@ -79,8 +79,10 @@ def stats(X, label):
     mu = allx.mean(0)
     tot = float(((allx - mu) ** 2).sum())
     within = float(sum(((x - x.mean(0)) ** 2).sum() for x in X))
-    out = [f"{label}: variance per dimension {tot / len(allx) / allx.shape[1]:.4f}, "
-           f"share constant per episode {1 - within / tot:.3f}"]  # fmt: skip
+    out = [
+        f"{label}: variance per dimension {tot / len(allx) / allx.shape[1]:.4f}, "
+        f"share constant per episode {1 - within / tot:.3f}"
+    ]
     for k in (1, 2, 3):
         num = den = 0.0
         for x in X:
@@ -96,8 +98,11 @@ stats(Z, "summaries")
 stats(R, "residuals")
 # residuals with each episode's own mean removed: what is left after a per-episode offset
 stats([r - r.mean(0) for r in R], "residuals less episode mean")
-print(f"RESID residual share of the summaries' variance: "
-      f"{float(torch.cat(R).var(0).sum() / torch.cat(Z).var(0).sum()):.3f}", flush=True)  # fmt: skip
+print(
+    f"RESID residual share of the summaries' variance: "
+    f"{float(torch.cat(R).var(0).sum() / torch.cat(Z).var(0).sum()):.3f}",
+    flush=True,
+)
 
 
 # --- does the summary remember recent states? -------------------------------------------------
@@ -132,10 +137,12 @@ regress(VV, "current view only")
 for lam in (0.1, 0.3, 0.5):
     regress([torch.cat([v, running(v, lam)], 1) for v in VV], f"current + running average {lam}")
 regress(
-    [torch.cat([v, torch.cat([v[:1], v[:-1]]), torch.cat([v[:1], v[:1], v[:-2]])[: len(v)]], 1)
-     for v in VV],
+    [
+        torch.cat([v, torch.cat([v[:1], v[:-1]]), torch.cat([v[:1], v[:1], v[:-2]])[: len(v)]], 1)
+        for v in VV
+    ],
     "current + previous two views",
-)  # fmt: skip
+)
 
 
 # --- what else does the summary carry? (all observed, except the state) -----------------------
@@ -166,7 +173,9 @@ regress(
     "words of this and the 3 sentences before (no state)",
 )
 regress(
-    [torch.cat([v, b, prev(b, 1), prev(b, 2), prev(b, 3), position(len(v))], 1)
-     for v, b in zip(VV, BOW, strict=True)],
+    [
+        torch.cat([v, b, prev(b, 1), prev(b, 2), prev(b, 3), position(len(v))], 1)
+        for v, b in zip(VV, BOW, strict=True)
+    ],
     "state + words (4 sentences) + position",
-)  # fmt: skip
+)
