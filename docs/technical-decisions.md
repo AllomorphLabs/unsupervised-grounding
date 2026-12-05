@@ -63,6 +63,7 @@ Status is **Decided** (code follows it), **Proposed** (current plan, not yet con
 | 55 | Every word position is read | Proposed |
 | 56 | The held-out score chooses between matchings only, by a margin; the schedule is fixed | Decided |
 | 57 | The exact engine's speed-ups: exact ones by default, the sampler and fused kernels tested like method changes | Proposed |
+| 58 | A sentence arriving by a change reads that change's own effect on the summary | Proposed |
 
 ## 1. Python 3.15, PyTorch, uv
 
@@ -636,4 +637,12 @@ Measured on a main-sized batch, where the time goes decides what changes. Two ki
 - **Training (language model; off by default until tested downstream):** fused AdamW, one GPU kernel for the update (a quarter less time a step on the main worlds, which are launch-bound); and the packed step recorded as a CUDA graph per bucket of 256 tokens (a padding episode fills the bucket; its targets are ignored), its sentence ends drawn on the computer's side as decision 47's graphed step does.
 - **Found on the way (not yet adopted):** the package's emission cache held about 4 GB per batch of episodes on the main worlds and pushed the GPU into shared memory (one batch's sampling pass 420 s; without the cache, exact, 19 s); and storing the forward messages in 16 bits loses the many tiny probabilities of the main worlds' graph (posterior sums 15% off a 32-bit reference; bfloat16 storage, the same size, 0.02%).
 - **Dependency.** Triton on Windows is the `triton-windows` package. With Python 3.15 it needs MSVC as its C compiler (the bundled one can't read 3.15's headers); `kernels.py` finds it. Fused multiply-adds are switched off (`TRITON_DEFAULT_FP_FUSION=0`) so that rounding stays plain.
+
+## 58. A sentence arriving by a change reads that change's own effect on the summary
+
+The summary model reads the language model's summary at each sentence as a function of the world's state. A sentence that reports a change (an agent drops the glass) also carries what was just said, which the state alone can't express: pair 1's glass, dropped where its agent stood and never named again, was read a place off. In the event-aware summary, a sentence arriving by a change reads the state's summary plus the change's own effect, the sum of an effect for each fact it switches on or off; a sentence staying after a change reads the state's alone. The effects are learned each joint round from the sentences sampled as arriving by changes (their residuals from the state's summary), with the same small ridge as the summary model. No truth and no symmetry are used; every change and every fact is treated alike.
+
+Each test's rule was set before its run (at least the baseline, no fact more than 0.02 below), and it passed on all three worlds: pair 1 79.2% against 75.0%, pair 2 92.2% against 90.4% (all seven word positions), main 83.4% against 79.0%. It is on in the method's joint stage and in the search's refits (`Stage(event=True)`). Each change's switching facts are kept as a short list (at most six), not a dense change-by-fact matrix, which had pushed the main worlds' GPU into shared memory; the fused kernels carry it.
+
+Considered and not adopted: the cavity step for every thing's facts (pair 1 +10.5 points with the event summary, but pair 2 -2.5): variants under test. An interventional summary model (each matched word swapped with the others of its kind, the language model's response measured): no effect at one observation per intervention.
 

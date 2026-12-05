@@ -108,6 +108,7 @@ def test_refit_matches_the_prototype(pair, tmp_path):  # noqa: F811
             ms(m1),
             f"{st}@fit",
             f"relabel_from={ms(m0)}",
+            "event_summary=1",  # the refit's joint stage reads the event summary (REFIT)
             "reset=1",
             "reset_things=0,1",
             "kind=1",

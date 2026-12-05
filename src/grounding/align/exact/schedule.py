@@ -37,7 +37,12 @@ class Stage:
     event: bool = False  # the event-aware summary (a sentence arriving by a change)
 
 
-DEFAULT = (Stage(em=8, summary=False), Stage(em=3, summary=True, kind=True, inverse=True))
+# The joint stage reads the event-aware summary (technical decision 58): it passed its pre-set rule
+# on all three worlds (pair 1 +4.2, pair 2 +1.8, main +4.4 points).
+DEFAULT = (
+    Stage(em=8, summary=False),
+    Stage(em=3, summary=True, kind=True, inverse=True, event=True),
+)
 
 
 def cold_start(fit):

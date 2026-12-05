@@ -35,7 +35,10 @@ from grounding.data.load import load_obs
 from grounding.models.train import load_model
 from grounding.runs.record import read_record
 
-REFIT = (Stage(em=2, summary=False, kind=True), Stage(em=2, summary=True, kind=True, inverse=True))
+REFIT = (
+    Stage(em=2, summary=False, kind=True),
+    Stage(em=2, summary=True, kind=True, inverse=True, event=True),
+)
 
 
 @dataclass

@@ -55,7 +55,6 @@ class Decoder:
         # (event summary) each on/off fact's effect on the summary when a sentence arrives by a
         # change that switches it (2U x summary size; learned by ExactFit), and each change's
         # switching facts as a short list (index 2U: none)
-        self.VB = None
         self._evf = None
         self.kappa_vec = None
         self.resid = None  # (per-direction weights) residual sums, accumulated during an E-step
@@ -486,6 +485,16 @@ class Decoder:
         if "kind" in samples:
             samples["kind"][e0 : e0 + B] = kinds.reshape(B, n_s, Tm)
             samples["idx"][e0 : e0 + B] = idxs.reshape(B, n_s, Tm)
+
+    @property
+    def VB(self):
+        """(event summary) the event effects, kept on the fit, so that a copy of the fit (a
+        refit's starting point, a saved state) carries them."""
+        return getattr(self.f, "VB", None)
+
+    @VB.setter
+    def VB(self, v):
+        self.f.VB = v
 
     def event_flips(self):
         """Each change's switching facts (on: 0..U-1, off: U..2U-1) as a short list, padded with
