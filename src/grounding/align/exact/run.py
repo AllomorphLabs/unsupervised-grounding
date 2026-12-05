@@ -1,0 +1,109 @@
+"""One pair through the exact engine, from the raw streams: the matching search, the final fit,
+and the score episodes decoded. Writes ``<pair>/align/<name>/`` in the format the decipher scorer
+reads (``summary.json``, ``finalist-0.npz``, ``finalist-0.pt``), with the run record (config,
+seed, commit).
+No truth is read here; scoring is separate (``grounding.analysis.score.score_decipher``, behind the
+pre-registration firewall).
+
+    uv run python -m grounding.align.exact.run PAIR CONFIG [name] [--device cuda] [--top 32]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from grounding.align.decipher import DecipherConfig, GridDecipherer
+from grounding.align.exact.search import held_out, prepare, search
+from grounding.runs.record import make_record, read_record, write_record
+
+
+@dataclass(frozen=True)
+class ExactSettings:
+    tau: float = 1e-3  # graph pruning: changes below this share of their state's best are dropped
+    kappa: float = 0.2  # the summary's weight against the words
+    chunk: int = 4  # episodes decoded at once
+    top: int = 32  # candidates by count mismatch whose single swaps are resolved
+    passes: int = 2  # search passes
+    cancel_n: int = 100  # cancellation matrix: candidate sentences
+    cancel_ctx: int = 32  # contexts
+    cancel_sent: int = 12  # sentences per context
+
+
+def run_exact(
+    pair: Path,
+    cfg: DecipherConfig,
+    name: str = "exact",
+    settings=ExactSettings(),
+    device: str = "cuda",
+    log=print,
+) -> dict:
+    pair = Path(pair)
+    out = pair / "align" / name
+    root = read_record(pair / "data").seed
+    write_record(out, make_record({"exact": asdict(settings), "decipher": asdict(cfg)}, root))
+    t0 = time.time()
+    D = GridDecipherer(pair, cfg, device)
+    cargs = {"n": settings.cancel_n, "n_ctx": settings.cancel_ctx, "ctx_sent": settings.cancel_sent}
+    P = prepare(D, tau=settings.tau, cancel_args=cargs, log=log)
+    log(f"prepared: {P.G.K} states, {len(P.G.src)} changes ({time.time() - t0:.0f}s)")
+    m, f, dec, g, decisions = search(
+        P,
+        top=settings.top,
+        passes=settings.passes,
+        log=log,
+        kappa=settings.kappa,
+        chunk=settings.chunk,
+    )
+    sel = held_out(dec, g, P.select)
+    dec.set_summary(g)
+    frames, positions = [], []
+    for bt in P.score:
+        for e, pk in enumerate(dec.decode(bt)):
+            frames.append(P.G.rep_frames[np.array(pk)])
+            positions.append(bt.ends[e][: len(pk)])
+    np.savez_compressed(
+        out / "finalist-0.npz", frames=np.concatenate(frames), positions=np.concatenate(positions)
+    )
+    state = {k: v for k, v in f.__dict__.items() if k not in ("D", "focus_mask")}
+    state["gauss"] = g
+    torch.save(state, out / "finalist-0.pt")
+    summary = {
+        "matching": {"things": list(m.things), "places": list(m.places)},
+        "finalists": [
+            {
+                "finalist": 0,
+                "score": sel,
+                "matching": {"things": list(m.things), "places": list(m.places)},
+            }
+        ],
+        "selected": 0,
+        "decisions": [dict(d, swap=list(d["swap"])) for d in decisions],
+        "seconds": round(time.time() - t0),
+    }
+    (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    log(f"done: matching {m.things} {m.places}, held-out {sel:.4f} ({time.time() - t0:.0f}s)")
+    return summary
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("pair", type=Path)
+    ap.add_argument("config", type=Path)
+    ap.add_argument("name", nargs="?", default="exact")
+    ap.add_argument("--device", default="cuda")
+    ap.add_argument("--top", type=int, default=32)
+    a = ap.parse_args(argv)
+    run_exact(
+        a.pair, DecipherConfig.from_yaml(a.config), a.name, ExactSettings(top=a.top), a.device
+    )
+
+
+if __name__ == "__main__":
+    main()
