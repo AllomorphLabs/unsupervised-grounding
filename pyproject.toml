@@ -8,6 +8,7 @@ dependencies = [
     "numpy>=2.5",
     "pyyaml>=6.0.4",
     "torch>=2.15",
+    "triton-windows==3.9.0.post30 ; sys_platform == 'win32'",
     "wordfreq>=3.1.1",
 ]
 

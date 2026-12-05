@@ -59,7 +59,7 @@ class SummaryFitter:
         )
         try:
             for bt in self.fitb:
-                decoder.decode(bt, st)
+                decoder.decode(bt, st, preds=False)
         finally:
             decoder.g, decoder.MA, decoder.mq = keep
         return st
@@ -135,6 +135,4 @@ class SummaryFitter:
                     log(
                         f"  cavity: thing {a_}'s appearance effects re-estimated without themselves"
                     )
-            XtX = Pd.T @ (stats[0].double()[:, None] * Pd)
-            XtY = Pd.T @ stats[1].double()
-        return self._finish(Wb, XtX, XtY)
+        return self._finish(Wb, XtX, XtY)  # XtX, XtY: the joint sums' (regress(stats) above)

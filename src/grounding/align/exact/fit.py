@@ -89,14 +89,14 @@ class ExactFit:
             }
             if g0 is None:  # the words-only stage: one pass gives the samples
                 dec.set_summary(None)
-                dec.decode(bt, None, samples=smp)
+                dec.decode(bt, None, samples=smp, preds=False)
             else:
                 # split learning: posterior sums under the summary model,
                 # samples from the words alone
                 dec.set_summary(g0, self.sf.Phi)
-                dec.decode(bt, stats)
+                dec.decode(bt, stats, preds=False)
                 dec.set_summary(None)
-                dec.decode(bt, None, samples=smp)
+                dec.decode(bt, None, samples=smp, preds=False)
             Np = cfg.particles
             nodes = smp["node"]
             Be_, n_s, Tm_ = nodes.shape

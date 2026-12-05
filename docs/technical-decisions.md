@@ -62,6 +62,7 @@ Status is **Decided** (code follows it), **Proposed** (current plan, not yet con
 | 54 | The matching search resolves count mismatch's near-ties as swaps, on equal footing | Proposed |
 | 55 | Every word position is read | Proposed |
 | 56 | The held-out score chooses between matchings only, by a margin; the schedule is fixed | Decided |
+| 57 | The exact engine's speed-ups: exact ones by default, the sampler and fused kernels tested like method changes | Proposed |
 
 ## 1. Python 3.15, PyTorch, uv
 
@@ -623,3 +624,16 @@ likelihood. Its noise on 128 held-out episodes is about 0.02 for a difference be
   for H3.
 - The schedule (8 untied words-only rounds, then 3 joint rounds; refits 2 and 2) is fixed by accuracy
   on the tuning pairs (decision 24) and frozen; there is no likelihood-based stopping rule.
+
+## 57. The exact engine's speed-ups: exact ones by default, the sampler and fused kernels tested like method changes
+
+Measured on a main-sized batch, where the time goes decides what changes. Two kinds of change:
+
+- **Exact (the same numbers, checked to the bit against the committed code):** a pass that only draws sampled histories skips the backward pass, whose results it never used; a words-only pass adds no zero summary term; the summary update reuses its regression sums; log-likelihoods are read off the GPU once per batch of episodes, not once per sentence; word vectors are made for a batch's sentences at once.
+- **Method changes by rounding or random numbers (Shane approved such changes for speed, 5 December 2026; each must match accuracy on both tuning pairs before it is frozen):**
+  - *Sampler v2.* A moved history's previous state is drawn among the few dozen changes into its source state (a table of incoming changes, at most 32 on the main worlds), not across all 1.5 million changes. The same distribution, other random numbers; checked against the exact posterior (the sampled occupancy converges to it as 1/sqrt(samples), as the old sampler's does).
+  - *Fused forward pass (Triton).* One sentence's forward step in three GPU kernels instead of about 25 passes over the changes; each change's evidence read from its list of flipped facts (at most 7) instead of a dense 79-column matrix; messages carried unnormalised, each column's scale divided out by the next step. Log-likelihoods agree to about 1e-8 relative.
+- **Training (language model; off by default until tested downstream):** fused AdamW, one GPU kernel for the update (a quarter less time a step on the main worlds, which are launch-bound); and the packed step recorded as a CUDA graph per bucket of 256 tokens (a padding episode fills the bucket; its targets are ignored), its sentence ends drawn on the computer's side as decision 47's graphed step does.
+- **Found on the way (not yet adopted):** the package's emission cache held about 4 GB per batch of episodes on the main worlds and pushed the GPU into shared memory (one batch's sampling pass 420 s; without the cache, exact, 19 s); and storing the forward messages in 16 bits loses the many tiny probabilities of the main worlds' graph (posterior sums 15% off a 32-bit reference; bfloat16 storage, the same size, 0.02%).
+- **Dependency.** Triton on Windows is the `triton-windows` package. With Python 3.15 it needs MSVC as its C compiler (the bundled one can't read 3.15's headers); `kernels.py` finds it. Fused multiply-adds are switched off (`TRITON_DEFAULT_FP_FUSION=0`) so that rounding stays plain.
+

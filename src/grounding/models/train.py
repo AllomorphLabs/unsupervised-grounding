@@ -30,6 +30,7 @@ from typing import Any
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 import yaml
 
 from grounding.data.corpus import PARTS
@@ -70,6 +71,9 @@ class TrainConfig:
     # only (FrameModel.loss): the same loss up to rounding, about a third less work.
     # Training-variation check: scripts/diagnostics/train_variants_check.py.
     packed: bool = False
+    # AdamW as one fused GPU kernel instead of a few hundred small ones a step (the same update up
+    # to rounding; about a quarter less time a step on the main worlds, launch-bound; decision 57).
+    fused: bool = False
 
 
 @dataclass(frozen=True)
@@ -222,6 +226,87 @@ class GraphedStep:
         return loss
 
 
+PACK_BUCKET = 256  # graphed packed steps pad each batch's token count to a multiple of this
+
+
+def plan_packed(
+    host: torch.Tensor, pad: int, anchor: int, longest: int, rng, per_episode: int = 16
+):
+    """A packed batch planned on the computer's side, in shapes fixed per bucket of total length
+    (``LanguageModel.loss_planned``): the episodes' tokens end to end, then a padding episode up
+    to the next multiple of ``PACK_BUCKET`` (at least one token, its targets ignored); and the
+    summary's sentence ends chosen by ``graphed_anchors`` on the batch padded to ``longest``."""
+    b, t = host.shape
+    lens = (host != pad).sum(1)
+    n = int(lens.sum())
+    n_pad = -(-(n + 1) // PACK_BUCKET) * PACK_BUCKET
+    lens_l = lens.tolist()
+    starts = torch.cumsum(lens, 0) - lens
+    idx = torch.cat([i * t + torch.arange(k) for i, k in enumerate(lens_l)])
+    ext = F.pad(host, (0, 1), value=pad).reshape(-1)
+    flat = torch.full((n_pad,), pad, dtype=torch.int64)
+    tgt = torch.full((n_pad,), pad, dtype=torch.int64)
+    pos = torch.zeros(n_pad, dtype=torch.int64)
+    flat[:n] = host.reshape(-1)[idx]
+    tgt[:n] = ext[idx + idx // t + 1]
+    pos[:n] = torch.cat([torch.arange(k) for k in lens_l])
+    pos[n:] = torch.arange(n_pad - n)
+    cu = torch.cat([starts, torch.tensor([n, n_pad])]).to(torch.int32)
+    fixed = torch.full((b, longest), pad, dtype=torch.int64)
+    fixed[:, :t] = host
+    rows, cols = graphed_anchors(fixed, anchor, longest, rng, per_episode)
+    return n_pad, (flat, tgt, pos, cu, starts, fixed, rows, cols)
+
+
+class GraphedPackedStep:
+    """``GraphedStep`` for packed batches: one CUDA graph per bucket of total length, recorded on
+    first use and replayed."""
+
+    def __init__(self, model, opt, amp: bool, longest: int):
+        self.model, self.opt, self.amp, self.longest = model, opt, amp, longest
+        self.graphs: dict = {}
+        self.pool = None
+
+    def _loss(self, ins):
+        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=self.amp, cache_enabled=False):
+            return self.model.loss_planned(*ins, longest=self.longest)
+
+    def _record(self, key, ins):
+        static = [x.clone() for x in ins]
+        g = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(g, pool=self.pool):
+            self.opt.zero_grad(set_to_none=False)
+            loss = self._loss(static)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
+            self.opt.step()
+        self.pool = g.pool()
+        self.graphs[key] = (g, static, loss)
+
+    def eager(self, ins):
+        """A real training step run eagerly on a side stream (before recording, as CUDA graphs
+        require)."""
+        side = torch.cuda.Stream()
+        side.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(side):
+            loss = self._loss(ins)
+            self.opt.zero_grad(set_to_none=False)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
+            self.opt.step()
+        torch.cuda.current_stream().wait_stream(side)
+        return loss
+
+    def __call__(self, key, ins):
+        if key not in self.graphs:
+            self._record(key, ins)
+        g, static, loss = self.graphs[key]
+        for d, x in zip(static, ins, strict=True):
+            d.copy_(x, non_blocking=True)
+        g.replay()
+        return loss
+
+
 def _lr(step: int, cfg: TrainConfig) -> float:
     if step < cfg.warmup:
         return cfg.lr * (step + 1) / cfg.warmup
@@ -273,7 +358,20 @@ def train(
     model = data.make_model(model_cfg).to(dev)
     tc = cfg.train
     graphed = tc.graphed and dev.type == "cuda" and stream == "lang"
-    if graphed:
+    gpacked = graphed and tc.packed
+    if gpacked:  # (graphed + packed) a CUDA graph per bucket of packed length (decision 57)
+        lr_t = torch.tensor(tc.lr, device=dev)
+        opt = torch.optim.AdamW(
+            model.parameters(),
+            lr=lr_t,
+            weight_decay=tc.weight_decay,
+            capturable=True,
+            fused=tc.fused,
+        )
+        arng = np.random.default_rng([seed, 2])
+        pstep = GraphedPackedStep(model, opt, tc.amp, data.longest)
+        warm = 3
+    elif graphed:
         lr_t = torch.tensor(tc.lr, device=dev)
         opt = torch.optim.AdamW(
             model.parameters(),
@@ -285,7 +383,12 @@ def train(
         stepper = GraphedStep(model, opt, tc.amp, min(tc.batch_size, len(data.train)), data.vocab)
         warm = 3  # eager steps before recording: real training steps, each run once
     else:
-        opt = torch.optim.AdamW(model.parameters(), lr=tc.lr, weight_decay=tc.weight_decay)
+        opt = torch.optim.AdamW(
+            model.parameters(),
+            lr=tc.lr,
+            weight_decay=tc.weight_decay,
+            fused=tc.fused and dev.type == "cuda",
+        )
 
     started = time.monotonic()
     metrics_file = (out / "metrics.jsonl").open("w", encoding="utf-8")
@@ -297,7 +400,17 @@ def train(
             stopped_by_time = True
             break
         picks = rng.choice(len(data.train), size=min(tc.batch_size, len(data.train)), replace=False)
-        if graphed:
+        if gpacked:
+            lr_t.fill_(_lr(step, tc))
+            spans = [data.train[i] for i in picks]
+            t = max(b - a for a, b in spans)
+            host = torch.full((len(spans), t), data.vocab, dtype=torch.int64)
+            for i, (a, b) in enumerate(spans):
+                host[i, : b - a] = data.data[a:b]
+            key, ins = plan_packed(host, data.vocab, data.anchor, data.longest, arng)
+            ins = [x.pin_memory().to(dev, non_blocking=True) for x in ins]
+            loss = pstep.eager(ins) if step < warm else pstep(key, ins)
+        elif graphed:
             lr_t.fill_(_lr(step, tc))
             spans = [data.train[i] for i in picks]
             t = max(b - a for a, b in spans)

@@ -35,6 +35,9 @@ class ExactSettings:
     cancel_n: int = 100  # cancellation matrix: candidate sentences
     cancel_ctx: int = 32  # contexts
     cancel_sent: int = 12  # sentences per context
+    cache: bool = True  # keep each sentence's evidence between the passes (memory for speed)
+    sampler: str = "v1"  # sampled histories: v1, or v2 (incoming-change table; decision 57)
+    fused: bool = False  # the forward and backward passes in fused GPU kernels (decision 57)
 
 
 def run_exact(
@@ -63,6 +66,9 @@ def run_exact(
         log=log,
         kappa=settings.kappa,
         chunk=settings.chunk,
+        cache=settings.cache,
+        sampler=settings.sampler,
+        fused=settings.fused,
     )
     sel = held_out(dec, g, P.select)
     dec.set_summary(g)

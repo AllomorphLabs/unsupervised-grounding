@@ -27,15 +27,22 @@ class Decoder:
         kappa: float = 0.2,
         store=torch.float16,
         cache: bool = False,
+        sampler: str = "v1",
+        fused: bool = False,
     ):
         self.G, self.f = G, fit
         self.dev = G.views.device
         self.chunk, self.kappa, self.store, self.cache = chunk, kappa, store, cache
+        self.sampler = sampler
+        self.fused = fused  # the forward pass in fused Triton kernels (kernels.py)
+        self._T = None
+        self._inc = None  # (sampler v2) each state's incoming changes, padded with -1
         views, src, dst = G.views, G.src, G.dst
         self.K, self.U = views.shape
         self.fs = views / views.sum(1, keepdim=True).clamp(min=1)
         on = (views[dst] - views[src]).clamp(min=0)
         off = (views[src] - views[dst]).clamp(min=0)
+        self._onoff = (on, off) if fused else None
         none = ((on.sum(1) + off.sum(1)) == 0).float()[:, None]
         dc = torch.cat([on, off, none], 1)
         self.dc = dc / dc.sum(1, keepdim=True)
@@ -75,19 +82,33 @@ class Decoder:
         return out  # (stay n x F, change n x F)
 
     @torch.no_grad()
-    def decode(self, bt, stats=None, ll_out=None, samples=None, ll_eps=None):
+    def decode(self, bt, stats=None, ll_out=None, samples=None, ll_eps=None, preds=True):
         """Posterior decode of batch ``bt``: the most probable state at each sentence;
         optionally the posterior sums for the summary model (``stats``), the log-likelihood
         (``ll_out``: forward only), the log-likelihood per episode (``ll_eps``, a tensor added to
-        in place: forward only) and exact sampled histories (``samples``)."""
+        in place: forward only) and exact sampled histories (``samples``).
+
+        ``preds=False``: the most probable states aren't wanted (the E-steps and the sampler only
+        use the sums and the samples), so they aren't read out, and a pass that only samples skips
+        the backward pass, which the sampler doesn't use. The same numbers either way."""
         fwd_only = ll_out is not None or ll_eps is not None
+        if self.fused:
+            from grounding.align.exact.kernels import EdgeTables
+            from grounding.align.exact.kernels import backward_step as bwd_step
+            from grounding.align.exact.kernels import forward_step as fwd_step
+            from grounding.align.exact.kernels import posterior as post_k
+
+            if self._T is None:
+                self._T = EdgeTables(self.G, *self._onoff, self.qn)
+            T = self._T
+        backward = preds or stats is not None or (self.resid is not None and self.g is not None)
         G, U, K, dev = self.G, self.U, self.K, self.dev
         src, dst, Tval, q = G.src, G.dst, G.Tval, G.q
         fs, dc, qn = self.fs, self.dc, self.qn
         s0, s1 = (self.f.sig / self.f.sig.sum()).tolist()
         g, MA, mq, kappa, KV = self.g, self.MA, self.mq, self.kappa, self.kappa_vec
         Tm, Be = bt.real.shape
-        preds = [[] for _ in range(Be)]
+        want, preds = preds, [[] for _ in range(Be)]
         TW_ = ((1 - q) * Tval)[:, None]
         QN_ = qn[:, None]
         QD_ = qn[dst][:, None]
@@ -96,8 +117,12 @@ class Decoder:
             real = bt.real[:, sl]
             B = real.shape[1]
 
+            # every sentence's word vectors at once (one call per chunk, not one per sentence)
+            tk = bt.tok[:, sl]
+            WV = [w_.reshape(Tm, B, -1) for w_ in self.word_vectors(tk.reshape(Tm * B, -1))]
+
             def emissions(t):  # (used only within this chunk's iteration)
-                Pst, Pmv = self.word_vectors(bt.tok[t, sl])  # noqa: B023
+                Pst, Pmv = WV[0][t], WV[1][t]  # noqa: B023
                 Est = fs @ Pst[:, :U].T  # K x B
                 Emv = s0 * (fs @ Pmv[:, :U].T)[dst] + s1 * (dc @ Pmv[:, U:].T)
                 Esty = torch.where(self.self_loop[:, None], Est[src], Emv)  # staying after a change
@@ -111,13 +136,56 @@ class Decoder:
                         )
                     S = lz.T
                 else:
-                    S = torch.zeros(K, B, device=dev)  # noqa: B023
+                    S = None  # words only: no summary term (adding zeros changes nothing)
                 return Est, Emv, Esty, S
 
+            def small(t):  # (fused) the node-sized parts of a sentence's evidence
+                Pst, Pmv = WV[0][t], WV[1][t]  # noqa: B023
+                Est = fs @ Pst[:, :U].T
+                Amv = fs @ Pmv[:, :U].T
+                S = None
+                if MA is not None:
+                    ZA = bt.z[t, sl] @ g.A  # noqa: B023
+                    if KV is not None:
+                        lz = (ZA * KV) @ MA.T - 0.5 * (MA * MA * KV).sum(1)[None]
+                    else:
+                        lz = kappa * (
+                            ZA @ MA.T - mq[None] - 0.5 * (ZA * ZA).sum(1, keepdim=True) + g.norm
+                        )
+                    S = lz.T.contiguous()
+                return Est.contiguous(), Amv.contiguous(), Pmv[:, U:].contiguous(), S
+
             an, ae = None, None
+            iz = None
             stored = []
+            lls, cnts = [], []  # (ll_out) read off the device once per chunk, added in order
             ecache = {} if self.cache else None
             for t in range(Tm):
+                if self.fused and an is not None:
+                    Est, Amv, Pc, S_ = small(t)
+                    an, ae, ae16, iz, llc = fwd_step(
+                        T,
+                        an,
+                        ae,
+                        iz,
+                        Est,
+                        Amv,
+                        Pc,
+                        S_,
+                        s0,
+                        s1,
+                        real[t],
+                        store16=not fwd_only,
+                        store=self.store,
+                    )
+                    if ll_out is not None:
+                        lls.append((llc * real[t]).sum())
+                        cnts.append(real[t].sum())
+                    if ll_eps is not None:
+                        ll_eps[e0 : e0 + B] += (llc * real[t]).to(ll_eps.dtype)
+                    if not fwd_only:
+                        stored.append((an, ae16))
+                    continue
                 Est, Emv, Esty, S = emissions(t)
                 if ecache is not None and not fwd_only:
                     ecache[t] = (Est, Emv, Esty, S)
@@ -127,14 +195,16 @@ class Decoder:
                     mass = an + torch.zeros_like(an).index_add_(0, dst, ae)
                     pn = QN_ * an * Est
                     pe = QD_ * ae * Esty + TW_ * mass[src] * Emv
-                ln = torch.log(pn.clamp(min=1e-38)) + S
-                le = torch.log(pe.clamp(min=1e-38)) + S[dst]
+                ln = torch.log(pn.clamp(min=1e-38))
+                le = torch.log(pe.clamp(min=1e-38))
+                if S is not None:
+                    ln, le = ln + S, le + S[dst]
                 mx = torch.maximum(ln.max(0, keepdim=True).values, le.max(0, keepdim=True).values)
                 nn_, ne_ = torch.exp(ln - mx), torch.exp(le - mx)
                 z_ = nn_.sum(0, keepdim=True) + ne_.sum(0, keepdim=True)
                 if ll_out is not None:
-                    ll_out[0] += float(((torch.log(z_) + mx)[0] * real[t]).sum())
-                    ll_out[1] += int(real[t].sum())
+                    lls.append(((torch.log(z_) + mx)[0] * real[t]).sum())
+                    cnts.append(real[t].sum())
                 if ll_eps is not None:
                     ll_eps[e0 : e0 + B] += ((torch.log(z_) + mx)[0] * real[t]).to(ll_eps.dtype)
                 nn_, ne_ = nn_ / z_, ne_ / z_
@@ -142,18 +212,46 @@ class Decoder:
                     keep = real[t][None]
                     nn_, ne_ = torch.where(keep, nn_, an), torch.where(keep, ne_, ae)
                 an, ae = nn_, ne_
+                iz = torch.ones(B, device=dev)
                 if not fwd_only:
                     stored.append((an, ae.to(self.store)))
+            if ll_out is not None:  # the same additions, in the same order, as one per sentence
+                for v_, c_ in zip(
+                    torch.stack(lls).tolist(), torch.stack(cnts).tolist(), strict=True
+                ):
+                    ll_out[0] += v_
+                    ll_out[1] += int(c_)
             if fwd_only:
+                continue
+            if not backward:
+                if samples is not None:
+                    (self._ffbs2 if self.sampler == "v2" else self._ffbs)(
+                        samples,
+                        stored,
+                        small
+                        if self.fused and self.sampler == "v2"
+                        else ((lambda t_: ecache[t_]) if ecache is not None else emissions),  # noqa: B023
+                        real,
+                        e0,
+                        B,
+                    )
                 continue
             bn = torch.ones(K, B, device=dev)
             be = torch.ones(len(src), B, device=dev)
             post = [None] * Tm
             for t in range(Tm - 1, -1, -1):
-                if t < Tm - 1:
+                if self.fused:
+                    if t < Tm - 1:
+                        Est, Amv, Pc, S_ = small(t + 1)
+                        bn, be = bwd_step(T, bn, be, Est, Amv, Pc, S_, s0, s1, real[t + 1])
+                    an_t, ae_t = stored[t]
+                    gam = post_k(T, an_t, ae_t.contiguous(), bn, be)
+                elif t < Tm - 1:
                     Est, Emv, Esty, S = ecache[t + 1] if ecache is not None else emissions(t + 1)
-                    lbn = torch.log(bn.clamp(min=1e-38)) + S
-                    lbe = torch.log(be.clamp(min=1e-38)) + S[dst]
+                    lbn = torch.log(bn.clamp(min=1e-38))
+                    lbe = torch.log(be.clamp(min=1e-38))
+                    if S is not None:
+                        lbn, lbe = lbn + S, lbe + S[dst]
                     mx = torch.maximum(
                         lbn.max(0, keepdim=True).values, lbe.max(0, keepdim=True).values
                     )
@@ -166,11 +264,13 @@ class Decoder:
                     keep = real[t + 1][None]
                     bn = torch.where(keep, nb_n, torch.ones_like(nb_n))
                     be = torch.where(keep, nb_e, torch.ones_like(nb_e))
-                an_t, ae_t = stored[t]
-                gam = an_t * bn + torch.zeros(K, B, device=dev).index_add_(
-                    0, dst, ae_t.float() * be
-                )
-                post[t] = gam.argmax(0)
+                if not self.fused:
+                    an_t, ae_t = stored[t]
+                    gam = an_t * bn + torch.zeros(K, B, device=dev).index_add_(
+                        0, dst, ae_t.float() * be
+                    )
+                if want:
+                    post[t] = gam.argmax(0)
                 if stats is not None:
                     w_ = gam / gam.sum(0, keepdim=True).clamp(min=1e-38) * real[t][None]
                     stats[0].add_(w_.sum(1))
@@ -185,7 +285,9 @@ class Decoder:
                 aw, bw = a1 @ g.A, b1 @ g.A
                 self.resid["num_d"] += (aw * bw).sum(0)
                 self.resid["den_d"] += 0.5 * ((aw * aw).sum(0) + (bw * bw).sum(0))
-            if self.cache:  # one copy off the device instead of one per sentence (the same numbers)
+            if not want:
+                pass
+            elif self.cache:  # one copy off the device, not one per sentence (the same numbers)
                 post_c = torch.stack(post).cpu().numpy()
                 n_c = real.sum(0).cpu().numpy()
                 for j in range(B):
@@ -195,7 +297,7 @@ class Decoder:
                     n = int(real[:, j].sum())
                     preds[e0 + j] = [int(post[t][j]) for t in range(n)]
             if samples is not None:
-                self._ffbs(
+                (self._ffbs2 if self.sampler == "v2" else self._ffbs)(
                     samples,
                     stored,
                     (lambda t_: ecache[t_]) if ecache is not None else emissions,  # noqa: B023
@@ -257,5 +359,98 @@ class Decoder:
             cur = torch.where(kind == 1, dst[idx], idx)
             node[:, t] = torch.where(t <= last, cur, node[:, t])
             kinds[:, t], idxs[:, t] = kind, idx
+        samples["node"][e0 : e0 + B] = node.reshape(B, n_s, Tm)
+        samples["moved"][e0 : e0 + B] = moved.reshape(B, n_s, Tm)
+
+    def _incoming(self):
+        """Each state's incoming changes (staying included, as ``_ffbs``), a K x max-in-degree
+        table padded with -1."""
+        if self._inc is None:
+            G, K = self.G, self.K
+            e = torch.arange(len(G.dst), device=self.dev)
+            d = G.dst
+            order = torch.argsort(d, stable=True)
+            e, d = e[order], d[order]
+            deg = torch.bincount(d, minlength=K)
+            first = torch.cumsum(deg, 0) - deg
+            slot = torch.arange(len(e), device=self.dev) - first[d]
+            inc = torch.full((K, max(int(deg.max()), 1)), -1, dtype=torch.long, device=self.dev)
+            inc[d, slot] = e
+            self._inc = inc
+        return self._inc
+
+    @torch.no_grad()
+    def _ffbs2(self, samples, stored, emissions, real, e0, B):
+        """Exact posterior samples of whole histories, as ``_ffbs`` (the same distribution, other
+        random numbers): a moved history's previous state is drawn among the at most a few dozen
+        changes into its source state, not across every change; the starts are drawn once per
+        episode; and no step waits for the device."""
+        G, K, dev = self.G, self.K, self.dev
+        src, dst, Tval, q, qn = G.src, G.dst, G.Tval, G.q, self.qn
+        n_s = samples["n"]
+        Tm = real.shape[0]
+        P = B * n_s
+        gen = samples["gen"]
+        inc = self._incoming()
+        bidx = torch.arange(B, device=dev).repeat_interleave(n_s)
+        lasts = (real.sum(0) - 1).long()
+        last = lasts[bidx]
+        # the start of each history (at its episode's last sentence), drawn for all at once
+        lt = lasts.tolist()
+        w0 = torch.stack(
+            [torch.cat([stored[lt[j]][0][:, j], stored[lt[j]][1][:, j].float()]) for j in range(B)]
+        )
+        pick0 = torch.multinomial(w0.clamp(min=0) + 1e-30, n_s, replacement=True, generator=gen)
+        pick0 = pick0.reshape(-1)
+        kind0, idx0 = (pick0 >= K).long(), torch.where(pick0 >= K, pick0 - K, pick0)
+        kind = torch.zeros(P, dtype=torch.long, device=dev)
+        idx = torch.zeros(P, dtype=torch.long, device=dev)
+        node = torch.zeros(P, Tm, dtype=torch.long, device=dev)
+        moved = torch.zeros(P, Tm, dtype=torch.bool, device=dev)
+        top = max(lt)
+        for t in range(Tm - 1, -1, -1):
+            if t > top:
+                continue
+            an_t, ae_t = stored[t]
+            start = last == t
+            kind, idx = torch.where(start, kind0, kind), torch.where(start, idx0, idx)
+            if t < top:
+                edge = (last > t) & (kind == 1)
+                e_ = torch.where(edge, idx, 0)
+                a_, b_ = src[e_], dst[e_]
+                ev = emissions(t + 1)
+                if (
+                    len(ev) == 4 and ev[1].shape[0] == K and self._T is not None
+                ):  # fused: (Est, Amv, Pc, S)
+                    Est, Amv, Pc, _ = ev
+                    T = self._T
+                    s0, s1 = (self.f.sig / self.f.sig.sum()).tolist()
+                    fl = T.flips[e_].long()
+                    dcp = (T.kinv[e_, None] * Pc[bidx[:, None], fl.clamp(min=0)] * (fl >= 0)).sum(1)
+                    emv = s0 * Amv[b_, bidx] + s1 * dcp
+                    esty = torch.where(src[e_] == b_, Est[a_, bidx], emv)
+                else:
+                    Est, Emv, Esty, S = ev
+                    emv, esty = Emv[e_, bidx], Esty[e_, bidx]
+                ia = inc[a_]  # P x d: the changes into the source state
+                ok = ia >= 0
+                ae_in = torch.where(ok, ae_t[ia.clamp(min=0), bidx[:, None]].float(), 0.0)
+                an_a = an_t[a_, bidx]
+                w_stay = ae_t[e_, bidx].float() * qn[b_] * esty
+                w_move = (an_a + ae_in.sum(1)) * (1 - q) * Tval[e_] * emv
+                u = torch.rand(P, device=dev, generator=gen)
+                mv = edge & (u * (w_stay + w_move) < w_move)
+                moved[:, t + 1] = mv
+                w = torch.cat([an_a[:, None], ae_in], 1).clamp(min=0)
+                cw = torch.cumsum(w, 1)
+                u2 = torch.rand(P, device=dev, generator=gen) * cw[:, -1]
+                pick = (cw <= u2[:, None]).sum(1).clamp(max=w.shape[1] - 1)
+                prev = torch.where(
+                    pick > 0, ia.gather(1, (pick - 1).clamp(min=0)[:, None])[:, 0], a_
+                )
+                kind = torch.where(mv, (pick > 0).long(), kind)
+                idx = torch.where(mv, prev, idx)
+            cur = torch.where(kind == 1, dst[idx], idx)
+            node[:, t] = torch.where(t <= last, cur, node[:, t])
         samples["node"][e0 : e0 + B] = node.reshape(B, n_s, Tm)
         samples["moved"][e0 : e0 + B] = moved.reshape(B, n_s, Tm)

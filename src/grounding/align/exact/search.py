@@ -80,10 +80,19 @@ def prepare(
     )
 
 
-def new_fit(P: Pair, m, kappa: float = 0.2, chunk: int = 4, cache: bool = True):
+def new_fit(
+    P: Pair,
+    m,
+    kappa: float = 0.2,
+    chunk: int = 4,
+    cache: bool = True,
+    sampler: str = "v1",
+    fused: bool = False,
+):
     f = make_fit(P.D, m)
     cold_start(f)
-    return f, Decoder(P.G, f, chunk=chunk, kappa=kappa, cache=cache)
+    dec = Decoder(P.G, f, chunk=chunk, kappa=kappa, cache=cache, sampler=sampler, fused=fused)
+    return f, dec
 
 
 def fit_matching(P: Pair, m, stages=DEFAULT, log=print, **kw):

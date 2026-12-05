@@ -196,6 +196,29 @@ class LanguageModel(nn.Module):
             cols.append(ends)
         return torch.cat(rows), torch.cat(cols)
 
+    def loss_planned(self, flat, tgt, pos, cu, starts, tokens, rows, cols, longest: int):
+        """``loss_packed`` from inputs planned on the computer's side, in fixed shapes for a
+        recorded CUDA graph (``train.plan_packed``): the packed tokens with their targets and
+        positions (a padding episode last, whose targets are ignored), episode bounds ``cu``, each
+        episode's start, the padded batch ``tokens`` (episodes x the longest episode) for the
+        summary's future targets, and the sentence ends ``rows``, ``cols`` (dummy ones, whose
+        futures are all padding, fill a fixed count)."""
+        h = self.backbone.forward_packed(self.embed(flat), pos, cu, longest)
+        loss = F.cross_entropy(self.head(h), tgt, ignore_index=self.pad)
+        if not self.future:
+            return loss
+        padded = F.pad(tokens, (0, self.future), value=self.pad)
+        fut = padded[rows[:, None], cols[:, None] + 1 + torch.arange(self.future, device=h.device)]
+        x = torch.cat(
+            [self.up(self.down(h[starts[rows] + cols]))[:, None], self.future_embed(fut[:, :-1])],
+            1,
+        )
+        fut_logits = self.future_head(self.future_decoder(x))
+        fut_loss = F.cross_entropy(
+            fut_logits.reshape(-1, self.vocab), fut.reshape(-1), ignore_index=self.pad
+        )
+        return loss + fut_loss
+
     def loss_packed(self, tokens: torch.Tensor, host: torch.Tensor) -> torch.Tensor:
         """``loss`` with the backbone run on the batch's episodes packed end to end rather than
         padded to the longest (``Backbone.forward_packed``): the same tokens, targets, sentence
