@@ -59,6 +59,7 @@ def run_exact(
         top=settings.top,
         passes=settings.passes,
         margin_z=settings.margin_z,
+        seed=root,
         log=log,
         kappa=settings.kappa,
         chunk=settings.chunk,

@@ -20,6 +20,7 @@ import copy
 import itertools
 from dataclasses import dataclass
 
+import numpy as np
 import torch
 
 from grounding.align.decipher import GridMatching, make_batches, make_fit, sample, standardise
@@ -152,8 +153,6 @@ def margin_test(ll_a, ll_c, n, z: float = 3.0, boot: int = 2000, seed: int = 0):
     """Candidate ``a`` against control ``c`` on the same held-out episodes: the difference in
     log-likelihood per sentence, its standard error by a paired bootstrap over episodes, and
     whether ``a`` wins by more than ``z`` standard errors (decision 56)."""
-    import numpy as np
-
     d = ll_a.sum() / n.sum() - ll_c.sum() / n.sum()
     idx = np.random.default_rng(seed).integers(0, len(n), size=(boot, len(n)))
     bs = (ll_a[idx].sum(1) - ll_c[idx].sum(1)) / n[idx].sum(1)
@@ -168,7 +167,9 @@ def swap(m, i, j):
     return GridMatching(tuple(v[:n]), tuple(v[n:]))
 
 
-def search(P: Pair, top: int = 32, passes: int = 2, margin_z: float = 3.0, log=print, **kw):
+def search(
+    P: Pair, top: int = 32, passes: int = 2, margin_z: float = 3.0, seed: int = 0, log=print, **kw
+):
     """The matching search; returns (matching, its fit, decoder, summary model, a log of
     decisions)."""
     D = P.D
@@ -194,10 +195,17 @@ def search(P: Pair, top: int = 32, passes: int = 2, margin_z: float = 3.0, log=p
             ll_c, n = controls[(rt, rp)]
             ll_a, _ = refit(P, f, best, swap(best, i, j), rt, rp, log=log, **kw)
             d, se, win = margin_test(ll_a, ll_c, n, z=margin_z)
-            # a swap is kept only if it wins by more than margin_z standard errors; a closer call
-            # keeps the current matching and is logged as undecided (where the world is
-            # ambiguous: reported for H3)
+            # a swap wins if it beats the control by more than margin_z standard errors and loses if
+            # it trails by more; anything closer is undecided (where the world is ambiguous:
+            # reported for H3) and settled by a seeded coin below
             verdict = "keep" if win else ("undecided" if d > -margin_z * se else "reject")
+            if verdict == "undecided":
+                # a near-tie: the data can't choose (exact symmetries fall here), so a fair coin
+                # does, seeded from the pair (reproducible); the swap rate then can't depend on the
+                # arbitrary order the names were listed in (decision 56)
+                coin = np.random.default_rng([seed, p, i, j]).random() < 0.5
+                verdict = "undecided: swapped" if coin else "undecided: kept"
+                win = coin
             decisions.append(
                 {
                     "pass": p + 1,
