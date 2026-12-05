@@ -55,6 +55,12 @@ Status is **Decided** (code follows it), **Proposed** (current plan, not yet con
 | 47 | The language model's training step is graphed | Proposed |
 | 48 | Training batches are packed, not padded | Decided |
 | 49 | The split step's cost on the main worlds | Proposed |
+| 50 | A cold fit learns each position's background/fact mixture | Proposed |
+| 51 | Kind tying is decided on informed tables, from the matching's own ties | Proposed |
+| 52 | A fit runs as one process through its stages | Proposed |
+| 53 | The exact engine lives in the package, proven identical to its prototype | Proposed |
+| 54 | The matching search resolves count mismatch's near-ties as swaps, on equal footing | Proposed |
+| 55 | Every word position is read | Proposed |
 
 ## 1. Python 3.15, PyTorch, uv
 
@@ -567,3 +573,35 @@ The split step fits the summary model's mixture over every distinct unit view th
 **Direction chosen (Shane), to be validated:** cap the split step's views (`split_views`, taking the commonest; drawing them by prior, `split_views_sample`, if the cap loses facts). Two orders instead of three (`split_orders: 2`) was dropped: over 274 past split steps the third order beat the first two by more than 0.01 in only 3% (`split_orders_stats.py`), but traced on three saved states it ran no extra trials and cost nothing, its trials all repeating cached ones (`split_trace.py`, entry 125). Every second summary (`split_summary_step: 2`) was dropped: replayed from three saved split states with the view cap, it lost 2.9 in likelihood on one (entry 124). Each change is checked on the tuning pairs, then the calibration world, before it enters a frozen config.
 
 **Open (for Shane), the background:** a method change for the main conditions, checked on the tuning pairs and the calibration world before the main conditions: for example a fixed number of the commonest views in the split step (`split_views`), every second summary (`split_summary_step`), or fewer orders of the weak facts. Both options exist, off by default and in no frozen config. First evidence, one saved state of grid pair 1: the commonest half of the views reached a higher score on all of them, in half the time (entry 124).
+
+## 50. A cold fit learns each position's background/fact mixture
+
+Each word position mixes a background (word frequencies with no world behind them) and the facts' word tables. A fit started from scratch must learn that mixture from its first round (`tables_mix=1`), not keep the starting 50/50. With the mixture fixed, half of every word is explained by a background that already knows every word, so the fact tables never commit, and every cold start stalled at 7-15% (pair 1). With it learned, the cold start reaches the joint stage at 49.7% (pair 1) instead of ~36% at best. It also helps a fit started from a search finalist: the main pair rose from 82.5% to 85.6%.
+
+## 51. Kind tying is decided on informed tables, from the matching's own ties
+
+Kind tying shares word tables between things of the same structural kind, pairing their appearance channels by the language's own words-only likelihood. Three rules:
+
+- Each decision starts from the matching's own ties, not the fit's current ones. Before, a later decision tied on top of an earlier one, and two different choices merged both agents' appearance units into one table (pair 1: hunger lost its direction).
+- A pairing the language can't distinguish (likelihood gap below 1e-4 nats per sentence) is left untied. Before, the first pairing won the tie, which is the renderer's arbitrary channel order (pair 2: one agent's hunger was read backwards). That is a renderer breaking a symmetry, which the proposal's renderer checks exist to catch.
+- A cold fit's words-only rounds run untied; tying is decided at the start of the joint stage, when the tables can tell the pairings apart (gaps of 0.024 and 0.087 nats per sentence on pairs 2 and 1, both choosing the correct pairing).
+
+Result from cold: pair 1 75.0% (warm pipeline 74.4%), pair 2 87.2% (warm 80.7%), both agents' hunger at 0.97.
+
+The choice uses only the language; the world's dynamics are never consulted, so a symmetry broken through the dynamics leaves the method unchanged (as with kind tying before).
+
+## 52. A fit runs as one process through its stages
+
+A fit's stages (words-only rounds, then the summary from the words and joint rounds; and refits) run in one process (`sN.key=value` options per stage), keeping the batches, graph and caches in memory. At each stage boundary the process repeats exactly what a fresh process does after loading the saved state. Checked against chained processes: word tables bit-identical, the summary model within 3.5e-6, the same as two chained runs differ from each other (GPU summation order). 11% faster on a two-stage fit; it also makes multi-stage tests cheaper to write and run.
+
+## 53. The exact engine lives in the package, proven identical to its prototype
+
+`grounding.align.exact` holds only the method's path (graph, decoder, kind tying, inverse prior, summary model, EM round, schedule, relabelling, cancellation matrix, search, runner); the prototype script stays as the diagnostic bench with its experimental options. Every module is tested against the prototype on a tiny pair that builds and trains in seconds on the CPU, and agrees to the bit (13 tests). The runner writes the decipher scorer's format with the run record, so results are scored behind the pre-registration firewall like every other method's.
+
+## 54. The matching search resolves count mismatch's near-ties as swaps, on equal footing
+
+Every matching the word classes allow is ranked by count mismatch (unchanged). The near-tied top candidates differ from the best by a few independent two-way swaps (pair 1: five). After a full cold fit of the best, each swap is compared with the best on equal footing (both refitted from that fit with exactly the swap's slots reset), scored by the engine's held-out likelihood; winning swaps are kept and the search repeats once. Rejected: a matching that emerges with no search (it never leaves the symmetric start); comparing a candidate with the source matching refitted (it compared two wrong matchings whenever the source was wrong); scoring before any joint round (6 of 8 correct). On equal footing the full refit ranked the truth first in 8 of 8 comparisons on the tuning pairs.
+
+## 55. Every word position is read
+
+Sentences are read to their full length (the longest sentence in the language stream; 7 on the grid worlds), so the drop sentence keeps its tense. On pair 1 the words-only stage rose from 33% to 41%; the final accuracy was unchanged (75.0%).

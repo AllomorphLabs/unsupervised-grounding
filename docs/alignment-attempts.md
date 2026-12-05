@@ -20,7 +20,16 @@ taught us.
 
 ## Where we are now
 
-*(Updated as the work moves on. Last updated after experiment 116.)*
+*(Updated as the work moves on. Last updated after experiment 128.)*
+
+**The exact engine (entries 126-128).** A new decipherer: exact inference over a graph of the world's
+states built from the frame model, with the matching chosen by count mismatch and a search over the
+few swaps it can't resolve. From a cold start (no fit from the old method), under the true matching:
+pair 1 75.0%, pair 2 87.2%, main 83.5% (the old method's best fits: 74.4%, 80.7%, 85.6%). On equal
+footing its own held-out score ranks the true matching above every wrong candidate tried (8 of 8).
+Open: the broken glass's place on pair 1 (0.86), the search's end-to-end validation (running), the
+controls with the new engine, and main-size cost. The method's path is in `grounding.align.exact`,
+identical to the prototype to the bit.
 
 **Phase 3, grid video and state vectors with nothing hand-written (entries 56-106).**
 - Both observation formats find their structure from their own statistics, and the words'
@@ -3705,3 +3714,86 @@ trained models, none tuned on or looked at.
   the calibration world with the view cap scaled to its size (9,600 views, as 50,000 are of the main
   grid's; `configs/grid-frozen-v3-calibration.yaml`: at 23,650 views the cap would otherwise never
   bind), and the one v3 run on each rehearsal pair.
+
+**126. An exact engine on the world's own graph: deciphering a matching exactly, with kind tying, interventional inverses and per-direction summary weights.**
+- *Why:* the particle decipherer's errors on grid video were in the alignment, not the watcher
+  (entries 89-98), and it was slow at the main worlds' size. A prototype engine
+  (`scripts/diagnostics/joint_exact.py`) replaces particles with exact forward-backward inference
+  over a graph of the world's states, built from the observation stream alone: every type of change
+  the frames show (which facts switch on and off) is possible wherever it applies, scored by the
+  trained frame model, and pruned below 1/1000 of each state's likeliest change. The graph built
+  from the sample alone had left 31% of the agents' change probability without its mirror image;
+  this one doesn't.
+- *What it adds:* split learning (the word tables learn from the words' own posteriors, the summary
+  model from the joint ones); the cavity step for the agents' appearance effects; kind tying (the
+  tables of things of the same structural kind are tied, the pairing of their appearance channels
+  chosen by the language's own likelihood, never by the dynamics, so a symmetry broken through the
+  dynamics leaves the method unchanged); interventional inverse completion (a fact's ending is
+  seeded with the sentences that undo its onset in the trained language model: the cancellation
+  matrix, measured by inserting sentences into real contexts, no labels); per-direction summary
+  weights from the residuals' lag-1 correlation; and selection by the held-out joint likelihood.
+- *Results under the true matching* (a diagnosis mode: the matching search was not yet wired in):
+  the main rehearsal pair (spent) 15.2% with the frozen method, 82.5% with the engine started from
+  the old search's fit (upper bound with the true word tables and a summary fitted to the truth,
+  90.2%); tuning pairs 1 and 2 from the old search's finalists 74.4% and 80.7%.
+- *Bug found and fixed:* every config read six word positions, and all worlds have seven-word "drop"
+  sentences, so their last word (the tense) was cut. Sentences are now read to their full length
+  (`decipher.positions`).
+- *Not kept:* event-level decipherment, global structure matching, and the "fading" and "predictive
+  timer" readings of the summary (refuted by interventional checks).
+
+**127. The cold start works: the mixture was frozen, and kind tying had two bugs. The matching contest, done on equal footing, ranks the truth first 8 of 8 times.**
+- *The stall:* every cold start (no fit from the old search) ended at 7-15% on pair 1, whatever was
+  added (participant constraints, direction anchoring, summary-first starts, joint tables). Noise to
+  break the start's symmetry changed nothing, and the words alone preferred the right solution by 1.4
+  nats per sentence, so the answer was in the data. The cause: each position's mix of background
+  (plain word frequencies) and fact tables was learned only with `tables_mix=1`, and no cold start
+  had it, so half of every word stayed explained by the background and the fact tables never
+  committed. With it learned, pair 1 reached 54.3% and pair 2 65.3%.
+- *Kind tying's two bugs:* on pair 2 the agents' appearance channels were paired by the renderer's
+  arbitrary channel order (the language couldn't yet tell the pairings apart, and the first won the
+  tie), so one agent's hunger was read backwards; on pair 1 a later stage tied on top of an earlier
+  one, merging both agents' hungry and normal into one table. Fixed: each decision starts from the
+  matching's own ties, a pairing the language can't tell apart is left untied, and the cold
+  words-only rounds run untied. The language then chose the correct pairing on all three worlds.
+  From cold: pair 1 75.0% (warm 74.4%), pair 2 87.2% (warm 80.7%), main 83.5% after six joint
+  rounds (warm 85.6%; frozen method's start 15.2%). This was a renderer breaking a symmetry, the
+  case the proposal's renderer checks exist for.
+- *The persistent driver:* a fit's stages run in one process, repeating at each boundary what a
+  fresh process does after loading the saved state: identical up to the engine's own GPU noise
+  (two chained runs differ by the same 3.5e-6), 11% faster.
+- *The contest:* a refit from a wrong matching's fit, with the facts whose names change reset, then
+  scored by the held-out likelihood. Comparing a candidate with the source refitted turned out to
+  compare two wrong matchings whenever the source was wrong; the right comparison is the truth
+  against each wrong candidate on equal footing (same source, the union of their reset facts, same
+  schedule). With the full refit schedule (two words-only rounds, the summary from the words, two
+  joint rounds) the truth won all four comparisons on each tuning pair, by 0.21-1.06 nats per
+  sentence. Scoring before any joint round got 6 of 8.
+- *Speed:* four words-only rounds instead of eight saved six minutes and cost eight points: kept
+  eight. The held-out likelihood preferred a 67% fit to a 75% one, so it can compare matchings on
+  one schedule but can't choose a schedule.
+
+**128. The glass, the search, and the engine in the package.**
+- *Main from cold* (the fixes, true matching): 83.5% after six joint rounds; a full cold fit at main
+  size takes 58 minutes.
+- *The glass on pair 1 (0.86):* every error is on the broken glass, one place off. Dropping the
+  fragile glass breaks it, and a broken glass is never named again, so a wrong place persists. The
+  drop sentence is decoded as the agent moving to a neighbour, and the next sentence ("the glass
+  breaks") breaks it there. Ruled out one by one: the cut-off seventh word (reading all seven lifted
+  the words-only stage from 33% to 41%, kept, but not the glass), the graph's pruning, the frame
+  model's probabilities, a lag of the summary, per-direction weights. The summary is the cause
+  (0.93 with the words alone, 0.86 with it). Refitting the summary from the words at the end of a
+  fit helped the pilots (+6, +1.5) but cost main 9 points, so it was dropped. Next: an event-aware
+  summary model (a sentence arriving by a change carries that change's own effect on the summary).
+- *No search at all* (every name an ordinary word, the matching left to emerge): stayed at 0.1%;
+  the start is fully symmetric and nothing breaks it.
+- *The search:* count mismatch (the method's ranking) puts the truth 6th of 60,480 (pair 1), 1st of
+  17,280 (pair 2) and 23rd of 1,209,600 (main). The near-tied candidates differ by a few independent
+  two-way swaps, so the search fits the best candidate fully and resolves each swap on equal footing
+  (the swap and the best, each refitted with just the swap's slots reset). Validation on both tuning
+  pairs: running.
+- *The package:* the method's path is now `grounding.align.exact` (graph, decoder, kind tying,
+  inverse prior, summary model, EM round, schedule, relabelling, cancellation matrix, search,
+  runner), each module tested against the prototype on a tiny pair and identical to the bit (13
+  tests); the runner writes the decipher scorer's format with the run record. An emission cache is
+  exact but only 1% faster on the CPU.
