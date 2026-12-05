@@ -46,6 +46,22 @@ Status is **Decided** (code follows it), **Proposed** (current plan, not yet con
 | 38 | The scrambled world: every consequence drawn at a rate shared by all entities | Decided |
 | 39 | Grammar only: every word redrawn at random, keeping kinds, frequencies and frames | Decided |
 | 40 | How H1's probes and continuation test are run | Decided |
+| 41 | Main conditions derive each pair's seed from the condition's name | Decided |
+| 42 | Near-symmetries of three kinds and two mechanisms, matched on symmetry cost | Decided |
+| 43 | A near-symmetry must have finite symmetry cost | Decided |
+| 44 | A rehearsal world checks the frozen method at main size | Decided |
+| 45 | Overlap pairs are scored up to both worlds' symmetries | Decided |
+| 46 | Models train in deterministic mode | Decided |
+| 47 | The language model's training step is graphed | Proposed |
+| 48 | Training batches are packed, not padded | Decided |
+| 49 | The split step's cost on the main worlds | Proposed |
+| 50 | A cold fit learns each position's background/fact mixture | Proposed |
+| 51 | Kind tying is decided on informed tables, from the matching's own ties | Proposed |
+| 52 | A fit runs as one process through its stages | Proposed |
+| 53 | The exact engine lives in the package, proven identical to its prototype | Proposed |
+| 54 | The matching search resolves count mismatch's near-ties as swaps, on equal footing | Proposed |
+| 55 | Every word position is read | Proposed |
+| 56 | The held-out score chooses between matchings only, by a margin; the schedule is fixed | Decided |
 
 ## 1. Python 3.15, PyTorch, uv
 
@@ -393,6 +409,8 @@ Findings so far (experiment log, entry 115): fewer variants would cost accuracy 
 
 Entry 116: exact speed-ups, on by default (bit-identical to the committed code, checked on the CPU, on the GPU and on real data): the split step's arithmetic fused into a few GPU kernels, repeated split trials reused, and the waits for the GPU removed from the split step, the particle filter and the language model's training. Together with forking, a grid search is about 3 times cheaper. Three method options, off by default, for the re-freeze: the frame model's sampler with its hidden units sorted by degree (`sampler_order: degree`, 1.65 times faster sampling), fit and selection episodes batched by length (`sort_episodes`), and the word counts added in a fixed order on the GPU (`deterministic`), without which a fit doesn't reproduce itself. The first two are under test on the tuning pairs (entry 117); Shane chose the third for the re-freeze, once two runs with it are checked to agree exactly.
 
+Entry 124: the exact speed options (environment switches, off by default until the whole-search check) now cover the main worlds' shapes (grid frames of 270 values, state frames of 56) and the row counts a real search uses, and the split step's fused path covers the main worlds' view counts. A bug in the recorded sampler is fixed (its recording was reused for a new generator that happened to get a freed one's id), so earlier searches can't be reproduced bit for bit by any changed code; the whole-search check compares the committed path with every option on, both on the fixed code. On the main worlds the split step dominates: it grows with the number of distinct unit views (122,902 on the rehearsal grid world, 241,205 on the rehearsal state world, against 23,184 on the pilot grid), so the frozen method's split moves would cost several hours a pair. Reducing them is a method question (entry 124), not a speed option.
+
 **Proposed:** test both before the method is frozen for the main conditions. A 2-3x cheaper search would bring the grid conditions from about 1,700 to about 800 GPU-hours.
 
 ## 33. The main worlds: one new base world with switchable symmetries
@@ -459,6 +477,149 @@ The pre-registration fixes H1's comparisons and thresholds (30 November): state 
 
 - **Models and points.** For each of the 10 pairs per world (base, scrambled, grammar-only), the language model trained by the frozen config (`configs/lang-50k-steps.yaml`), read at its last layer at every sentence end (the full stop), the same points the alignment uses. Every layer is also reported, but only the last is tested, so no layer is chosen by its result. Probes are fitted on sentence ends from training episodes (up to 20,000, sampled with the pair's seed) and scored on sentence ends from held-out episodes (up to 10,000).
 - **State probes.** One probe per fact of the world state after the step a sentence belongs to (the start state, for the opening sentences): each agent's place, each agent's hunger, and each object's location (at a place, carried by an agent, broken at a place, or gone); 8 facts in the base world. Each probe is linear (multinomial logistic regression with a fixed small L2 penalty, fitted to convergence), scored by held-out accuracy. For each fact, the base world's accuracy is compared with the grammar-only control's; with Holm correction across the 8 facts, the state-probe criterion holds if every fact passes. Two-layer probes are reported beside them, untested: the pilot found a language model whose object locations a linear probe read at 0.43-0.63 and a two-layer probe at 0.97 (experiment log, entry 42), so the two-layer result shows whether a linear failure means absence.
-- **The continuation test** (Vafa et al., 2024, adapted to random dynamics and scored as rates). Pairs of held-out prefixes, each ending at a step boundary, are drawn in two kinds: *same-state* pairs (different histories, same true state) and *different-state* pairs (states that differ in exactly one fact and whose next-event distributions differ in the base world). For each prefix, the model's probability of every sentence that could come next (every event possible from either state, rendered as its sentence, scored by teacher forcing and renormalised over that set) gives a next-sentence distribution, and the two prefixes' distributions are compared by total variation. A pair is told apart if that distance is at least 0.1. Compression is the share of same-state pairs not told apart, distinction the share of different-state pairs told apart, and the test's rate is their mean. The pairs are chosen by the **base world's** dynamics in every condition, so the scrambled world's model is asked to tell apart the same kinds of states; in its world most of them lead to the same next events, so a high rate there would show distinction that doesn't come from causal structure. 1,000 pairs of each kind per model.
+- **The continuation test** (Vafa et al., 2024, adapted to random dynamics and scored as rates). Pairs of held-out prefixes, each ending at a step boundary, are drawn in two kinds: *same-state* pairs (different histories, same true state) and *different-state* pairs (states that differ in exactly one fact and whose next-event distributions differ in the base world by a total variation of at least 0.1, so a perfect model of the base world would tell them apart). For each prefix, the model's probability of every sentence that could come next (every event possible from either state, rendered as its sentence, scored by teacher forcing and renormalised over that set) gives a next-sentence distribution, and the two prefixes' distributions are compared by total variation. A pair is told apart if that distance is at least 0.1. Compression is the share of same-state pairs not told apart, distinction the share of different-state pairs told apart, and the test's rate is their mean. The pairs are chosen by the **base world's** dynamics in every condition, so the scrambled world's model is asked to tell apart the same kinds of states; in its world most of them lead to the same next events, so a high rate there would show distinction that doesn't come from causal structure. 1,000 pairs of each kind per model.
 - **Causal-consequence probes: a problem, and a proposed fix.** A probe trained on true labels can learn a rule itself: at the end of "A drops the jar at the well", a linear probe for "the jar is broken" can succeed from the word "jar" alone, since in the base world only the jar breaks. The probe would then pass because the world is predictable, not because the model knows its rules. The proposed fix measures consequences by the model's own predictions, with no probe fitted: after each sentence whose step has an unsaid consequence (in the language, a drop: whether a "breaks" sentence follows), the share of cases where the model's prediction matches what followed: it predicts the break when it gives the sentence saying the object breaks a probability above one half (of the two outcomes, the more probable). Up to 2,000 held-out drops per model. Implemented in `grounding.analysis.h1`. The base world's consequences are fixed by which object was dropped, the scrambled world's by a shared chance of 1 in 4, so its model can reach at most 75% there. This departs from the proposal's wording ("causal-consequence probes"), and the pre-registration says so. The alternative, keeping a probe as worded, would partly measure the world rather than the model.
 - **Intervention tests** (the proposal's methods table) are exploratory and reported, not tested: editing the hidden state along a state probe's direction (Li et al., 2023) and measuring the change in the model's next-sentence distribution.
+
+## 41. Main conditions derive each pair's seed from the condition's name
+
+Pair *k* of every corpus config used root seed *k*. With several main conditions, pair 0 of every ladder level, intervention and overlap level would then share its vocabulary draw, token numbering, observation key and random streams, which correlates pairs across conditions and breaks the exchangeability that the registered permutation tests across conditions assume (raised by an independent review of the pre-registration).
+
+**Decided (Shane):** a corpus config may set `seed_namespace`; pair *k*'s root seed is then the first 32 bits of SHA-256("*namespace*:*k*") (`CorpusConfig.pair_root`). Every main condition sets it to its own name, and `grounding.data.make` refuses to build a main condition without it. Pilot and calibration configs leave it unset, so every existing pair regenerates exactly as before. Everything downstream (models, alignment) already derives its seeds from the pair's recorded root seed.
+
+## 42. Near-symmetries of three kinds and two mechanisms, matched on symmetry cost
+
+An independent review of the pre-registration pointed out that a graded result on the ladder alone could not say whether confusion depends on the world or on the place mirror in particular, nor whether it comes from the dynamics or from word frequencies, since the ladder's habit makes the meadow's word more frequent.
+
+**Decided (Shane):** H3 (b) keeps its framing and is tested across three kinds of entity and two ways of breaking.
+
+- **Flow mirror** (`ring(mirror_flow=w)`): both agents, leaving the meadow, prefer the ford, and leaving the tower, prefer the well, by weight *w*. This drifts one way round the ring. It needs habits tied to the place moved from (`Habit.origin`). How often the meadow and the tower are visited, and gone to, stays exactly equal (computed by `scripts/worlds/near_symmetry_kinds.py`), so word frequencies cannot tell them apart.
+- **Object ladder** (`ring(takes=(1, 1, w, 1))`): agents take the bead more readily than the pin. Weights on how readily objects are dropped reach lower violation rates for the same weight; take weights above about 20 level off near 15%.
+- **Levels matched on cost.** Each kind has a level at symmetry costs of about 0.001, 0.02 and 0.16:
+
+  | Kind | Weights | Symmetry costs |
+  |---|---|---|
+  | Flow mirror | 11/10, 3/2, 3 | 0.0012, 0.0217, 0.1587 |
+  | Object ladder | 5/4, 9/4, 10 | 0.0014, 0.0205, 0.1578 |
+  | Ladder | 11/10, 3/2, 3, 5 | 0.0012, 0.0217, 0.161, 0.334 |
+  | Interventions | 5/4, 2, 5 | 0.0024, 0.0245, 0.134 |
+
+  At matched cost the violation rates differ, so the two scores make different predictions.
+- **Pair counts.** 15 pairs per level of the ladder, the flow mirror and the object ladder; 10 per intervention level. Every symmetry not broken by design stays exact, which is checked by renderer-check tests for the flow and object worlds.
+- **Tests and power.** A simulation of the pooled rank test and the one-curve test is reported in the pre-registration (Section 3.3).
+
+## 43. A near-symmetry must have finite symmetry cost
+
+The table of every same-kind transposition in every main world (`scripts/worlds/transpositions.py`) showed that exchanging two objects with different rules has a low violation rate: jar and bead 4.3% in the base world, pear and bead 2.4%. The same holds for the well and the ford (6.4%). The events that tell them apart (a break, eating, feeding) are rare per step. Under the registered rule, any relabelling below 10% is a predicted confusion, so H3 (d) would have excused nearly every object confusion. Each of these relabellings has infinite symmetry cost: the relabelled world gives probability 0 to an event the world produces, so one such event settles it.
+
+**Decided (Shane):** a relabelling counts as a near-symmetry only if its symmetry cost is finite. H3 (d)'s predicted pairs are then those exchanged by an automorphism, by the relabelling a condition breaks by design, or by a finite-cost relabelling with a violation rate below 10%. This narrows what is excused, so it tightens the test. It also refines the proposal's definition ("a relabelling that almost commutes with the dynamics"), and the proposal and pre-registration state it.
+
+## 44. A rehearsal world checks the frozen method at main size
+
+The main worlds (129,024 reachable states) are larger than any world the method was developed on, so the frozen method's cost and reach at that size are unknown before the main conditions run.
+
+**Decided (Shane):** a rehearsal world (`worlds.rehearsal`) is built to the main worlds' make-up (two interchangeable agents, four places, four objects with one fragile and one edible, one feeding place) but to a different shape: a diamond, with different names. It has 8 automorphisms (`tests/sim/test_rehearsal.py`). One pair in each format (`configs/rehearsal-grid.yaml`, `configs/rehearsal-state.yaml`) is run once with the frozen method, unchanged; the result is reported and is not a test. The rehearsal world is used for nothing else.
+
+The first rehearsal grid pair (`pair-000`) was used to choose the split step's view cap (experiment log, entry 125), so it is spent; the one frozen run uses a fresh pair (`pair-001`, the next seed). The state rehearsal pair was used only for exactness checks and cost measurements, and stays.
+
+The state-vector world model trains for a fixed number of steps (`configs/state-frame-model.yaml`), like the language model (decision 36), so its training does not depend on how fast the GPU runs.
+
+## 45. Overlap pairs are scored up to both worlds' symmetries
+
+The transposition table (decision 43) showed that two overlap worlds gain exact symmetries the base world lacks: without feeding at the well, the well and the ford are interchangeable (indeed all four places, on the ring); without breaking, the jar, bead and pin are. At overlap level 4 the language world has the first and the observation world the second, so a reading that exchanges the jar's and the bead's words is as good as the true one, by the same argument as for any exact symmetry. Scoring up to the language world's group alone would have counted that as an error.
+
+**Decided (Shane):** a pair whose streams come from different worlds is scored up to every relabelling of the language world's entities generated by both worlds' automorphisms, entities matched by name (`two_world_group` in `grounding.analysis.score`; tested on a small level-4 pair: 32 and 24 automorphisms generate a group of 96). This applies to accuracy up to symmetry (H4) and to H3 (d)'s predicted pairs.
+
+## 46. Models train in deterministic mode
+
+Two trainings of the same language model, with the same seeds, code and data, ended with held-out losses of 1.180207 and 1.180211 (`scripts/diagnostics/train_exact.py`): some of the GPU's additions (an embedding's gradient, for one) finish in whatever order its threads do. The search reproduces itself (`deterministic: true` in the frozen alignment configs), but training did not, so the claim that every run reproduces exactly from its config, seeds and commit was not true of trained models.
+
+**Decided (Shane):** the training configs set `deterministic: true` (`TrainConfig.deterministic`): PyTorch's deterministic algorithms, with cuBLAS's fixed workspace. Two trainings then agree bit for bit. It cost about 5% a step (143-150 ms against 138-140 over 300 steps, with evaluation), which finding the summary's sentence ends without waiting for the GPU (exact under this mode: every weight equal) more than recovers (137 ms). The world models are checked the same way (`scripts/diagnostics/train_obs_det.py`).
+
+The calibration pairs' models were trained before this, without it. A model trained in deterministic mode is a draw from the same procedure, which differed between runs only in the last bits, so the calibration check stands.
+
+Deterministic mode also fills every new tensor's memory with NaN before use, a guard against reading memory never written. Training reads no such memory, so it is switched off (`torch.utils.deterministic.fill_uninitialized_memory`; `GROUNDING_TRAIN_FILL=1` restores it): every weight is the same bit for bit after 300 steps (`scripts/diagnostics/train_variants_check.py`), and a step is about a sixth faster.
+
+## 47. The language model's training step is graphed
+
+A language model's training step took about 93 ms for a 6.5-million-parameter model whose arithmetic needs well under 20 ms: a profile showed about 1,130 kernel launches a step, and 32 calls to `randperm` a step (choosing each episode's sentence ends for the summary), each run through the computer's side and so a wait for the GPU. Training is about a sixth of the compute budget.
+
+**Proposed** (Shane accepted the change in random draws, 2 December), behind `TrainConfig.graphed`, until its check (`scripts/diagnostics/train_graphed_check.py`) and a full-length comparison pass: each training step is recorded once per padded batch length as a CUDA graph and replayed.
+
+- Batches are padded to a multiple of 64 tokens (capped at the model's context), so a few graphs cover every step. Padding comes after every real token, so causal attention and the loss, which ignores padding, are the same mathematics; only the rounding of the larger shapes differs.
+- The summary's sentence ends (16 an episode, chosen uniformly at random without replacement) are drawn on the computer's side by their own seeded generator and padded to a fixed count with an anchor whose next tokens are all padding, which adds nothing to the loss. This draws different random sentence ends from the plain step's `randperm`: equivalent to another seed, not another method.
+- The optimiser is AdamW in its capturable form, with the learning rate held on the GPU and set each step.
+- The first 3 steps run eagerly, then each length's step is recorded and replayed; every step runs once. Training stays deterministic, and a graphed run reproduces itself bit for bit.
+
+It is accepted if graphed training reproduces itself and its losses are within the spread between training seeds, and adopted only for models trained after that; the calibration pairs' models stand as trained.
+
+## 48. Training batches are packed, not padded
+
+A training batch's episodes are padded to the longest of them, and episodes average about two thirds of a batch's longest, so about a third of every step's work is on padding, which the loss then ignores.
+
+**Proposed**, behind `TrainConfig.packed`, until its check (`scripts/diagnostics/train_variants_check.py`, against the spread between training seeds) and a full-length comparison pass:
+
+- The language model's backbone runs on the batch's episodes packed end to end, with attention kept within each episode (`LanguageModel.loss_packed`, PyTorch's variable-length attention). Causal attention never let a real token see padding, so this is the same mathematics; the same tokens, targets, sentence ends and random draws are used. On a real batch the packed and padded losses agreed to every printed digit; only the rounding of the different shapes differs.
+- The frame model's head (most of its step) runs on real frames only (`FrameModel.loss(packed=True)`); the same values are averaged in the same order.
+- Over 3,000 steps of grid pair 1, alone on the GPU: a language-model step 51.2 ms packed against 59.3 ms; held-out losses 0.8285 and 0.8272 packed (two seeds) against 0.8244-0.8353 for three seeds of the plain step. Two packed runs agree bit for bit. The frame model is no faster packed (15.4 ms against 15.1), so only the language model would use it.
+
+It is accepted if packed training reproduces itself and its losses are within the spread between training seeds, and adopted only for models trained after that.
+
+**Decided (Shane):** packed batches for the language model in v3 (`configs/lang-v3.yaml`); the frame model stays unpacked. A full-length run (50,000 steps, the first rehearsal grid pair, against its plain model) is reported in the experiment log.
+
+## 49. The split step's cost on the main worlds
+
+The split step fits the summary model's mixture over every distinct unit view the frame stream shows (pruned to 0.999 of the frames), and its cost grows with their number. The rehearsal worlds (decision 44) have about five times as many as the pilot: 122,902 on the grid world and 241,205 on the state world, against 23,184 on the pilot grid, and the views are spread so evenly that pruning harder barely helps (0.9 of the frames still keeps 83,099 and 163,530). The frozen method's split moves would then take about 13 minutes a step on the main grid world, and a grid search and its lookup-table control have 16 steps each: about 7 hours a pair from split moves alone (experiment log, entry 124). The exact speed-ups don't close that gap.
+
+**Direction chosen (Shane), to be validated:** cap the split step's views (`split_views`, taking the commonest; drawing them by prior, `split_views_sample`, if the cap loses facts). Two orders instead of three (`split_orders: 2`) was dropped: over 274 past split steps the third order beat the first two by more than 0.01 in only 3% (`split_orders_stats.py`), but traced on three saved states it ran no extra trials and cost nothing, its trials all repeating cached ones (`split_trace.py`, entry 125). Every second summary (`split_summary_step: 2`) was dropped: replayed from three saved split states with the view cap, it lost 2.9 in likelihood on one (entry 124). Each change is checked on the tuning pairs, then the calibration world, before it enters a frozen config.
+
+**Open (for Shane), the background:** a method change for the main conditions, checked on the tuning pairs and the calibration world before the main conditions: for example a fixed number of the commonest views in the split step (`split_views`), every second summary (`split_summary_step`), or fewer orders of the weak facts. Both options exist, off by default and in no frozen config. First evidence, one saved state of grid pair 1: the commonest half of the views reached a higher score on all of them, in half the time (entry 124).
+
+## 50. A cold fit learns each position's background/fact mixture
+
+Each word position mixes a background (word frequencies with no world behind them) and the facts' word tables. A fit started from scratch must learn that mixture from its first round (`tables_mix=1`), not keep the starting 50/50. With the mixture fixed, half of every word is explained by a background that already knows every word, so the fact tables never commit, and every cold start stalled at 7-15% (pair 1). With it learned, the cold start reaches the joint stage at 49.7% (pair 1) instead of ~36% at best. It also helps a fit started from a search finalist: the main pair rose from 82.5% to 85.6%.
+
+## 51. Kind tying is decided on informed tables, from the matching's own ties
+
+Kind tying shares word tables between things of the same structural kind, pairing their appearance channels by the language's own words-only likelihood. Three rules:
+
+- Each decision starts from the matching's own ties, not the fit's current ones. Before, a later decision tied on top of an earlier one, and two different choices merged both agents' appearance units into one table (pair 1: hunger lost its direction).
+- A pairing the language can't distinguish (likelihood gap below 1e-4 nats per sentence) is left untied. Before, the first pairing won the tie, which is the renderer's arbitrary channel order (pair 2: one agent's hunger was read backwards). That is a renderer breaking a symmetry, which the proposal's renderer checks exist to catch.
+- A cold fit's words-only rounds run untied; tying is decided at the start of the joint stage, when the tables can tell the pairings apart (gaps of 0.024 and 0.087 nats per sentence on pairs 2 and 1, both choosing the correct pairing).
+
+Result from cold: pair 1 75.0% (warm pipeline 74.4%), pair 2 87.2% (warm 80.7%), both agents' hunger at 0.97.
+
+The choice uses only the language; the world's dynamics are never consulted, so a symmetry broken through the dynamics leaves the method unchanged (as with kind tying before).
+
+## 52. A fit runs as one process through its stages
+
+A fit's stages (words-only rounds, then the summary from the words and joint rounds; and refits) run in one process (`sN.key=value` options per stage), keeping the batches, graph and caches in memory. At each stage boundary the process repeats exactly what a fresh process does after loading the saved state. Checked against chained processes: word tables bit-identical, the summary model within 3.5e-6, the same as two chained runs differ from each other (GPU summation order). 11% faster on a two-stage fit; it also makes multi-stage tests cheaper to write and run.
+
+## 53. The exact engine lives in the package, proven identical to its prototype
+
+`grounding.align.exact` holds only the method's path (graph, decoder, kind tying, inverse prior, summary model, EM round, schedule, relabelling, cancellation matrix, search, runner); the prototype script stays as the diagnostic bench with its experimental options. Every module is tested against the prototype on a tiny pair that builds and trains in seconds on the CPU, and agrees to the bit (13 tests). The runner writes the decipher scorer's format with the run record, so results are scored behind the pre-registration firewall like every other method's.
+
+## 54. The matching search resolves count mismatch's near-ties as swaps, on equal footing
+
+Every matching the word classes allow is ranked by count mismatch (unchanged). The near-tied top candidates differ from the best by a few independent two-way swaps (pair 1: five). After a full cold fit of the best, each swap is compared with the best on equal footing (both refitted from that fit with exactly the swap's slots reset), scored by the engine's held-out likelihood; winning swaps are kept and the search repeats once. Rejected: a matching that emerges with no search (it never leaves the symmetric start); comparing a candidate with the source matching refitted (it compared two wrong matchings whenever the source was wrong); scoring before any joint round (6 of 8 correct). On equal footing the full refit ranked the truth first in 8 of 8 comparisons on the tuning pairs.
+
+## 55. Every word position is read
+
+Sentences are read to their full length (the longest sentence in the language stream; 7 on the grid worlds), so the drop sentence keeps its tense. On pair 1 the words-only stage rose from 33% to 41%; the final accuracy was unchanged (75.0%).
+
+## 56. The held-out score chooses between matchings only, by a margin; the schedule is fixed
+
+The engine's held-out score (the joint log-likelihood per sentence on the selection episodes) is
+used only to compare matchings fitted on the same schedule. It is not used to choose a schedule or
+to stop rounds: on tuning pair 1 it separated a 54% fit from a 75% fit by 0.41 (19 standard
+errors) but preferred a 67% fit to the 75% one by 0.045 (2 standard errors), because the remaining
+errors are facts no later sentence mentions, which cost accuracy at every sentence but almost no
+likelihood. Its noise on 128 held-out episodes is about 0.02 for a difference between two fits.
+
+- A comparison is decided only when the difference exceeds 3 standard errors of that comparison's
+  own paired difference (bootstrap over held-out episodes), so the margin keeps its meaning on worlds
+  with different noise. A closer call keeps the current matching and is logged as undecided: such
+  calls fall where the world's structure is ambiguous, and are reported with the confusion matrices
+  for H3.
+- The schedule (8 untied words-only rounds, then 3 joint rounds; refits 2 and 2) is fixed by accuracy
+  on the tuning pairs (decision 24) and frozen; there is no likelihood-based stopping rule.

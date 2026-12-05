@@ -20,6 +20,17 @@ places:
   orchard: {sense: omw-en-03463832-n}  # where agents feed
   quay: {sense: omw-en-04033082-n}
   forge: {sense: omw-en-03383646-n}  # the smith's workplace
+  # The main worlds (decision 33)
+  well: {sense: omw-en-04572344-n}  # a shaft dug for water; where agents feed
+  meadow: {sense: omw-en-08570634-n}
+  ford: {sense: omw-en-09283623-n}  # a shallow crossing of a stream
+  tower: {sense: omw-en-04460130-n}
+  cairn: {sense: omw-en-07273802-n}  # the richer world's fifth place
+  # The rehearsal world (a main-sized world used only to check the frozen method's size)
+  barn: {sense: omw-en-02793495-n}  # where agents feed
+  mill: {sense: omw-en-03316406-n}
+  bridge: {sense: omw-en-02898711-n}
+  pond: {sense: omw-en-09397391-n}
 
 objects:
   glass: {sense: omw-en-03438257-n}  # drinking glass
@@ -29,6 +40,16 @@ objects:
   lamp: {sense: omw-en-03636248-n}
   plum: {sense: omw-en-07751451-n}  # the fruit
   key: {sense: omw-en-03613294-n}  # opens a lock
+  # The main worlds (decision 33)
+  jar: {sense: omw-en-03593526-n}
+  pear: {sense: omw-en-07767847-n}  # the fruit
+  bead: {sense: omw-en-02815071-n}
+  pin: {sense: omw-en-03940256-n}  # a small slender piece of wood or metal
+  # The rehearsal world
+  vase: {sense: omw-en-04522168-n}
+  bread: {sense: omw-en-07679356-n}
+  coin: {sense: omw-en-13388245-n}
+  bell: {sense: omw-en-02824448-n}
 
 verbs:
   be: {sense: omw-en-02655135-v, extra: [is, are, was, were, been, am]}  # be somewhere

@@ -1,0 +1,21 @@
+{
+ "align": {
+  "t": {
+   "finalist-0.npz": "735f491544b8198e08f640798b3d1251ad29d3cab4ab49a3def929d02e874cb3",
+   "finalist-1.npz": "5447b59db5e5e089131490b465220f613ce9ce959bd54a5123601012fef085b1",
+   "summary": "4f0401d88578b3d5904f83ee857747bc93030fcc5cd65dc5ce4c8f3026001348"
+  }
+ },
+ "data": {
+  "lang.npz": "307b9cf33b3e26eb95bf5212c143629993c63b059695cce8744a580c98825da9",
+  "lang_tokens.json": "dd030aadeb9a3e7275d9ccf3e516f9743d2e854d1fcc9f00b5bb24046623e94a",
+  "obs.npz": "045589314016bf6e3de8f9912da855a1acd0b19adf3880943371274384c16975"
+ },
+ "models": {
+  "lang-ps": "c9f794692e65cc3abc0d8e471b45783d175bff16e0dee8b35518e79131b5cbb4",
+  "obs-joint": "32f905dcd943abcadc1b795ec3ddd9155aee84cfaebe0f0741768c7275bd5a48"
+ },
+ "scores": {
+  "score-t.json": "50edfc3cab399d217382c62007aac3b96c0b460966e245c2354abd0c33421b0d"
+ }
+}

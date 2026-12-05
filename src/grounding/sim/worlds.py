@@ -96,6 +96,7 @@ JAR, PEAR, BEAD, PIN = range(4)
 def ring(
     mirror: Fraction | int | str = 1,
     agent: Fraction | int | str = 1,
+    mirror_flow: Fraction | int | str = 1,
     takes: tuple[Fraction | int | str, ...] = (),
     drops: tuple[Fraction | int | str, ...] = (),
     hunger: Fraction | int | str = Fraction(1, 5),
@@ -119,6 +120,10 @@ def ring(
       same preference for both keeps the agent swap.
     - ``agent``: agent A prefers moving to the ford by this weight, breaking the agent swap; the
       ford lies on the mirror's axis, so the mirror is kept.
+    - ``mirror_flow``: both agents, when leaving the meadow, prefer the ford, and when leaving the
+      tower, prefer the well, by this weight: a drift one way round the ring. The mirror would send
+      it the other way, so it is broken, through the dynamics alone; how often the meadow and the
+      tower are visited is meant to stay equal (checked by computation, not assumed).
     - ``takes``: how readily each object (jar, pear, bead, pin) is taken, relative to 1. Unequal
       weights for the bead and the pin break the object swap, and tell the objects apart by their
       rules, as the symmetry-free world needs (decision 26).
@@ -141,6 +146,10 @@ def ring(
         habits += [Habit(agent=a, place=MEADOW, weight=Fraction(mirror)) for a in (0, 1)]
     if Fraction(agent) != 1:
         habits.append(Habit(agent=0, place=FORD, weight=Fraction(agent)))
+    if Fraction(mirror_flow) != 1:
+        for a in (0, 1):
+            habits.append(Habit(agent=a, place=FORD, weight=Fraction(mirror_flow), origin=MEADOW))
+            habits.append(Habit(agent=a, place=WELL, weight=Fraction(mirror_flow), origin=TOWER))
     names = ("jar", "pear", "bead", "pin")
     keep = [i for i, n in enumerate(names) if n not in drop]
     if len(keep) + len(drop) != len(names):
@@ -200,6 +209,29 @@ def scrambled(base: str = "ring", **args) -> World:
     return replace(make_world(base, **args), scramble=True, habits=(), takes=(), drops=())
 
 
+def rehearsal() -> World:
+    """The rehearsal world: built to the main worlds' size and make-up, but to a different shape and
+    with different things, to check before registration that the frozen method copes with a world of
+    that size (its cost, its screen of candidate readings, its accuracy). Used for nothing else.
+
+    Four places in a diamond: the barn joined to the mill and the bridge, the mill and the bridge
+    joined to each other, and both joined to the pond; feeding at the barn. Four objects: the vase
+    breaks when dropped, the bread can be eaten, the coin and the bell have identical roles. Two
+    interchangeable agents. Its automorphisms: the agent swap, the mill-bridge mirror and the
+    coin-bell swap, in every combination.
+    """
+    barn, mill, bridge, pond = range(4)
+    return World(
+        agents=("A", "B"),
+        places=("barn", "mill", "bridge", "pond"),
+        edges=((barn, mill), (barn, bridge), (mill, bridge), (mill, pond), (bridge, pond)),
+        objects=("vase", "bread", "coin", "bell"),
+        fragile=frozenset({0}),
+        edible=frozenset({1}),
+        feeding=frozenset({barn}),
+    )
+
+
 WORLDS = {
     "pilot": pilot,
     "lured": lured,
@@ -207,6 +239,7 @@ WORLDS = {
     "ring": ring,
     "calibration": calibration,
     "scrambled": scrambled,
+    "rehearsal": rehearsal,
 }
 
 

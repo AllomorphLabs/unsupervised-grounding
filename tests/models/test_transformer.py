@@ -1,3 +1,4 @@
+import pytest
 import torch
 
 from grounding.models.transformer import FrameModel, LanguageModel, ModelConfig, count_parameters
@@ -205,3 +206,49 @@ def test_sampler_sorted_by_degree_is_the_same_network():
     model.sampler_order = "degree"
     assert torch.equal(model._sample_eager(h, torch.Generator().manual_seed(3)), x)
     assert (plain == x).float().mean() > 0.999
+
+
+def test_frame_loss_packed_matches_padded():
+    torch.manual_seed(0)
+    cfg = ModelConfig(layers=2, width=16, heads=2, context=32, joint=True, joint_hidden=32)
+    model = FrameModel(6, cfg).eval()
+    frames = (torch.rand(3, 9, 6) < 0.3).float()
+    mask = torch.ones(3, 9, dtype=torch.bool)
+    mask[1, 5:] = False
+    mask[2, 3:] = False
+    frames[~mask] = 0.0
+    a, b = model.loss(frames, mask), model.loss(frames, mask, packed=True)
+    assert torch.allclose(a, b, atol=1e-6)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
+def test_recorded_sampler_draws_from_each_new_generator():
+    # A recording draws from the generator it was recorded with; a new generator, even one given a
+    # freed generator's id, must be recorded again (eager sampling is the reference).
+    torch.manual_seed(0)
+    cfg = ModelConfig(layers=2, width=16, heads=2, context=32, joint=True, joint_hidden=32)
+    model = FrameModel(6, cfg).cuda().eval()
+    h = torch.randn(64, 16, device="cuda")
+    want = model.sample_next(h, torch.Generator(device="cuda").manual_seed(3))
+    model.use_graph = True
+    for _ in range(4):
+        g = torch.Generator(device="cuda").manual_seed(3)
+        assert torch.equal(model.sample_next(h, g), want)
+        del g
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
+def test_packed_language_loss_matches_padded():
+    torch.manual_seed(0)
+    cfg = ModelConfig(layers=2, width=32, heads=2, context=40, future=4, summary=8)
+    model = LanguageModel(10, cfg, anchor=9).cuda()
+    host = torch.randint(0, 10, (3, 30))
+    host[1, 20:] = model.pad
+    host[2, 11:] = model.pad
+    tok = host.cuda()
+    with torch.autocast("cuda", dtype=torch.bfloat16):
+        torch.manual_seed(1)
+        a = model.loss(tok, host=host)
+        torch.manual_seed(1)
+        b = model.loss_packed(tok, host)
+    assert torch.allclose(a.float(), b.float(), atol=1e-2)

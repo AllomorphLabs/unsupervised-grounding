@@ -2,8 +2,9 @@
 
     uv run python -m grounding.data.make configs/pilot.yaml --pairs 0-9
 
-Pair ``k`` uses root seed ``k`` and is written to
-``runs/<config name>/pair-<k>/data/``.
+Pair ``k`` uses root seed ``k`` (or, with ``seed_namespace`` in the config, a seed derived from
+that name and ``k``) and is written to ``runs/<config name>/pair-<k>/data/``. A main condition must
+set ``seed_namespace``, so that no two conditions share seeds.
 """
 
 import argparse
@@ -11,6 +12,7 @@ from pathlib import Path
 
 from grounding.data.config import CorpusConfig
 from grounding.data.corpus import generate_pair
+from grounding.runs.conditions import CONDITIONS
 
 
 def parse_pairs(spec: str) -> list[int]:
@@ -27,8 +29,14 @@ def main() -> None:
     args = p.parse_args()
 
     cfg = CorpusConfig.from_yaml(args.config)
+    condition = args.config.stem
+    if CONDITIONS.get(condition) and cfg.seed_namespace != condition:
+        raise ValueError(
+            f"{condition!r} is a main condition: its config must set seed_namespace: {condition}"
+        )
     for k in parse_pairs(args.pairs):
-        out = generate_pair(cfg, k, args.runs / args.config.stem / f"pair-{k:03d}" / "data")
+        root = cfg.pair_root(k)
+        out = generate_pair(cfg, root, args.runs / condition / f"pair-{k:03d}" / "data")
         print(f"wrote {out}")
 
 

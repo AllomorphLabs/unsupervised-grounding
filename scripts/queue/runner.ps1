@@ -1,34 +1,45 @@
-# Unattended GPU job queue: runs jobs one at a time, independent of any Claude session.
-# Queue: runs/queue/jobs.txt, one job per line: "<name> | <command>". Lines starting with # are ignored.
+# Unattended job queue: runs jobs one at a time, independent of any Claude session.
+# Queue: runs/queue/<Jobs>, one job per line: "<name> | <command>". Lines starting with # are ignored.
 # Each job writes runs/queue/<name>.log and, when finished, runs/queue/<name>.done (holding the exit code).
 # A job already marked .done is skipped, so jobs can be appended while the runner is running.
-# The runner stops when runs/queue/STOP exists, or after it has been idle for $IdleMinutes.
-param([int]$IdleMinutes = 600)
+# The runner stops when runs/queue/STOP (or runs/queue/<Name>.STOP) exists, or after it has been idle
+# for $IdleMinutes.
+#
+# Two runners can share the machine: the GPU runner (the defaults) and a CPU runner for jobs that
+# need no GPU (data generation, facts, scoring, the cipher), so the GPU never waits for them:
+#   powershell -File scripts/queue/runner.ps1 -Jobs cpu-jobs.txt -Name cpu-runner -Cpu
+# With -Cpu the GPU is hidden from every job and each job gets two CPU threads.
+param([int]$IdleMinutes = 600, [string]$Jobs = "jobs.txt", [string]$Name = "runner", [switch]$Cpu)
 $root = "C:\Sites\allomorphlabs\unsupervised-grounding"
 $q = Join-Path $root "runs\queue"
 Set-Location $root
+if ($Cpu) {
+    $env:CUDA_VISIBLE_DEVICES = "-1"  # (an empty value would delete the variable, leaving the GPU visible)
+    $env:OMP_NUM_THREADS = "2"
+}
+$runlog = Join-Path $q "$Name.log"
 $idleSince = Get-Date
 while ($true) {
-    if (Test-Path (Join-Path $q "STOP")) { break }
+    if ((Test-Path (Join-Path $q "STOP")) -or (Test-Path (Join-Path $q "$Name.STOP"))) { break }
     $next = $null
-    foreach ($line in Get-Content (Join-Path $q "jobs.txt") -ErrorAction SilentlyContinue) {
+    foreach ($line in Get-Content (Join-Path $q $Jobs) -ErrorAction SilentlyContinue) {
         if ($line -match '^\s*#' -or $line -notmatch '\|') { continue }
-        $name, $cmd = $line.Split('|', 2) | ForEach-Object { $_.Trim() }
-        if (-not (Test-Path (Join-Path $q "$name.done")) -and -not (Test-Path (Join-Path $q "$name.running"))) { $next = @($name, $cmd); break }
+        $jn, $cmd = $line.Split('|', 2) | ForEach-Object { $_.Trim() }
+        if (-not (Test-Path (Join-Path $q "$jn.done")) -and -not (Test-Path (Join-Path $q "$jn.running"))) { $next = @($jn, $cmd); break }
     }
     if ($null -eq $next) {
         if (((Get-Date) - $idleSince).TotalMinutes -gt $IdleMinutes) { break }
         Start-Sleep -Seconds 20; continue
     }
-    $name, $cmd = $next
-    $log = Join-Path $q "$name.log"
-    Set-Content (Join-Path $q "$name.running") (Get-Date -Format o)
-    Add-Content (Join-Path $q "runner.log") "$(Get-Date -Format o) start $name : $cmd"
+    $jn, $cmd = $next
+    $log = Join-Path $q "$jn.log"
+    Set-Content (Join-Path $q "$jn.running") (Get-Date -Format o)
+    Add-Content $runlog "$(Get-Date -Format o) start $jn : $cmd"
     & cmd.exe /c "$cmd > `"$log`" 2>&1"
     $code = $LASTEXITCODE
-    Set-Content (Join-Path $q "$name.done") $code
-    Remove-Item (Join-Path $q "$name.running") -ErrorAction SilentlyContinue
-    Add-Content (Join-Path $q "runner.log") "$(Get-Date -Format o) end $name exit $code"
+    Set-Content (Join-Path $q "$jn.done") $code
+    Remove-Item (Join-Path $q "$jn.running") -ErrorAction SilentlyContinue
+    Add-Content $runlog "$(Get-Date -Format o) end $jn exit $code"
     $idleSince = Get-Date
 }
-Add-Content (Join-Path $q "runner.log") "$(Get-Date -Format o) runner stopped"
+Add-Content $runlog "$(Get-Date -Format o) runner stopped"

@@ -6,6 +6,9 @@
 apple:
 - apple
 - apples
+barn:
+- barn
+- barns
 be:
 - am
 - are
@@ -17,6 +20,17 @@ be:
 - is
 - was
 - were
+bead:
+- bead
+- beads
+bell:
+- bell
+- bells
+bread:
+- bread
+- breads
+- breadstuff
+- breadstuffs
 break:
 - break
 - breaked
@@ -30,6 +44,11 @@ break:
 - separating
 - shatter
 - smash
+bridge:
+- bridge
+- bridges
+- span
+- spans
 bush:
 - berries
 - berry
@@ -37,9 +56,15 @@ bush:
 - bushes
 - shrub
 - shrubs
+cairn:
+- cairn
+- cairns
 cave:
 - cave
 - caves
+coin:
+- coin
+- coins
 drop:
 - drop
 - droped
@@ -54,6 +79,11 @@ eat:
 - eaten
 - eating
 - eats
+ford:
+- crossing
+- crossings
+- ford
+- fords
 forge:
 - forge
 - forges
@@ -92,12 +122,27 @@ hungry:
 - hungry
 - starve
 - starving
+jar:
+- jar
+- jars
 key:
 - key
 - keys
 lamp:
 - lamp
 - lamps
+meadow:
+- hayfield
+- hayfields
+- meadow
+- meadows
+mill:
+- factories
+- factory
+- manufactories
+- manufactory
+- mill
+- mills
 orchard:
 - grove
 - groves
@@ -107,9 +152,20 @@ orchard:
 - plantations
 - woodlet
 - woodlets
+pear:
+- pear
+- pears
+pin:
+- pin
+- pins
 plum:
 - plum
 - plums
+pond:
+- pond
+- ponds
+- pool
+- pools
 quay:
 - quay
 - quays
@@ -133,8 +189,17 @@ take:
 - takes
 - taking
 - took
+tower:
+- tower
+- towers
+vase:
+- vase
+- vases
 wait:
 - wait
 - waited
 - waiting
 - waits
+well:
+- well
+- wells

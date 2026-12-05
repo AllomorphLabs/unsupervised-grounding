@@ -6,12 +6,18 @@ times one more pass with each main part wrapped in a timer that waits for the GP
 after it. The waits change the overlap between parts, so the shares are approximate; the plain
 pass's time is the real one.
 
-    uv run python scripts/diagnostics/filter_profile.py
+    uv run python scripts/diagnostics/filter_profile.py [option ...]
+    (options set on the frame model, e.g. ``sampler_kernel share_context``; with options the fit
+    episodes are cut to 64, as the speed checks use, and the GPU kernels taking most time are
+    listed too)
 """
 
 import json
+import os
+import sys
 import time
 from collections import defaultdict
+from dataclasses import replace
 from pathlib import Path
 
 import torch
@@ -33,7 +39,17 @@ from grounding.runs.record import read_record
 R = Path(__file__).resolve().parents[2]
 pair = R / "runs/pilot-grid-facts/pair-001"
 cfg = DecipherConfig.from_yaml(R / "configs/tuning/one-variant-edits.yaml")
+opts = sys.argv[1:]
+if opts:
+    cfg = replace(cfg, train_episodes=64)
 D = GridDecipherer(pair, cfg, "cuda")
+for o in opts:
+    if o in ("dedupe", "lognext_kernel", "prefix"):  # read by the filter from the environment
+        os.environ["GROUNDING_" + o.upper()] = "1"
+    elif o.startswith("sampler_kernel="):
+        D.fm.sampler_kernel = int(o.split("=")[1])
+    else:
+        setattr(D.fm, o, True)
 eps = sample(D.lang, read_record(pair / "data").seed, cfg)
 lm = load_model(pair / "models" / cfg.lang_model, "cuda")
 batches = make_batches(D.lang, eps["fit"], cfg, lm, "cuda")
@@ -91,3 +107,16 @@ for name, s in sorted(spent.items(), key=lambda x: -x[1]):
     print(f"  {name:40s} {s:6.1f}s {100 * s / wrapped:5.1f}%  ({calls[name]} calls)")
 rest = wrapped - sum(spent.values())
 print(f"  {'everything else (resampling, weights)':40s} {rest:6.1f}s {100 * rest / wrapped:5.1f}%")
+
+from torch.profiler import ProfilerActivity, profile  # noqa: E402
+
+with profile(activities=[ProfilerActivity.CUDA]) as prof:
+    torch.cuda.synchronize()
+    t0 = time.perf_counter()
+    f.run(batches, seed=7)
+    torch.cuda.synchronize()
+    w = time.perf_counter() - t0
+ev = prof.key_averages()
+busy = sum(e.self_device_time_total for e in ev) / 1e6
+print(f"profiled pass: {w:.1f}s wall, GPU kernels {busy:.1f}s ({100 * busy / w:.0f}%)")
+print(ev.table(sort_by="self_device_time_total", row_limit=25))
