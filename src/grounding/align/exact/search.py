@@ -108,11 +108,9 @@ def held_out(dec, g, batches) -> float:
     return acc[0] / acc[1]
 
 
-def refit(
-    P: Pair, base, m0, m1, reset_things=(), reset_places=(), stages=REFIT, log=print, **kw
-) -> float:
+def refit(P: Pair, base, m0, m1, reset_things=(), reset_places=(), stages=REFIT, log=print, **kw):
     """``base`` (a fit of ``m0``) moved to ``m1`` with the given slots reset, refitted, and
-    scored."""
+    scored per held-out episode: (log-likelihoods, sentence counts)."""
     f, dec = new_fit(P, m1, **kw)
     f.__dict__.update(
         {k: copy.deepcopy(v) for k, v in base.__dict__.items() if k not in ("D", "focus_mask")}
@@ -130,7 +128,37 @@ def refit(
     )
     sf = SummaryFitter(P.G, P.fitb, P.pairs)
     g = run(P.D, m1, f, dec, sf, P.fitb, stages, inverse=P.inverse, log=log)
-    return held_out(dec, g, P.select)
+    return held_out_episodes(dec, g, P.select)
+
+
+def held_out_episodes(dec, g, batches):
+    """Each held-out episode's joint log-likelihood and sentence count (as ``held_out``)."""
+    keep = dec.kappa_vec
+    dec.kappa_vec = None
+    dec.set_summary(g)
+    lls, ns = [], []
+    try:
+        for bt in batches:
+            ll = torch.zeros(bt.real.shape[1], dtype=torch.float64, device=bt.real.device)
+            dec.decode(bt, ll_eps=ll)
+            lls.append(ll.cpu())
+            ns.append(bt.real.sum(0).cpu())
+    finally:
+        dec.kappa_vec = keep
+    return torch.cat(lls).numpy(), torch.cat(ns).double().numpy()
+
+
+def margin_test(ll_a, ll_c, n, z: float = 3.0, boot: int = 2000, seed: int = 0):
+    """Candidate ``a`` against control ``c`` on the same held-out episodes: the difference in
+    log-likelihood per sentence, its standard error by a paired bootstrap over episodes, and
+    whether ``a`` wins by more than ``z`` standard errors (decision 56)."""
+    import numpy as np
+
+    d = ll_a.sum() / n.sum() - ll_c.sum() / n.sum()
+    idx = np.random.default_rng(seed).integers(0, len(n), size=(boot, len(n)))
+    bs = (ll_a[idx].sum(1) - ll_c[idx].sum(1)) / n[idx].sum(1)
+    se = float(bs.std())
+    return float(d), se, bool(d > z * se)
 
 
 def swap(m, i, j):
@@ -140,7 +168,7 @@ def swap(m, i, j):
     return GridMatching(tuple(v[:n]), tuple(v[n:]))
 
 
-def search(P: Pair, top: int = 32, passes: int = 2, log=print, **kw):
+def search(P: Pair, top: int = 32, passes: int = 2, margin_z: float = 3.0, log=print, **kw):
     """The matching search; returns (matching, its fit, decoder, summary model, a log of
     decisions)."""
     D = P.D
@@ -163,12 +191,26 @@ def search(P: Pair, top: int = 32, passes: int = 2, log=print, **kw):
             rp = tuple(s - n_th for s in (i, j) if s >= n_th)
             if (rt, rp) not in controls:
                 controls[(rt, rp)] = refit(P, f, best, best, rt, rp, log=log, **kw)
-            sc = refit(P, f, best, swap(best, i, j), rt, rp, log=log, **kw)
+            ll_c, n = controls[(rt, rp)]
+            ll_a, _ = refit(P, f, best, swap(best, i, j), rt, rp, log=log, **kw)
+            d, se, win = margin_test(ll_a, ll_c, n, z=margin_z)
+            # a swap is kept only if it wins by more than margin_z standard errors; a closer call
+            # keeps the current matching and is logged as undecided (where the world is
+            # ambiguous: reported for H3)
+            verdict = "keep" if win else ("undecided" if d > -margin_z * se else "reject")
             decisions.append(
-                {"pass": p + 1, "swap": (i, j), "score": sc, "control": controls[(rt, rp)]}
+                {
+                    "pass": p + 1,
+                    "swap": (i, j),
+                    "difference": d,
+                    "se": se,
+                    "verdict": verdict,
+                    "score": float(ll_a.sum() / n.sum()),
+                    "control": float(ll_c.sum() / n.sum()),
+                }
             )
-            log(f"pass {p + 1} swap {i}<->{j}: {sc:.4f} vs control {controls[(rt, rp)]:.4f}")
-            if sc > controls[(rt, rp)]:
+            log(f"pass {p + 1} swap {i}<->{j}: {d:+.4f} (SE {se:.4f}) -> {verdict}")
+            if win:
                 kept.append((i, j))
         used, new = set(), best
         for i, j in kept:

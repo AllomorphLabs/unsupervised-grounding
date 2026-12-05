@@ -75,11 +75,12 @@ class Decoder:
         return out  # (stay n x F, change n x F)
 
     @torch.no_grad()
-    def decode(self, bt, stats=None, ll_out=None, samples=None):
+    def decode(self, bt, stats=None, ll_out=None, samples=None, ll_eps=None):
         """Posterior decode of batch ``bt``: the most probable state at each sentence;
-        optionally the
-        posterior sums for the summary model (``stats``), the log-likelihood (``ll_out``: forward
-        only) and exact sampled histories (``samples``)."""
+        optionally the posterior sums for the summary model (``stats``), the log-likelihood
+        (``ll_out``: forward only), the log-likelihood per episode (``ll_eps``, a tensor added to
+        in place: forward only) and exact sampled histories (``samples``)."""
+        fwd_only = ll_out is not None or ll_eps is not None
         G, U, K, dev = self.G, self.U, self.K, self.dev
         src, dst, Tval, q = G.src, G.dst, G.Tval, G.q
         fs, dc, qn = self.fs, self.dc, self.qn
@@ -118,7 +119,7 @@ class Decoder:
             ecache = {} if self.cache else None
             for t in range(Tm):
                 Est, Emv, Esty, S = emissions(t)
-                if ecache is not None and ll_out is None:
+                if ecache is not None and not fwd_only:
                     ecache[t] = (Est, Emv, Esty, S)
                 if an is None:
                     pn, pe = G.pi0[:, None] * Est, torch.zeros(len(src), B, device=dev)
@@ -134,14 +135,16 @@ class Decoder:
                 if ll_out is not None:
                     ll_out[0] += float(((torch.log(z_) + mx)[0] * real[t]).sum())
                     ll_out[1] += int(real[t].sum())
+                if ll_eps is not None:
+                    ll_eps[e0 : e0 + B] += ((torch.log(z_) + mx)[0] * real[t]).to(ll_eps.dtype)
                 nn_, ne_ = nn_ / z_, ne_ / z_
                 if an is not None:
                     keep = real[t][None]
                     nn_, ne_ = torch.where(keep, nn_, an), torch.where(keep, ne_, ae)
                 an, ae = nn_, ne_
-                if ll_out is None:
+                if not fwd_only:
                     stored.append((an, ae.to(self.store)))
-            if ll_out is not None:
+            if fwd_only:
                 continue
             bn = torch.ones(K, B, device=dev)
             be = torch.ones(len(src), B, device=dev)

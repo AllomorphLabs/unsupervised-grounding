@@ -31,6 +31,7 @@ class ExactSettings:
     chunk: int = 4  # episodes decoded at once
     top: int = 32  # candidates by count mismatch whose single swaps are resolved
     passes: int = 2  # search passes
+    margin_z: float = 3.0  # a swap must win by this many standard errors (decision 56)
     cancel_n: int = 100  # cancellation matrix: candidate sentences
     cancel_ctx: int = 32  # contexts
     cancel_sent: int = 12  # sentences per context
@@ -57,6 +58,7 @@ def run_exact(
         P,
         top=settings.top,
         passes=settings.passes,
+        margin_z=settings.margin_z,
         log=log,
         kappa=settings.kappa,
         chunk=settings.chunk,
