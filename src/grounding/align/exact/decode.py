@@ -98,7 +98,7 @@ class Decoder:
         the backward pass, which the sampler doesn't use. The same numbers either way."""
         fwd_only = ll_out is not None or ll_eps is not None
         EV = self._event_terms()  # (event summary) None, or (C padded, direction weights, EVC)
-        fused = self.fused and EV is None  # (the fused kernels don't carry the event term yet)
+        fused = self.fused
         if fused:
             from grounding.align.exact.kernels import EdgeTables
             from grounding.align.exact.kernels import backward_step as bwd_step
@@ -160,7 +160,7 @@ class Decoder:
                 Pst, Pmv = WV[0][t], WV[1][t]  # noqa: B023
                 Est = fs @ Pst[:, :U].T
                 Amv = fs @ Pmv[:, :U].T
-                S = None
+                S, evt = None, None
                 if MA is not None:
                     ZA = bt.z[t, sl] @ g.A  # noqa: B023
                     if KV is not None:
@@ -170,7 +170,10 @@ class Decoder:
                             ZA @ MA.T - mq[None] - 0.5 * (ZA * ZA).sum(1, keepdim=True) + g.norm
                         )
                     S = lz.T.contiguous()
-                return Est.contiguous(), Amv.contiguous(), Pmv[:, U:].contiguous(), S
+                    if EV is not None:  # (event summary) the kernels' inputs for this sentence
+                        Y_ = ((ZA * EV[1]) @ EV[0].T).contiguous()
+                        evt = (Y_, EV[2], kappa if KV is None else 1.0)
+                return Est.contiguous(), Amv.contiguous(), Pmv[:, U:].contiguous(), S, evt
 
             an, ae = None, None
             iz = None
@@ -179,7 +182,7 @@ class Decoder:
             ecache = {} if self.cache else None
             for t in range(Tm):
                 if fused and an is not None:
-                    Est, Amv, Pc, S_ = small(t)
+                    Est, Amv, Pc, S_, evt = small(t)
                     an, ae, ae16, iz, llc = fwd_step(
                         T,
                         an,
@@ -194,6 +197,7 @@ class Decoder:
                         real[t],
                         store16=not fwd_only,
                         store=self.store,
+                        ev=evt,
                     )
                     if ll_out is not None:
                         lls.append((llc * real[t]).sum())
@@ -259,8 +263,8 @@ class Decoder:
             for t in range(Tm - 1, -1, -1):
                 if fused:
                     if t < Tm - 1:
-                        Est, Amv, Pc, S_ = small(t + 1)
-                        bn, be = bwd_step(T, bn, be, Est, Amv, Pc, S_, s0, s1, real[t + 1])
+                        Est, Amv, Pc, S_, evt = small(t + 1)
+                        bn, be = bwd_step(T, bn, be, Est, Amv, Pc, S_, s0, s1, real[t + 1], ev=evt)
                     an_t, ae_t = stored[t]
                     gam = post_k(T, an_t, ae_t.contiguous(), bn, be)
                 elif t < Tm - 1:
@@ -441,16 +445,18 @@ class Decoder:
                 e_ = torch.where(edge, idx, 0)
                 a_, b_ = src[e_], dst[e_]
                 ev = emissions(t + 1)
-                if (
-                    len(ev) == 4 and ev[1].shape[0] == K and self._T is not None
-                ):  # fused: (Est, Amv, Pc, S)
-                    Est, Amv, Pc, _ = ev
+                if len(ev) == 5:  # fused: (Est, Amv, Pc, S, event inputs)
+                    Est, Amv, Pc, _, evt = ev
                     T = self._T
                     s0, s1 = (self.f.sig / self.f.sig.sum()).tolist()
                     fl = T.flips[e_].long()
                     dcp = (T.kinv[e_, None] * Pc[bidx[:, None], fl.clamp(min=0)] * (fl >= 0)).sum(1)
                     emv = s0 * Amv[b_, bidx] + s1 * dcp
                     esty = torch.where(src[e_] == b_, Est[a_, bidx], emv)
+                    if evt is not None:  # (event summary) as the kernels' factor
+                        Y_, EVC, evs = evt
+                        yl = (Y_[bidx[:, None], fl.clamp(min=0)] * (fl >= 0)).sum(1)
+                        emv = emv * torch.exp((evs * (yl - EVC[e_])).clamp(min=-50.0, max=50.0))
                 else:
                     Est, Emv, Esty, S = ev
                     emv, esty = Emv[e_, bidx], Esty[e_, bidx]

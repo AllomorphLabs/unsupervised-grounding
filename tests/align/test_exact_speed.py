@@ -7,6 +7,7 @@
 - the fused kernels (GPU only) give the PyTorch pass's log-likelihoods and posterior sums.
 """
 
+import io
 import subprocess
 import sys
 from dataclasses import asdict
@@ -101,7 +102,13 @@ def test_sampler_v2_draws_from_the_exact_posterior(fitted):
 def test_fused_kernels_match_the_pytorch_pass(fitted):
     D, G, f, P, bt = fitted
     dev = "cuda"
-    move = lambda x: x.to(dev) if torch.is_tensor(x) else x  # noqa: E731
+
+    def move(x):  # every tensor, however nested, to the GPU (a save-and-load round trip)
+        buf = io.BytesIO()
+        torch.save(x, buf)
+        buf.seek(0)
+        return torch.load(buf, map_location=dev, weights_only=False)
+
     Gc = type(G)(**{k: move(v) for k, v in G.__dict__.items()})
     bt_c = type(bt)(**{k: move(v) for k, v in bt.__dict__.items()})
     fc = make_fit(D, D.matchings()[0])
@@ -115,6 +122,18 @@ def test_fused_kernels_match_the_pytorch_pass(fitted):
         st = (torch.zeros(Gc.K, device=dev), torch.zeros(Gc.K, bt.z.shape[-1], device=dev))
         dec.decode(bt_c, st, preds=False)
         out[fused] = (ll, st)
+    # the same with the event summary on (random event effects): the kernels carry its factor
+    torch.manual_seed(0)
+    vb = 0.3 * torch.randn(2 * D.U, bt.z.shape[-1], device=dev)
+    for fused in (False, True):
+        dec = Decoder(Gc, fc, chunk=8, kappa=0.2, fused=fused)
+        dec.VB = vb
+        dec.set_summary(move(P["gauss"]))
+        ll = torch.zeros(bt.real.shape[1], dtype=torch.float64, device=dev)
+        dec.decode(bt_c, ll_eps=ll)
+        out[("ev", fused)] = ll
+    lea, leb = out[("ev", False)], out[("ev", True)]
+    assert float(((lea - leb).abs() / lea.abs().clamp(min=1)).max()) < 1e-5
     (la, sa), (lb, sb) = out[False], out[True]
     assert float(((la - lb).abs() / la.abs().clamp(min=1)).max()) < 1e-5
     assert float((sa[0] - sb[0]).abs().max() / sa[0].abs().max()) < 1e-2

@@ -67,9 +67,24 @@ def _node_fwd(
 
 
 @triton.jit
+def _event_factor(e, ok, b, flips, Yp, EVC, evs, NF: tl.constexpr, PC: tl.constexpr,
+                  BLOCK: tl.constexpr):  # fmt: skip
+    """(event summary) A change's factor exp(log N(z; M + E) - log N(z; M)) for a sentence arriving
+    by it: its switching facts' projections summed, less its constant, clamped as decode does."""
+    yl = tl.zeros([BLOCK], dtype=tl.float32)
+    for j in tl.static_range(NF):
+        f = tl.load(flips + e * NF + j, mask=ok, other=-1)
+        yl += tl.where(f >= 0, tl.load(Yp + b * PC + f, mask=ok & (f >= 0), other=0.0), 0.0)
+    dl = evs * (yl - tl.load(EVC + e, mask=ok, other=0.0))
+    return tl.exp(tl.minimum(tl.maximum(dl, -50.0), 50.0))
+
+
+@triton.jit
 def _edge_fwd(
     ae, src, dst, loop, flips, kinv, QD, TW, Amv, Pc, Est, mass, S, iz, le, colmax, E, s0, s1,
-    NF: tl.constexpr, PC: tl.constexpr, B: tl.constexpr, HAS_S: tl.constexpr, BLOCK: tl.constexpr,
+    Yp, EVC, evs,
+    NF: tl.constexpr, PC: tl.constexpr, B: tl.constexpr, HAS_S: tl.constexpr, HAS_EV: tl.constexpr,
+    BLOCK: tl.constexpr,
 ):  # fmt: skip
     e = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     ok = e < E
@@ -89,6 +104,8 @@ def _edge_fwd(
             )
         emv = s0 * tl.load(Amv + d_ * B + b, mask=ok, other=0.0) + s1 * dcp
         esty = tl.where(lp != 0, tl.load(Est + a_ * B + b, mask=ok, other=0.0), emv)
+        if HAS_EV:
+            emv = emv * _event_factor(e, ok, b, flips, Yp, EVC, evs, NF, PC, BLOCK)
         x = tl.load(ae + e * B + b, mask=ok, other=0.0) * izb
         p = qd * x * esty + tw * tl.load(mass + a_ * B + b, mask=ok, other=0.0) * emv
         lg = tl.log(tl.maximum(p, 1e-38))
@@ -165,9 +182,23 @@ class EdgeTables:
 
 @torch.no_grad()
 def forward_step(
-    T: EdgeTables, an, ae, iz, Est, Amv, Pc, S, s0, s1, real, store16=True, store=torch.float16
+    T: EdgeTables,
+    an,
+    ae,
+    iz,
+    Est,
+    Amv,
+    Pc,
+    S,
+    s0,
+    s1,
+    real,
+    store16=True,
+    store=torch.float16,
+    ev=None,
 ):
-    """One sentence of the forward pass (not the first): from the previous (unnormalised) messages
+    """(``ev``: the event summary's (Y, EVC, scale) for this sentence, or None.)
+    One sentence of the forward pass (not the first): from the previous (unnormalised) messages
     ``an`` (K x B), ``ae`` (E x B) and each column's inverse scale ``iz`` (B), the new messages
     (unnormalised), their fp16 copy, the next inverse scales, and each column's log-likelihood
     term (the log of the normaliser, as ``decode``'s ``log(z) + mx``). ``real``: columns with a
@@ -183,9 +214,10 @@ def forward_step(
     gk, ge = (triton.cdiv(K, BLOCK),), (triton.cdiv(E, BLOCK),)
     _node_fwd[gk](an, ae, T.inc, Est, Sx, T.QN, iz, mass, ln, colmax, K, DEG=T.DEG, B=B,
                   HAS_S=has_s, BLOCK=BLOCK)  # fmt: skip
+    Yp, EVC, evs = ev if ev is not None else (Pc, T.kinv, 1.0)
     _edge_fwd[ge](ae, T.src, T.dst, T.loop, T.flips, T.kinv, T.QD, T.TW, Amv, Pc, Est, mass, Sx, iz,
-                  le, colmax, E, float(s0), float(s1), NF=T.NF, PC=T.PC, B=B, HAS_S=has_s,
-                  BLOCK=BLOCK)  # fmt: skip
+                  le, colmax, E, float(s0), float(s1), Yp, EVC, float(evs), NF=T.NF, PC=T.PC, B=B,
+                  HAS_S=has_s, HAS_EV=ev is not None, BLOCK=BLOCK)  # fmt: skip
     rl = real.to(torch.int32).contiguous()
     an_new, ae_new = torch.empty_like(an), torch.empty_like(ae)
     ae16 = torch.empty(E, B, dtype=store, device=dev) if store16 else None
@@ -201,8 +233,8 @@ def forward_step(
 
 
 @triton.jit
-def _emv(e, ok, b, d_, a_, lp, ki, flips, Pc, Amv, Est, s0, s1, NF: tl.constexpr, PC: tl.constexpr,
-         B: tl.constexpr, BLOCK: tl.constexpr):  # fmt: skip
+def _emv(e, ok, b, d_, a_, lp, ki, flips, Pc, Amv, Est, s0, s1, Yp, EVC, evs, NF: tl.constexpr,
+         PC: tl.constexpr, B: tl.constexpr, HAS_EV: tl.constexpr, BLOCK: tl.constexpr):  # fmt: skip
     """A change's evidence when arriving by it (emv) and when staying after it (esty)."""
     dcp = tl.zeros([BLOCK], dtype=tl.float32)
     for j in tl.static_range(NF):
@@ -210,6 +242,8 @@ def _emv(e, ok, b, d_, a_, lp, ki, flips, Pc, Amv, Est, s0, s1, NF: tl.constexpr
         dcp += tl.where(f >= 0, ki * tl.load(Pc + b * PC + f, mask=ok & (f >= 0), other=0.0), 0.0)
     emv = s0 * tl.load(Amv + d_ * B + b, mask=ok, other=0.0) + s1 * dcp
     esty = tl.where(lp != 0, tl.load(Est + a_ * B + b, mask=ok, other=0.0), emv)
+    if HAS_EV:
+        emv = emv * _event_factor(e, ok, b, flips, Yp, EVC, evs, NF, PC, BLOCK)
     return emv, esty
 
 
@@ -241,7 +275,8 @@ def _edge_blog(be, dst, S, le, colmax, E, B: tl.constexpr, HAS_S: tl.constexpr,
 
 @triton.jit
 def _edge_bmid(le, colmax, src, dst, loop, flips, kinv, QD, TW, Amv, Pc, Est, g, h, E, s0, s1,
-               NF: tl.constexpr, PC: tl.constexpr, B: tl.constexpr, BLOCK: tl.constexpr):  # fmt: skip
+               Yp, EVC, evs, NF: tl.constexpr, PC: tl.constexpr, B: tl.constexpr,
+               HAS_EV: tl.constexpr, BLOCK: tl.constexpr):  # fmt: skip
     e = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     ok = e < E
     a_ = tl.load(src + e, mask=ok, other=0)
@@ -251,7 +286,8 @@ def _edge_bmid(le, colmax, src, dst, loop, flips, kinv, QD, TW, Amv, Pc, Est, g,
     qd = tl.load(QD + e, mask=ok, other=0.0)
     tw = tl.load(TW + e, mask=ok, other=0.0)
     for b in tl.static_range(B):
-        emv, esty = _emv(e, ok, b, d_, a_, lp, ki, flips, Pc, Amv, Est, s0, s1, NF, PC, B, BLOCK)
+        emv, esty = _emv(e, ok, b, d_, a_, lp, ki, flips, Pc, Amv, Est, s0, s1, Yp, EVC, evs, NF,
+                         PC, B, HAS_EV, BLOCK)  # fmt: skip
         xe = tl.exp(tl.load(le + e * B + b, mask=ok, other=-3.0e38) - tl.load(colmax + b))
         tl.store(g + e * B + b, tw * emv * xe, mask=ok)  # to the change's source state
         tl.store(h + e * B + b, qd * esty * xe, mask=ok)  # staying on the change
@@ -306,7 +342,7 @@ def _node_post(an, ae16, bn, be, inc, gam, K, DEG: tl.constexpr, B: tl.constexpr
 
 
 @torch.no_grad()
-def backward_step(T: EdgeTables, bn, be, Est, Amv, Pc, S, s0, s1, real_next):
+def backward_step(T: EdgeTables, bn, be, Est, Amv, Pc, S, s0, s1, real_next, ev=None):
     """One sentence of the backward pass: from the messages after sentence t + 1 (``bn`` K x B,
     ``be`` E x B; unnormalised) and that sentence's evidence, the messages after sentence t
     (columns without a sentence at t + 1 reset to 1, as ``decode``)."""
@@ -321,8 +357,10 @@ def backward_step(T: EdgeTables, bn, be, Est, Amv, Pc, S, s0, s1, real_next):
     _node_blog[gk](bn, Sx, ln, colmax, K, B=B, HAS_S=has_s, BLOCK=BLOCK)
     _edge_blog[ge](be, T.dst, Sx, le, colmax, E, B=B, HAS_S=has_s, BLOCK=BLOCK)
     g, h = torch.empty(E, B, device=dev), torch.empty(E, B, device=dev)
+    Yp, EVC, evs = ev if ev is not None else (Pc, T.kinv, 1.0)
     _edge_bmid[ge](le, colmax, T.src, T.dst, T.loop, T.flips, T.kinv, T.QD, T.TW, Amv, Pc, Est, g, h,
-                   E, float(s0), float(s1), NF=T.NF, PC=T.PC, B=B, BLOCK=BLOCK)  # fmt: skip
+                   E, float(s0), float(s1), Yp, EVC, float(evs), NF=T.NF, PC=T.PC, B=B,
+                   HAS_EV=ev is not None, BLOCK=BLOCK)  # fmt: skip
     rl = real_next.to(torch.int32).contiguous()
     bn_new, m_ = torch.empty(K, B, device=dev), torch.empty(K, B, device=dev)
     _node_bnew[gk](ln, colmax, T.out, g, Est, T.QN, rl, bn_new, m_, K, ODEG=T.ODEG, B=B,
