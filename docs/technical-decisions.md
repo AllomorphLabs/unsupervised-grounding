@@ -61,6 +61,7 @@ Status is **Decided** (code follows it), **Proposed** (current plan, not yet con
 | 53 | The exact engine lives in the package, proven identical to its prototype | Proposed |
 | 54 | The matching search resolves count mismatch's near-ties as swaps, on equal footing | Proposed |
 | 55 | Every word position is read | Proposed |
+| 56 | The held-out score chooses between matchings only, by a margin; the schedule is fixed | Decided |
 
 ## 1. Python 3.15, PyTorch, uv
 
@@ -605,3 +606,20 @@ Every matching the word classes allow is ranked by count mismatch (unchanged). T
 ## 55. Every word position is read
 
 Sentences are read to their full length (the longest sentence in the language stream; 7 on the grid worlds), so the drop sentence keeps its tense. On pair 1 the words-only stage rose from 33% to 41%; the final accuracy was unchanged (75.0%).
+
+## 56. The held-out score chooses between matchings only, by a margin; the schedule is fixed
+
+The engine's held-out score (the joint log-likelihood per sentence on the selection episodes) is
+used only to compare matchings fitted on the same schedule. It is not used to choose a schedule or
+to stop rounds: on tuning pair 1 it separated a 54% fit from a 75% fit by 0.41 (19 standard
+errors) but preferred a 67% fit to the 75% one by 0.045 (2 standard errors), because the remaining
+errors are facts no later sentence mentions, which cost accuracy at every sentence but almost no
+likelihood. Its noise on 128 held-out episodes is about 0.02 for a difference between two fits.
+
+- A comparison is decided only when the difference exceeds 3 standard errors of that comparison's
+  own paired difference (bootstrap over held-out episodes), so the margin keeps its meaning on worlds
+  with different noise. A closer call keeps the current matching and is logged as undecided: such
+  calls fall where the world's structure is ambiguous, and are reported with the confusion matrices
+  for H3.
+- The schedule (8 untied words-only rounds, then 3 joint rounds; refits 2 and 2) is fixed by accuracy
+  on the tuning pairs (decision 24) and frozen; there is no likelihood-based stopping rule.
