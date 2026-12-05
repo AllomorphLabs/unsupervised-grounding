@@ -37,6 +37,7 @@ class ExactFit:
         inv_beta=1.0,
         inv_strength=True,
         event=False,
+        sample_seed=0,
         log=print,
     ):
         self.D, self.m, self.f, self.dec, self.sf, self.fitb = D, m, fit, decoder, summary, fitb
@@ -51,6 +52,9 @@ class ExactFit:
         # (event summary) the joint pass also samples histories, and each sentence ARRIVING by a
         # change gives the summary's residual from its state: the event effects' sums
         self.event = event
+        # every sampler generator offset by this x 1,000,000: the same fit with other random draws,
+        # to measure how much a fit varies with its random numbers alone (0: unchanged)
+        self.seed_off = 1_000_000 * int(sample_seed)
         self.rep_t = torch.tensor(decoder.G.rep_frames, dtype=torch.uint8, device=decoder.dev)
 
     def backgrounds(self):
@@ -96,7 +100,9 @@ class ExactFit:
                 "n": n_s,
                 "node": torch.zeros(Be_, n_s, Tm_, dtype=torch.long, device=dev),
                 "moved": torch.zeros(Be_, n_s, Tm_, dtype=torch.bool, device=dev),
-                "gen": torch.Generator(device=dev).manual_seed(7000 + 100 * it + bi),
+                "gen": torch.Generator(device=dev).manual_seed(
+                    7000 + 100 * it + bi + self.seed_off
+                ),
             }
             if g0 is None:  # the words-only stage: one pass gives the samples
                 dec.set_summary(None)
@@ -112,7 +118,9 @@ class ExactFit:
                         "moved": torch.zeros(Be_, n_s, Tm_, dtype=torch.bool, device=dev),
                         "kind": torch.zeros(Be_, n_s, Tm_, dtype=torch.long, device=dev),
                         "idx": torch.zeros(Be_, n_s, Tm_, dtype=torch.long, device=dev),
-                        "gen": torch.Generator(device=dev).manual_seed(5000 + 100 * it + bi),
+                        "gen": torch.Generator(device=dev).manual_seed(
+                            5000 + 100 * it + bi + self.seed_off
+                        ),
                     }
                     dec.decode(bt, stats, samples=smp_ev, preds=False)
                     mv_ = smp_ev["moved"] & (smp_ev["kind"] == 1)  # Be x n x Tm

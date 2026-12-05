@@ -74,6 +74,9 @@ class TrainConfig:
     # AdamW as one fused GPU kernel instead of a few hundred small ones a step (the same update up
     # to rounding; about a quarter less time a step on the main worlds, launch-bound; decision 57).
     fused: bool = False
+    # Another independent training run of the same pair (0: the pair's own training seed). Used to
+    # measure how much what the method reads from a model varies between training runs.
+    seed_offset: int = 0
 
 
 @dataclass(frozen=True)
@@ -350,6 +353,8 @@ def train(
         torch.utils.deterministic.fill_uninitialized_memory = FILL_UNINITIALISED
     root = read_record(pair / "data").seed
     seed = training_seed(root, stream)
+    if cfg.train.seed_offset:
+        seed = int(np.random.default_rng([seed, cfg.train.seed_offset]).integers(2**31))
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
 

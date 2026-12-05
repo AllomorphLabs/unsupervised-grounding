@@ -623,8 +623,8 @@ likelihood. Its noise on 128 held-out episodes is about 0.02 for a difference be
   with different noise. A closer call keeps the current matching and is logged as undecided: such
   calls fall where the world's structure is ambiguous, and are reported with the confusion matrices
   for H3.
-- The schedule (8 untied words-only rounds, then 3 joint rounds; refits 2 and 2) is fixed by accuracy
-  on the tuning pairs (decision 24) and frozen; there is no likelihood-based stopping rule.
+- The schedule (8 untied words-only rounds, then 3 joint rounds; refits 1 and 1) is fixed by accuracy
+  on the tuning pairs (decision 24) and frozen; there is no likelihood-based stopping rule. A swap's refits are 1 words-only round and 1 joint round: in a contest on both tuning pairs (the true matching as base, every swap the search would test), they rejected every clearly wrong swap (8 of 8; 2 and 2 rounds missed one, leaving it undecided and leaning wrong) in about 45% less time. Both schedules sometimes called the agents' exact symmetry with confidence, either way: the margin's standard error leaves out how much refits vary with their random draws, which is being measured to widen it.
 
 ## 57. The exact engine's speed-ups: exact ones by default, the sampler and fused kernels tested like method changes
 

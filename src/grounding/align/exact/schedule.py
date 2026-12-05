@@ -67,6 +67,7 @@ def run(
     kind_tol: float = 1e-4,
     log=print,
     after_round=None,
+    sample_seed: int = 0,
 ):
     """Run ``stages`` on ``fit`` (already cold-started or loaded); returns the final summary model.
     ``after_round(stage, it, g)``: called after every round (scoring, saving)."""
@@ -83,6 +84,7 @@ def run(
             kappa_dir=st.kappa_dir,
             cavity=st.cavity,
             event=st.event and st.summary,
+            sample_seed=sample_seed,
             log=log,
         )
         if si > 0:  # what a fresh process does after loading this point's state

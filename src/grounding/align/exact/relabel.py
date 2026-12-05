@@ -74,6 +74,13 @@ def relabel(D, fit, m0, m1, views, reset: bool = True, reset_things=(), reset_pl
                 Wr[-1] += mphi[rows] @ Wr[rows]
                 Wr[rows] = 0.0
                 fit.gauss = Gauss(Wr, fit.gauss.A, fit.gauss.pairs)
+            if getattr(fit, "VB", None) is not None:
+                # (event summary) the reset facts' event effects, switching on and off, start fresh
+                # too: they were learned under the old names, and kept they would favour them
+                VB = fit.VB.clone()
+                VB[ru] = 0.0
+                VB[U + ru] = 0.0
+                fit.VB = VB
         del f0
         log(
             f"differential refit: reset {len(reset_u)} facts "

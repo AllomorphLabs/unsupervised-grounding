@@ -25,7 +25,6 @@ from grounding.align.decipher import DecipherConfig, GridDecipherer, GridMatchin
 from grounding.align.exact.relabel import relabel
 from grounding.align.exact.schedule import Stage, run
 from grounding.align.exact.search import (
-    REFIT,
     fit_matching,
     held_out_episodes,
     margin_test,
@@ -52,7 +51,10 @@ P = prepare(
 )
 KW = {"sampler": "v2", "fused": dev == "cuda", "cache": False}
 SCHEDULES = {
-    "2+2": REFIT,
+    "2+2": (
+        Stage(em=2, summary=False, kind=True),
+        Stage(em=2, summary=True, kind=True, inverse=True, event=True),
+    ),
     "1+1": (
         Stage(em=1, summary=False, kind=True),
         Stage(em=1, summary=True, kind=True, inverse=True, event=True),

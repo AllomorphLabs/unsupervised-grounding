@@ -35,9 +35,11 @@ from grounding.data.load import load_obs
 from grounding.models.train import load_model
 from grounding.runs.record import read_record
 
+# A swap's refits: 1 words-only round and 1 joint round (technical decision 56). On both tuning
+# pairs they rejected every clearly wrong swap (8 of 8; 2 + 2 rounds missed one), 45% faster.
 REFIT = (
-    Stage(em=2, summary=False, kind=True),
-    Stage(em=2, summary=True, kind=True, inverse=True, event=True),
+    Stage(em=1, summary=False, kind=True),
+    Stage(em=1, summary=True, kind=True, inverse=True, event=True),
 )
 
 
