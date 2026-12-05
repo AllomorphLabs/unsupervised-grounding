@@ -7,6 +7,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
+import pytest
 import torch
 import yaml
 
@@ -22,7 +23,9 @@ from tests.align.test_decipher_grid import TINY, pair  # noqa: F401
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_schedule_matches_the_prototype_driver(pair, tmp_path):  # noqa: F811
+@pytest.mark.parametrize("variant", ["method", "event+cavity_all"])
+def test_schedule_matches_the_prototype_driver(pair, tmp_path, variant):  # noqa: F811
+    extra = variant == "event+cavity_all"
     D = GridDecipherer(pair, TINY, "cpu")
     m = D.matchings()[0]
     match = ",".join(map(str, m.things)) + ";" + ",".join(map(str, m.places))
@@ -77,7 +80,8 @@ def test_schedule_matches_the_prototype_driver(pair, tmp_path):  # noqa: F811
             "s2.summary_init=words",
             "s2.em=2",
             "s2.tables_from=words",
-            "s2.cavity=1",
+            "s2.cavity=all" if extra else "s2.cavity=1",
+            *(["event_summary=1"] if extra else []),
             f"s2.inverse={cancel}",
             "s2.inv_beta=1",
             "s2.inv_strength=1",
@@ -94,9 +98,21 @@ def test_schedule_matches_the_prototype_driver(pair, tmp_path):  # noqa: F811
     dec = Decoder(G, f, chunk=8, kappa=0.2)
     sf = SummaryFitter(G, fitb, torch.triu_indices(D.U, D.U, 1))
     inv = InversePrior(torch.load(cancel, weights_only=False), G, "cpu")
-    stages = (Stage(em=2, summary=False), Stage(em=2, summary=True, kind=True, inverse=True))
+    stages = (
+        Stage(em=2, summary=False),
+        Stage(
+            em=2,
+            summary=True,
+            kind=True,
+            inverse=True,
+            cavity="all" if extra else True,
+            event=extra,
+        ),
+    )
     g = run(D, m, f, dec, sf, fitb, stages, inverse=inv, log=lambda _s: None)
     want = torch.load(out, weights_only=False)["fit"]
+    if extra:
+        assert dec.VB is not None and torch.equal(dec.VB, want["VB"])
     for k in ("cs", "cc", "lam", "p0"):
         assert torch.equal(getattr(f.t, k), getattr(want["t"], k)), k
     assert torch.equal(f.tying_[0], want["tying_"][0])

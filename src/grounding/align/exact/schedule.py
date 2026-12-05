@@ -32,8 +32,9 @@ class Stage:
     summary: bool  # a summary model in this stage (False: the words alone)
     kind: bool = False  # kind tying at the start of the stage
     inverse: bool = False  # the interventional inverse prior in this stage
-    cavity: bool = True
+    cavity: bool | str = True  # True: each agent's appearances; "all": every thing's facts
     kappa_dir: bool = False
+    event: bool = False  # the event-aware summary (a sentence arriving by a change)
 
 
 DEFAULT = (Stage(em=8, summary=False), Stage(em=3, summary=True, kind=True, inverse=True))
@@ -76,6 +77,7 @@ def run(
             inverse=inverse if st.inverse else None,
             kappa_dir=st.kappa_dir,
             cavity=st.cavity,
+            event=st.event and st.summary,
             log=log,
         )
         if si > 0:  # what a fresh process does after loading this point's state

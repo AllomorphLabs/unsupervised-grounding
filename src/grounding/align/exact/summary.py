@@ -116,6 +116,14 @@ class SummaryFitter:
         Wb, XtX, XtY = regress(stats)
         if cavity:
             agents, looks = agents_and_looks(units)
+            if cavity == "all":  # every thing, and all its facts (place, appearance, carrying)
+                things = sorted({u[1] for u in units if u[0] in ("at", "looks", "gone")})
+                looks = {
+                    t_: [j for j, u in enumerate(units) if u[0] != "with" and u[1] == t_]
+                    + [j for j, u in enumerate(units) if u[0] == "with" and t_ in u[1:3]]
+                    for t_ in things
+                }
+                agents = things
             mphi = ((stats[0] / stats[0].sum()) @ Phi).double()
             for a_ in agents:
                 rows = torch.zeros(Pd.shape[1], dtype=torch.bool, device=Pd.device)

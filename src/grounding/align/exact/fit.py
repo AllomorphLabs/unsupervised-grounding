@@ -36,6 +36,7 @@ class ExactFit:
         cavity=True,
         inv_beta=1.0,
         inv_strength=True,
+        event=False,
         log=print,
     ):
         self.D, self.m, self.f, self.dec, self.sf, self.fitb = D, m, fit, decoder, summary, fitb
@@ -47,6 +48,9 @@ class ExactFit:
         )
         self.bg_shared, self.bg_content = bg_shared, bg_content
         self.inv_beta, self.inv_strength, self.log = inv_beta, inv_strength, log
+        # (event summary) the joint pass also samples histories, and each sentence ARRIVING by a
+        # change gives the summary's residual from its state: the event effects' sums
+        self.event = event
         self.rep_t = torch.tensor(decoder.G.rep_frames, dtype=torch.uint8, device=decoder.dev)
 
     def backgrounds(self):
@@ -70,6 +74,13 @@ class ExactFit:
         K = dec.K
         stats = (torch.zeros(K, device=dev), torch.zeros(K, self.sf.dz, device=dev))
         paths = []
+        U = D.U
+        evacc = None
+        if self.event:
+            evacc = (
+                torch.zeros(2 * U, 2 * U, device=dev),
+                torch.zeros(2 * U, self.sf.dz, device=dev),
+            )
         if self.kappa_dir and g0 is not None:
             Tmax = max(bt.real.shape[0] for bt in self.fitb)
             dec.resid = {
@@ -94,7 +105,29 @@ class ExactFit:
                 # split learning: posterior sums under the summary model,
                 # samples from the words alone
                 dec.set_summary(g0, self.sf.Phi)
-                dec.decode(bt, stats, preds=False)
+                if self.event:
+                    smp_ev = {
+                        "n": n_s,
+                        "node": torch.zeros(Be_, n_s, Tm_, dtype=torch.long, device=dev),
+                        "moved": torch.zeros(Be_, n_s, Tm_, dtype=torch.bool, device=dev),
+                        "kind": torch.zeros(Be_, n_s, Tm_, dtype=torch.long, device=dev),
+                        "idx": torch.zeros(Be_, n_s, Tm_, dtype=torch.long, device=dev),
+                        "gen": torch.Generator(device=dev).manual_seed(5000 + 100 * it + bi),
+                    }
+                    dec.decode(bt, stats, samples=smp_ev, preds=False)
+                    mv_ = smp_ev["moved"] & (smp_ev["kind"] == 1)  # Be x n x Tm
+                    b_i, _, t_i = torch.nonzero(mv_, as_tuple=True)
+                    e_i = smp_ev["idx"][mv_]
+                    r_ = (
+                        bt.z[t_i, b_i] - self.sf.Phi[dec.G.dst[e_i]] @ g0.Wb
+                    )  # from the state's mean
+                    X_ = torch.zeros(len(e_i), 2 * U + 1, device=dev).scatter_(
+                        1, dec.event_flips()[e_i], 1.0
+                    )[:, : 2 * U]
+                    evacc[0].add_(X_.T @ X_ / n_s)
+                    evacc[1].add_(X_.T @ r_ / n_s)
+                else:
+                    dec.decode(bt, stats, preds=False)
                 dec.set_summary(None)
                 dec.decode(bt, None, samples=smp, preds=False)
             Np = cfg.particles
@@ -114,4 +147,12 @@ class ExactFit:
             dec.resid = None
         if g0 is None:
             return None
-        return self.sf.mstep(stats, g0, dec, D.units.units, cavity=self.cavity, log=self.log)
+        g = self.sf.mstep(stats, g0, dec, D.units.units, cavity=self.cavity, log=self.log)
+        if evacc is not None and float(evacc[0].trace()) > 0:
+            dec.VB = torch.linalg.solve(evacc[0] + 1e-2 * torch.eye(2 * U, device=dev), evacc[1])
+            self.log(
+                f"  event effects: |E| median {float(dec.VB.norm(dim=1).median()):.3f}, max "
+                f"{float(dec.VB.norm(dim=1).max()):.3f} over {2 * U} on/off features "
+                f"({float(evacc[0].trace()):.0f} arrivals)"
+            )
+        return g

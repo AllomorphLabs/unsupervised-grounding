@@ -52,6 +52,11 @@ class Decoder:
         )  # every state may stay or change
         self.qn = torch.where(lonely, 1.0, G.q)
         self.g, self.MA, self.mq = None, None, None
+        # (event summary) each on/off fact's effect on the summary when a sentence arrives by a
+        # change that switches it (2U x summary size; learned by ExactFit), and each change's
+        # switching facts as a short list (index 2U: none)
+        self.VB = None
+        self._evf = None
         self.kappa_vec = None
         self.resid = None  # (per-direction weights) residual sums, accumulated during an E-step
 
@@ -92,7 +97,9 @@ class Decoder:
         use the sums and the samples), so they aren't read out, and a pass that only samples skips
         the backward pass, which the sampler doesn't use. The same numbers either way."""
         fwd_only = ll_out is not None or ll_eps is not None
-        if self.fused:
+        EV = self._event_terms()  # (event summary) None, or (C padded, direction weights, EVC)
+        fused = self.fused and EV is None  # (the fused kernels don't carry the event term yet)
+        if fused:
             from grounding.align.exact.kernels import EdgeTables
             from grounding.align.exact.kernels import backward_step as bwd_step
             from grounding.align.exact.kernels import forward_step as fwd_step
@@ -135,6 +142,16 @@ class Decoder:
                             ZA @ MA.T - mq[None] - 0.5 * (ZA * ZA).sum(1, keepdim=True) + g.norm
                         )
                     S = lz.T
+                    if EV is not None:
+                        # EVENT-AWARE SUMMARY: a sentence ARRIVING by a change reads the state's
+                        # summary plus the change's own event effect (what was just said); staying
+                        # after it reads the state's alone (Esty was taken above). The factor is
+                        # exp(log N(z; M + E) - log N(z; M)).
+                        Y_ = (ZA * EV[1]) @ EV[0].T  # B x (2U + 1)
+                        dl = Y_[:, self._evf].sum(-1) - EV[2][None]
+                        if KV is None:
+                            dl = kappa * dl
+                        Emv = Emv * torch.exp(dl.clamp(min=-50.0, max=50.0)).T
                 else:
                     S = None  # words only: no summary term (adding zeros changes nothing)
                 return Est, Emv, Esty, S
@@ -161,7 +178,7 @@ class Decoder:
             lls, cnts = [], []  # (ll_out) read off the device once per chunk, added in order
             ecache = {} if self.cache else None
             for t in range(Tm):
-                if self.fused and an is not None:
+                if fused and an is not None:
                     Est, Amv, Pc, S_ = small(t)
                     an, ae, ae16, iz, llc = fwd_step(
                         T,
@@ -229,7 +246,7 @@ class Decoder:
                         samples,
                         stored,
                         small
-                        if self.fused and self.sampler == "v2"
+                        if fused and self.sampler == "v2"
                         else ((lambda t_: ecache[t_]) if ecache is not None else emissions),  # noqa: B023
                         real,
                         e0,
@@ -240,7 +257,7 @@ class Decoder:
             be = torch.ones(len(src), B, device=dev)
             post = [None] * Tm
             for t in range(Tm - 1, -1, -1):
-                if self.fused:
+                if fused:
                     if t < Tm - 1:
                         Est, Amv, Pc, S_ = small(t + 1)
                         bn, be = bwd_step(T, bn, be, Est, Amv, Pc, S_, s0, s1, real[t + 1])
@@ -264,7 +281,7 @@ class Decoder:
                     keep = real[t + 1][None]
                     bn = torch.where(keep, nb_n, torch.ones_like(nb_n))
                     be = torch.where(keep, nb_e, torch.ones_like(nb_e))
-                if not self.fused:
+                if not fused:
                     an_t, ae_t = stored[t]
                     gam = an_t * bn + torch.zeros(K, B, device=dev).index_add_(
                         0, dst, ae_t.float() * be
@@ -361,6 +378,9 @@ class Decoder:
             kinds[:, t], idxs[:, t] = kind, idx
         samples["node"][e0 : e0 + B] = node.reshape(B, n_s, Tm)
         samples["moved"][e0 : e0 + B] = moved.reshape(B, n_s, Tm)
+        if "kind" in samples:  # (event summary) each history's state: a start state or a change
+            samples["kind"][e0 : e0 + B] = kinds.reshape(B, n_s, Tm)
+            samples["idx"][e0 : e0 + B] = idxs.reshape(B, n_s, Tm)
 
     def _incoming(self):
         """Each state's incoming changes (staying included, as ``_ffbs``), a K x max-in-degree
@@ -407,6 +427,8 @@ class Decoder:
         idx = torch.zeros(P, dtype=torch.long, device=dev)
         node = torch.zeros(P, Tm, dtype=torch.long, device=dev)
         moved = torch.zeros(P, Tm, dtype=torch.bool, device=dev)
+        kinds = torch.zeros(P, Tm, dtype=torch.long, device=dev)
+        idxs = torch.zeros(P, Tm, dtype=torch.long, device=dev)
         top = max(lt)
         for t in range(Tm - 1, -1, -1):
             if t > top:
@@ -452,5 +474,45 @@ class Decoder:
                 idx = torch.where(mv, prev, idx)
             cur = torch.where(kind == 1, dst[idx], idx)
             node[:, t] = torch.where(t <= last, cur, node[:, t])
+            kinds[:, t], idxs[:, t] = kind, idx
         samples["node"][e0 : e0 + B] = node.reshape(B, n_s, Tm)
         samples["moved"][e0 : e0 + B] = moved.reshape(B, n_s, Tm)
+        if "kind" in samples:
+            samples["kind"][e0 : e0 + B] = kinds.reshape(B, n_s, Tm)
+            samples["idx"][e0 : e0 + B] = idxs.reshape(B, n_s, Tm)
+
+    def event_flips(self):
+        """Each change's switching facts (on: 0..U-1, off: U..2U-1) as a short list, padded with
+        2U (no fact), as the prototype's ``EVF``."""
+        if self._evf is None:
+            G, U = self.G, self.U
+            v = G.views
+            on = (v[G.dst] - v[G.src]).clamp(min=0)
+            off = (v[G.src] - v[G.dst]).clamp(min=0)
+            dcf = torch.cat([on, off], 1) > 0
+            nf = max(int(dcf.sum(1).max()), 1)
+            order = torch.argsort((~dcf).to(torch.int8), dim=1, stable=True)[:, :nf]
+            self._evf = torch.where(dcf.gather(1, order), order, torch.full_like(order, 2 * U))
+        return self._evf
+
+    def _event_terms(self):
+        """(event summary) For this decode: each fact's effect C = VB A (a zero row last, for no
+        fact), the direction weights, and each change's constant EVC = M[dst] . E + |E|^2 / 2
+        under those weights, as the prototype computes them (from the short lists)."""
+        if self.VB is None or self.MA is None:
+            return None
+        evf, g, dev, dst = self.event_flips(), self.g, self.dev, self.G.dst
+        Cp = torch.cat([self.VB @ g.A, torch.zeros(1, g.A.shape[1], device=dev)])
+        if self.kappa_vec is not None:
+            KVw = self.kappa_vec
+        else:
+            KVw = torch.ones(g.A.shape[1], device=dev)
+        MC = (self.MA * KVw) @ Cp.T
+        GG = (Cp * KVw) @ Cp.T
+        EVC = torch.empty(len(dst), device=dev)
+        for c0 in range(0, len(dst), 262144):
+            f_ = evf[c0 : c0 + 262144]
+            EVC[c0 : c0 + 262144] = MC[dst[c0 : c0 + 262144, None], f_].sum(1) + 0.5 * GG[
+                f_[:, :, None], f_[:, None, :]
+            ].sum((1, 2))
+        return Cp, KVw, EVC
