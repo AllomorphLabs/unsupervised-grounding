@@ -191,7 +191,9 @@ def logits(fm, h: torch.Tensor, nxt: torch.Tensor, rows: int) -> torch.Tensor:
 
 
 def supported(fm, h: torch.Tensor) -> bool:
-    return getattr(fm, "joint", None) is not None and h.is_cuda
+    """A neural frame model's joint head on the GPU (counted frames set ``joint`` as a flag only:
+    they have no head, and take the library's path)."""
+    return hasattr(getattr(fm, "joint", None), "l1") and h.is_cuda
 
 
 def log_prob(logits: torch.Tensor, nxt: torch.Tensor) -> torch.Tensor:

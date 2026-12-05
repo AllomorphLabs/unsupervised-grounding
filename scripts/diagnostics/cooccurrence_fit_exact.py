@@ -1,5 +1,5 @@
 """Check (decision 32): does a co-occurrence control fit come out bit for bit the same with the
-speed switches on (GROUNDING_CALL_GRAPHS, GROUNDING_SMOOTH_FAST)?
+speed switches on (every switch, off explicitly)?
 
 Fits the control (``configs/grid-frozen-v2-cooccurrence.yaml``) on grid pair 1 of pilot-grid-facts
 (a tuning pair), first matching, for a few iterations, with exact object inference from the
@@ -29,6 +29,8 @@ pair = Path(sys.argv[2]) if len(sys.argv) > 2 else R / "runs/pilot-grid-facts/pa
 its = int(sys.argv[1]) if len(sys.argv) > 1 else 8
 cfg = DecipherConfig.from_yaml(R / "configs/grid-frozen-v2-cooccurrence.yaml")
 cfg = replace(cfg, iterations=its, exact_objects_from=its // 2)
+if "edits" in sys.argv[3:]:  # the second variant's edit proposals too
+    cfg = replace(cfg, edit_proposals=True, edit_things="movers")
 
 
 def digest(x, h):
@@ -44,8 +46,9 @@ def digest(x, h):
 
 
 def fit(on: bool):
-    for e in ("GROUNDING_CALL_GRAPHS", "GROUNDING_SMOOTH_FAST"):
-        os.environ[e] = "1" if on else ""
+    for e in ("GROUNDING_CALL_GRAPHS", "GROUNDING_SMOOTH_FAST", "GROUNDING_DEDUPE",
+              "GROUNDING_LOGNEXT_KERNEL", "GROUNDING_PREFIX", "LATENT_ROWS"):  # fmt: skip
+        os.environ[e] = "1" if on else "0"  # (most are on by default: off must be explicit)
     D = GridDecipherer(pair, cfg, "cuda")
     eps = sample(D.lang, read_record(pair / "data").seed, cfg)
     batches = make_batches(D.lang, eps["fit"], cfg, None, "cuda")
