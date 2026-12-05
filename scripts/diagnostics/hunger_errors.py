@@ -18,9 +18,11 @@ print(f"{d['label']}: {len(pred)} sentences")
 for i in range(n):
     c = n + i
     t, p = truth[:, c], pred[:, c]
-    print(f"agent {i}: accuracy {np.mean(t == p):.3f}; "
-          f"P(read hungry | hungry) {np.mean(p[t == 1] == 1):.3f} (n {int((t == 1).sum())}), "
-          f"P(read hungry | normal) {np.mean(p[t == 0] == 1):.3f} (n {int((t == 0).sum())})")  # fmt: skip
+    print(
+        f"agent {i}: accuracy {np.mean(t == p):.3f}; "
+        f"P(read hungry | hungry) {np.mean(p[t == 1] == 1):.3f} (n {int((t == 1).sum())}), "
+        f"P(read hungry | normal) {np.mean(p[t == 0] == 1):.3f} (n {int((t == 0).sum())})"
+    )
     # sentences since the last change of this agent's hunger (rows are in stream order; a change
     # at the first row of an episode is not separated out, so the first bin is slightly mixed)
     since = np.zeros(len(t), dtype=int)
@@ -35,5 +37,8 @@ for i in range(n):
         for lo, hi in ((0, 1), (1, 3), (3, 8), (8, 10**9)):
             m = (last_kind == kind) & (since >= lo) & (since < hi)
             if m.sum():
-                row.append(f"[{lo},{hi if hi < 10**9 else 'inf'}): err {np.mean(t[m] != p[m]):.2f} n {int(m.sum())}")
+                row.append(
+                    f"[{lo},{hi if hi < 10**9 else 'inf'}): err {np.mean(t[m] != p[m]):.2f} n "
+                    f"{int(m.sum())}"
+                )
         print(f"   since {name}: " + "; ".join(row))

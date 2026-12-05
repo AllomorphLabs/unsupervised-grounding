@@ -44,9 +44,13 @@ def check(N, K):
     def rel(x, y):
         return float((x - y).abs().max() / y.abs().max())
 
-    print(f"N {N} K {K}: total {a[0]:.8f} vs {b[0]:.8f} (diff {abs(a[0] - b[0]):.1e}); "
-          f"R_sum max rel diff {rel(b[1], a[1]):.1e}; RZ max rel diff {rel(b[2], a[2]):.1e}; "
-          f"stored {1000 * ta:.0f} ms, flash {1000 * tb:.0f} ms ({ta / tb:.1f}x)",
-          flush=True)  # fmt: skip
+    print(
+        f"N {N} K {K}: total {a[0]:.8f} vs {b[0]:.8f} (diff {abs(a[0] - b[0]):.1e}); "
+        f"R_sum max rel diff {rel(b[1], a[1]):.1e}; RZ max rel diff {rel(b[2], a[2]):.1e}; "
+        f"stored {1000 * ta:.0f} ms, flash {1000 * tb:.0f} ms ({ta / tb:.1f}x)",
+        flush=True,
+    )
+
+
 for N, K in sizes:
     check(N, K)

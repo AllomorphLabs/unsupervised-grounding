@@ -33,7 +33,9 @@ for d, p in zip(delta[moving].tolist(), Tval[moving].tolist(), strict=True):
     key = (tuple(i for i, x in enumerate(d) if x > 0), tuple(i for i, x in enumerate(d) if x < 0))
     sig[key] += 1
     weight[key] += p
-types = [((), ())] + [k for k, _ in sorted(weight.items(), key=lambda kv: -kv[1])[: M - 1]]  # 0: no change
+types = [((), ())] + [
+    k for k, _ in sorted(weight.items(), key=lambda kv: -kv[1])[: M - 1]
+]  # 0: no change
 M = len(types)
 
 
@@ -90,7 +92,7 @@ def cost(pi):
 
 cap = int(opt.get("cap", 0))
 best, best_pi = np.inf, None
-for s in range(starts):
+for _s in range(starts):
     pi = rng.integers(0, M, N)
     if cap:  # a feasible start: each type at most cap times
         pi = rng.permutation(np.repeat(np.arange(M), cap))[:N] if M * cap >= N else pi
@@ -115,7 +117,11 @@ for s in range(starts):
 print(f"{N} sentences, {M} world change types; best agreement cost {best:.4f} over {starts} starts")
 for i in np.argsort(-cnt)[: int(opt.get("show", 40))]:
     t = types[best_pi[i]]
-    desc = "no change" if not t[0] and not t[1] else ("+" + ",".join(name(u) for u in t[0]) + " -" + ",".join(name(u) for u in t[1]))
+    desc = (
+        "no change"
+        if not t[0] and not t[1]
+        else ("+" + ",".join(name(u) for u in t[0]) + " -" + ",".join(name(u) for u in t[1]))
+    )
     print(f"{c['words'][i]:32s} -> {desc}")
 if "out" in opt:
     torch.save({"pi": best_pi, "types": types, "cost": best}, opt["out"])

@@ -1737,8 +1737,10 @@ class Fit:
         if it < D.cfg.freeze_mixture:
             t.lam = (lamc + 1.0) / (lamc + 1.0).sum(-1, keepdim=True)
         self.project()
-        if X and it + 1 >= D.cfg.summary_from and not (
-            D.cfg.summary_until and it >= D.cfg.summary_until
+        if (
+            X
+            and it + 1 >= D.cfg.summary_from
+            and not (D.cfg.summary_until and it >= D.cfg.summary_until)
         ):
             self.gauss = self._refit_summary(torch.cat(X), torch.cat(Y), paths)
 
@@ -2077,7 +2079,9 @@ class SentenceFit(Fit):
         P = (a[:, None] + b + c[:, None]) * scale[:, None]  # n x F x J
         P = torch.where(ok[:, None], P, torch.ones_like(P))
         pi = self._focus(prev, cur, moved, views, focus)
-        fm = getattr(self, "focus_mask", None)  # (development) which facts each sentence may be about
+        fm = getattr(
+            self, "focus_mask", None
+        )  # (development) which facts each sentence may be about
         if fm is not None:
             pi = pi * fm(tok if rows is None else tok[rows])
         return pi * P.prod(-1), (a, b, c, scale, ok, P)
@@ -2158,8 +2162,10 @@ class SentenceFit(Fit):
         self.project()
         if D.cfg.summary_soft and X:
             X, Y = self._soft_views(paths)
-        if X and it + 1 >= D.cfg.summary_from and not (
-            D.cfg.summary_until and it >= D.cfg.summary_until
+        if (
+            X
+            and it + 1 >= D.cfg.summary_from
+            and not (D.cfg.summary_until and it >= D.cfg.summary_until)
         ):
             self.gauss = self._refit_summary(torch.cat(X), torch.cat(Y), paths)
 

@@ -70,11 +70,28 @@ for r in cand:
 donors, controls = {}, {}
 for i in range(n_ag):
     nm, other = names[i], names[1 - i]
-    donors[i] = np.array([r for r, t in has.items() if nm in t and other not in t and w_hungry in t
-                          and step_prev[r, i] == 0 and hung[r, i] == 1])  # fmt: skip
-    controls[i] = np.array([r for r, t in has.items() if nm in t and other not in t
-                            and w_hungry not in t and w_eat not in t
-                            and (step_prev[r] == hung[r]).all()])  # fmt: skip
+    donors[i] = np.array(
+        [
+            r
+            for r, t in has.items()
+            if nm in t
+            and other not in t
+            and w_hungry in t
+            and step_prev[r, i] == 0
+            and hung[r, i] == 1
+        ]
+    )
+    controls[i] = np.array(
+        [
+            r
+            for r, t in has.items()
+            if nm in t
+            and other not in t
+            and w_hungry not in t
+            and w_eat not in t
+            and (step_prev[r] == hung[r]).all()
+        ]
+    )
 print({f"agent {i}": (len(donors[i]), len(controls[i])) for i in range(n_ag)}, "(donors, controls)")
 
 
@@ -119,8 +136,10 @@ with torch.no_grad():
 Zr, Hr = torch.cat(Zr), torch.cat(Hr)
 sd = Zr.std(0) + 1e-6
 dirs = {i: ((Zr[Hr[:, i] == 1].mean(0) - Zr[Hr[:, i] == 0].mean(0)) / sd) for i in range(n_ag)}
-print(f"truth directions: |d0| {float(dirs[0].norm()):.3f}, |d1| {float(dirs[1].norm()):.3f}, "
-      f"cos(d0, d1) {float(torch.cosine_similarity(dirs[0], dirs[1], 0)):.3f}")  # fmt: skip
+print(
+    f"truth directions: |d0| {float(dirs[0].norm()):.3f}, |d1| {float(dirs[1].norm()):.3f}, "
+    f"cos(d0, d1) {float(torch.cosine_similarity(dirs[0], dirs[1], 0)):.3f}"
+)
 
 for i in range(n_ag):
     # contexts where agent i is normal (so "becomes hungry" is coherent there)
@@ -130,11 +149,16 @@ for i in range(n_ag):
     zc = z_after(ctx, rng.choice(controls[i], n_ctx))
     eff = ((zd - zc) / sd).mean(0)
     se = ((zd - zc) / sd).std(0).norm() / np.sqrt(n_ctx)
-    line = [f"intervention 'agent {i} becomes hungry': |effect| {float(eff.norm()):.3f} (noise ~{float(se):.3f})"]
+    line = [
+        f"intervention 'agent {i} becomes hungry': |effect| {float(eff.norm()):.3f} (noise "
+        f"~{float(se):.3f})"
+    ]
     for k in range(n_ag):
         cos = float(torch.cosine_similarity(eff, dirs[k], 0))
         proj = float(eff @ dirs[k] / dirs[k].norm() ** 2)
-        line.append(f"cos with agent {k}'s truth direction {cos:+.3f} (projection {proj:+.2f} of it)")
+        line.append(
+            f"cos with agent {k}'s truth direction {cos:+.3f} (projection {proj:+.2f} of it)"
+        )
     print("; ".join(line))
 
 
@@ -190,10 +214,13 @@ if "cands" in opt:
         cosd = [float(torch.cosine_similarity(e0, dirs[k], 0)) for k in range(n_ag)]
         cosl = [float(torch.cosine_similarity(eff[k], dirs[agent], 0)) for k in range(lag_n + 1)]
         SAVED[cand] = {"raw": (zd - zc).mean(0)[2:7].mean(0), "sd": sd}
-        print(f"CAND '{cand}' vs '{ctl_words}': |effect| {float(e0.norm()):.2f}; cos with truth "
-              f"dirs {cosd[0]:+.2f}/{cosd[1]:+.2f}; persistence (share of the first effect left) "
-              + " ".join(f"{x:+.2f}" for x in prof)
-              + "; cos with agent's truth by lag " + " ".join(f"{x:+.2f}" for x in cosl))  # fmt: skip
+        print(
+            f"CAND '{cand}' vs '{ctl_words}': |effect| {float(e0.norm()):.2f}; cos with truth "
+            f"dirs {cosd[0]:+.2f}/{cosd[1]:+.2f}; persistence (share of the first effect left) "
+            + " ".join(f"{x:+.2f}" for x in prof)
+            + "; cos with agent's truth by lag "
+            + " ".join(f"{x:+.2f}" for x in cosl)
+        )
     if "save" in opt:
         torch.save(SAVED, opt["save"])
 
@@ -231,8 +258,10 @@ if "s1" in opt:
 
     ctl, neu = opt["control"], opt["neutral"]
     s2s = opt["s2"].split("|")
-    print("CANCEL rows s1, columns s2: share of s1's effect left after s2 (vs after the neutral "
-          f"'{neu}'); columns: " + " | ".join(s2s))  # fmt: skip
+    print(
+        "CANCEL rows s1, columns s2: share of s1's effect left after s2 (vs after the neutral "
+        f"'{neu}'); columns: " + " | ".join(s2s)
+    )
     base_c = z_end([ctl, neu])
     base_s2 = {s2: z_end([ctl, s2]) for s2 in s2s}
     for s1 in opt["s1"].split("|"):
@@ -241,4 +270,6 @@ if "s1" in opt:
         for s2 in s2s:
             e2 = (z_end([s1, s2]) - base_s2[s2]).mean(0)
             row.append(f"{float(e2 @ e_neu / (e_neu @ e_neu)):+.2f}")
-        print(f"CANCEL '{s1}' (|effect| after neutral {float(e_neu.norm()):.2f}): " + "  ".join(row))
+        print(
+            f"CANCEL '{s1}' (|effect| after neutral {float(e_neu.norm()):.2f}): " + "  ".join(row)
+        )

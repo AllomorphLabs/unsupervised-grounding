@@ -61,9 +61,16 @@ for orders in (3, 2):
     lines = []
     t = time.perf_counter()
     out = latent.split_moves(
-        z, views, prior, start, weakest=cfg.split_weakest, rounds=cfg.split_rounds,
-        together=together if cfg.split_together else None, orders=orders, log=lines.append,
-    )  # fmt: skip
+        z,
+        views,
+        prior,
+        start,
+        weakest=cfg.split_weakest,
+        rounds=cfg.split_rounds,
+        together=together if cfg.split_together else None,
+        orders=orders,
+        log=lines.append,
+    )
     total = time.perf_counter() - t
     first, trials = calls[0], calls[1:]
     its = sorted(n for _, n in trials)

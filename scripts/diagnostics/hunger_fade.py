@@ -77,9 +77,14 @@ for i, nm in ((0, "A"), (1, "B")):
     for lo_, hi_ in ((0, 1), (1, 3), (3, 6), (6, 10), (10, 20), (20, 10**9)):
         m = (H[:, i] == 1) & (SINCE[:, i] >= lo_) & (SINCE[:, i] < hi_)
         if m.sum() > 20:
-            out.append(f"[{lo_},{hi_ if hi_ < 10**9 else 'inf'}): {proj[m].mean() - base0:+.2f} (n {int(m.sum())})")
-    print(f"agent {nm}: hunger projection above the normal level, while truly hungry, by sentences "
-          f"since hunger was last mentioned: " + "; ".join(out))  # fmt: skip
+            out.append(
+                f"[{lo_},{hi_ if hi_ < 10**9 else 'inf'}): {proj[m].mean() - base0:+.2f} (n "
+                f"{int(m.sum())})"
+            )
+    print(
+        f"agent {nm}: hunger projection above the normal level, while truly hungry, by sentences "
+        f"since hunger was last mentioned: " + "; ".join(out)
+    )
     if "save" in opt:  # the truth direction, in the probe's file format (diagnosis only)
         torch.save({f"truth {nm}": {"raw": d * sd, "sd": sd}}, f"{opt['save']}-{nm}.pt")
 
@@ -89,15 +94,17 @@ if opt.get("normal") == "1":
     # sentences since the last true hungry -> normal change, per agent, within each episode
     since_n = np.full((len(H), 2), -1)
     k = 0
-    for Hs in [H]:
+    for _Hs in [H]:
         pass
     ep_rows = np.concatenate([[0], np.cumsum([len(z) for z in [None]])]) if False else None
     for i, nm in ((0, "A"), (1, "B")):
         d = Zs[H[:, i] == 1].mean(0) - Zs[H[:, i] == 0].mean(0)
         proj = (Zs @ d / (d @ d)).numpy()
         base0 = proj[H[:, i] == 0].mean()
-        # walk the concatenated sentences; an episode starts where SINCE resets to -1 for both agents is
-        # not reliable, so recompute from the truth sequence with episode breaks from the stored lengths
+        # walk the concatenated sentences; an episode starts where SINCE resets to -1 for both
+        # agents is
+        # not reliable, so recompute from the truth sequence with episode breaks from the stored
+        # lengths
         out, last = [], -1
         cnt = -1
         series = []
@@ -115,6 +122,12 @@ if opt.get("normal") == "1":
         for lo_, hi_ in ((0, 1), (1, 3), (3, 6), (6, 10), (10, 20), (20, 10**9)):
             m = (H[:, i] == 0) & (series >= lo_) & (series < hi_)
             if m.sum() > 20:
-                out.append(f"[{lo_},{hi_ if hi_ < 10**9 else 'inf'}): {proj[m].mean() - base0:+.2f} (n {int(m.sum())})")
-        print(f"agent {nm}: hunger projection (0 = mean normal, 1 = mean hungry) while truly NORMAL, by "
-              f"sentences since hunger ended: " + "; ".join(out))  # fmt: skip
+                out.append(
+                    f"[{lo_},{hi_ if hi_ < 10**9 else 'inf'}): {proj[m].mean() - base0:+.2f} (n "
+                    f"{int(m.sum())})"
+                )
+        print(
+            f"agent {nm}: hunger projection (0 = mean normal, 1 = mean hungry) while truly "
+            f"NORMAL, by "
+            f"sentences since hunger ended: " + "; ".join(out)
+        )

@@ -125,11 +125,17 @@ for f in show:
     pr = np.exp(score - score.max())
     pr /= pr.sum()
     mark = "" if cur[f] == passive[f] else "   <- repaired"
-    print(f"{fname(f):22s} passive '{words[passive[f]]}'  ->  '{words[cur[f]]}' (P {pr[cur[f]]:.2f}){mark}")
+    print(
+        f"{fname(f):22s} passive '{words[passive[f]]}'  ->  '{words[cur[f]]}' (P "
+        f"{pr[cur[f]]:.2f}){mark}"
+    )
 if "out" in opt:
     torch.save({"passive": passive, "repaired": cur, "facts": facts, "lift": lift}, opt["out"])
 for f in [int(x) for x in opt.get("rank", "").split(",") if x]:
     cons = np.array([consistency(f, s) for s in range(N)])
     o = np.argsort(-cons)[:6]
-    print(f"{fname(f)} consistency ranking: " + "; ".join(f"'{words[s]}' {cons[s]:+.4f} (lift {lift[s, f]:+.1f})" for s in o)
-          + f"; passive '{words[passive[f]]}' {cons[passive[f]]:+.4f}")
+    print(
+        f"{fname(f)} consistency ranking: "
+        + "; ".join(f"'{words[s]}' {cons[s]:+.4f} (lift {lift[s, f]:+.1f})" for s in o)
+        + f"; passive '{words[passive[f]]}' {cons[passive[f]]:+.4f}"
+    )

@@ -1,7 +1,9 @@
-"""Stopping rules, tuned offline (seconds, CPU). Reads joint_exact.py logs that carry, per round, the
+"""Stopping rules, tuned offline (seconds, CPU). Reads joint_exact.py logs that carry, per round,
+the
 method's own truth-free signals ("SELECTROUND k: joint J words W", from select_every=1) and the
 round's accuracy ("RESULT EM iteration k: ... accuracy up to symmetry A"; truth used ONLY to grade a
-rule, never by it). A run starts at a "---" or "===" header line. For each run and each candidate rule:
+rule, never by it). A run starts at a "---" or "===" header line. For each run and each candidate
+rule:
 the round the rule stops at, its accuracy, and the regret against the run's best round.
 
     uv run python scripts/diagnostics/stop_rules.py LOG [LOG ...] [eps=0.002,0.005,0.01] [show=1]
@@ -28,7 +30,12 @@ re_sel = re.compile(r"SELECTROUND (\d+): joint (-?[0-9.]+|nan) words (-?[0-9.]+)
 for path in args:
     for line in open(path, encoding="utf-8", errors="replace"):
         if line.startswith("---") or line.startswith("==="):
-            cur = {"name": f"{path.rsplit('/', 1)[-1]}: {line.strip()[:90]}", "acc": {}, "joint": {}, "words": {}}
+            cur = {
+                "name": f"{path.rsplit('/', 1)[-1]}: {line.strip()[:90]}",
+                "acc": {},
+                "joint": {},
+                "words": {},
+            }
             runs.append(cur)
             continue
         if cur is None:
@@ -71,12 +78,23 @@ for r in runs:
     best_k = max(ks, key=lambda k: r["acc"][k])
     best = r["acc"][best_k]
     if show:
-        print(f"\n{r['name']}\n  rounds: " + "  ".join(
-            f"{k}: acc {r['acc'][k]:.3f} joint {r['joint'][k]:.4f} words {r['words'][k]:.4f}" for k in ks))
-        print(f"  best round {best_k} ({best:.3f}); " + "; ".join(
-            f"{n} -> {k} ({r['acc'][k]:.3f})" for n, k in chosen.items()))
+        print(
+            f"\n{r['name']}\n  rounds: "
+            + "  ".join(
+                f"{k}: acc {r['acc'][k]:.3f} joint {r['joint'][k]:.4f} words {r['words'][k]:.4f}"
+                for k in ks
+            )
+        )
+        print(
+            f"  best round {best_k} ({best:.3f}); "
+            + "; ".join(f"{n} -> {k} ({r['acc'][k]:.3f})" for n, k in chosen.items())
+        )
     for n, k in chosen.items():
         tot.setdefault(n, []).append(best - r["acc"][k])
-print(f"\n{len(runs)} runs; mean regret (accuracy points lost against each run's best round), worst:")
+print(
+    f"\n{len(runs)} runs; mean regret (accuracy points lost against each run's best round), worst:"
+)
 for n, v in sorted(tot.items(), key=lambda kv: sum(kv[1]) / len(kv[1])):
-    print(f"  {n:16s} mean {100 * sum(v) / len(v):5.2f}  worst {100 * max(v):5.2f}  (runs {len(v)})")
+    print(
+        f"  {n:16s} mean {100 * sum(v) / len(v):5.2f}  worst {100 * max(v):5.2f}  (runs {len(v)})"
+    )

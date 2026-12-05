@@ -17,8 +17,13 @@ from pathlib import Path
 import torch
 from torch.profiler import ProfilerActivity, profile
 
-for e in ["GROUNDING_SAMPLER_KERNEL", "GROUNDING_SHARE_CONTEXT", "GROUNDING_DEDUPE",
-          "GROUNDING_LOGNEXT_KERNEL", "GROUNDING_PREFIX"]:  # fmt: skip
+for e in [
+    "GROUNDING_SAMPLER_KERNEL",
+    "GROUNDING_SHARE_CONTEXT",
+    "GROUNDING_DEDUPE",
+    "GROUNDING_LOGNEXT_KERNEL",
+    "GROUNDING_PREFIX",
+]:
     os.environ[e] = "1"
 
 from grounding.align.decipher import (  # noqa: E402
@@ -57,8 +62,11 @@ def wall(fn):
 f.run(batches, seed=7)
 plain, _ = wall(lambda: f.run(batches, seed=7))
 steps = sum(int(b.real.any(1).sum()) - 1 for b in batches)
-print(f"{pair} frame {D.d}: one pass {plain:.2f}s, {len(batches)} batches, {steps} steps "
-      f"({1000 * plain / steps:.1f} ms a step)", flush=True)  # fmt: skip
+print(
+    f"{pair} frame {D.d}: one pass {plain:.2f}s, {len(batches)} batches, {steps} steps "
+    f"({1000 * plain / steps:.1f} ms a step)",
+    flush=True,
+)
 with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA]) as prof:
     w, _ = wall(lambda: f.run(batches, seed=7))
 ev = prof.key_averages()
@@ -88,9 +96,11 @@ def timed(label, fn):
 
 
 fm = D.fm
-for name, label in [("sample_next", "frame model: sample candidates"),
-                    ("context_at", "frame model: context of a new frame"),
-                    ("log_prob_next", "frame model: probability of edits")]:  # fmt: skip
+for name, label in [
+    ("sample_next", "frame model: sample candidates"),
+    ("context_at", "frame model: context of a new frame"),
+    ("log_prob_next", "frame model: probability of edits"),
+]:
     if hasattr(fm, name):
         setattr(fm, name, timed(label, getattr(fm, name)))
 f.emit_words = timed("emissions (words given frames)", f.emit_words)

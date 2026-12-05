@@ -73,18 +73,27 @@ def rel(a, b):
 
 logp = torch.log(prior.clamp(min=1e-12))
 e, c = exact_loglik(z, views, logp, g0, 2048), culled(z, views, logp, g0, 2048)
-print(f"{ck.parent.name}, cut e^-{C:g}: one pass: total {e[0]:.10f} vs {c[0]:.10f} "
-      f"(diff {abs(e[0] - c[0]):.2e}); R_sum max rel diff {rel(c[1], e[1]):.2e}; "
-      f"RZ max rel diff {rel(c[2], e[2]):.2e}", flush=True)  # fmt: skip
+print(
+    f"{ck.parent.name}, cut e^-{C:g}: one pass: total {e[0]:.10f} vs {c[0]:.10f} "
+    f"(diff {abs(e[0] - c[0]):.2e}); R_sum max rel diff {rel(c[1], e[1]):.2e}; "
+    f"RZ max rel diff {rel(c[2], e[2]):.2e}",
+    flush=True,
+)
 
 
 def split():
     lines = []
     t = time.perf_counter()
     out = latent.split_moves(
-        z, views, prior, g0, weakest=cfg.split_weakest, rounds=cfg.split_rounds,
-        orders=cfg.split_orders, log=lines.append,
-    )  # fmt: skip
+        z,
+        views,
+        prior,
+        g0,
+        weakest=cfg.split_weakest,
+        rounds=cfg.split_rounds,
+        orders=cfg.split_orders,
+        log=lines.append,
+    )
     return out, [x.strip() for x in lines if "fact" in x or "best" in x], time.perf_counter() - t
 
 

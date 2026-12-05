@@ -22,7 +22,9 @@ from grounding.models.train import load_model
 
 pair = Path(sys.argv[1])
 opt = dict(a.split("=", 1) for a in sys.argv[2:] if "=" in a)
-N, n_ctx, lags, rank = (int(opt.get(k, d)) for k, d in (("n", 40), ("n_ctx", 48), ("lags", 8), ("rank", 3)))
+N, n_ctx, lags, rank = (
+    int(opt.get(k, d)) for k, d in (("n", 40), ("n_ctx", 48), ("lags", 8), ("rank", 3))
+)
 dev = opt.get("device", "cpu")
 lang = load_lang(pair / "data")
 w = lang.words

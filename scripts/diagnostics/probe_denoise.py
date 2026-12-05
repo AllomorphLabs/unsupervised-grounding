@@ -62,8 +62,10 @@ pred, truth = conf["pred"], conf["truth"]
 assert len(pred) == len(Z), (len(pred), len(Z))
 half = EP % 2 == 0
 tr, te = torch.tensor(half, device=dev), torch.tensor(~half, device=dev)
-print(f"PROBE sentences {len(Z)}; train half {int(half.sum())}, test half {int((~half).sum())}",
-      flush=True)  # fmt: skip
+print(
+    f"PROBE sentences {len(Z)}; train half {int(half.sum())}, test half {int((~half).sum())}",
+    flush=True,
+)
 
 
 def classes(a, cols):
@@ -74,8 +76,9 @@ def classes(a, cols):
 def train(X, y, n_cls, hidden):
     gen = torch.Generator(device=dev).manual_seed(0)
     if hidden:
-        net = torch.nn.Sequential(torch.nn.Linear(X.shape[1], hidden), torch.nn.GELU(),
-                                  torch.nn.Linear(hidden, n_cls)).to(dev)  # fmt: skip
+        net = torch.nn.Sequential(
+            torch.nn.Linear(X.shape[1], hidden), torch.nn.GELU(), torch.nn.Linear(hidden, n_cls)
+        ).to(dev)
     else:
         net = torch.nn.Linear(X.shape[1], n_cls).to(dev)
     for p_ in net.parameters():

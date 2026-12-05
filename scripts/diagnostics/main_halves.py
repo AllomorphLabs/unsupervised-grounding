@@ -11,8 +11,8 @@ emissions and summary model can express). Prints accuracy up to symmetry and eac
 """
 
 import copy
-import os
 import json
+import os
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -61,8 +61,9 @@ for b in S["batches"]["fit"]:
         pen = EpisodeRenderer(world, key, rng)
         frames = [pen.start(state_from_array(world, truth[0]))]
         frames += [pen.step(state_from_array(world, truth[t])) for t in range(1, n)]
-        fr = torch.tensor(canonical_frames(np.stack(frames), raw_units), dtype=torch.uint8,
-                          device="cuda")  # fmt: skip
+        fr = torch.tensor(
+            canonical_frames(np.stack(frames), raw_units), dtype=torch.uint8, device="cuda"
+        )
         moved = torch.zeros(Tm, dtype=torch.bool, device="cuda")
         moved[1:n] = (fr[1:] != fr[:-1]).any(1)
         rows = torch.arange(N, device="cuda") + e * N
@@ -83,8 +84,12 @@ summary_true = copy.copy(fit)
 summary_true.__dict__ = dict(fit.__dict__)
 summary_true.__dict__["gauss"] = oracle.gauss
 group = automorphisms(world)
-for label, f in (("fit", fit), ("true word tables", words_true),
-                 ("true summary model", summary_true), ("true-frame model", oracle)):  # fmt: skip
+for label, f in (
+    ("fit", fit),
+    ("true word tables", words_true),
+    ("true summary model", summary_true),
+    ("true-frame model", oracle),
+):
     frames, positions = f.decode(S["batches"]["score"])
     pred = np.stack([state_to_array(decode(world, x, key)) for x in frames])
     r = score_predictions(world, group, pred, lang_truth(data, positions))
@@ -95,13 +100,20 @@ for label, f in (("fit", fit), ("true word tables", words_true),
 # sentence on the selection episodes (higher is better; the search keeps the higher), with the
 # summaries and from the words alone; and the learned states, saved for later analyses.
 out = Path(os.environ.get("HALVES_SAVE", "")) if os.environ.get("HALVES_SAVE") else None
-for label, f in (("fit", fit), ("true word tables", words_true),
-                 ("true summary model", summary_true), ("true-frame model", oracle)):  # fmt: skip
+for label, f in (
+    ("fit", fit),
+    ("true word tables", words_true),
+    ("true summary model", summary_true),
+    ("true-frame model", oracle),
+):
     full = [f.run(S["batches"]["select"], seed=q)[1] for q in (11, 12)]
     words = [f.run(S["batches"]["select"], seed=q, use_summary=False)[1] for q in (11, 12)]
-    print(f"MAIN HALVES SCORE {label:20s} selection {np.mean(full):.4f} "
-          f"({full[0]:.4f}, {full[1]:.4f}); words only {np.mean(words):.4f} "
-          f"({words[0]:.4f}, {words[1]:.4f})", flush=True)  # fmt: skip
+    print(
+        f"MAIN HALVES SCORE {label:20s} selection {np.mean(full):.4f} "
+        f"({full[0]:.4f}, {full[1]:.4f}); words only {np.mean(words):.4f} "
+        f"({words[0]:.4f}, {words[1]:.4f})",
+        flush=True,
+    )
 if out is not None:
     out.mkdir(parents=True, exist_ok=True)
     torch.save({"fit": fit.learned(), "oracle": oracle.learned()}, out / "halves_states.pt")

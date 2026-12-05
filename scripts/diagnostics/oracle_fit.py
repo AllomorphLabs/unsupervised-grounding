@@ -77,8 +77,11 @@ for spec in [a for a in sys.argv[3:] if not a.startswith(("variant=", "set:"))]:
     frames, positions = f.decode(batches["score"])
     pred = np.stack([state_to_array(decode(world, x, key)) for x in frames])
     r = score_predictions(world, group, pred, lang_truth(data, positions))
-    print(f"{spec} {m}: count mismatch {D.count_mismatch(m):.5f}, selection {np.mean(sel):.4f}, "
-          f"accuracy up to symmetry {r['modulo_symmetry']:.3f} ({time.perf_counter() - t:.0f}s)",
-          flush=True)  # fmt: skip
-    print("  components: " + ", ".join(f"{k} {v:.2f}" for k, v in r["components"].items()),
-          flush=True)  # fmt: skip
+    print(
+        f"{spec} {m}: count mismatch {D.count_mismatch(m):.5f}, selection {np.mean(sel):.4f}, "
+        f"accuracy up to symmetry {r['modulo_symmetry']:.3f} ({time.perf_counter() - t:.0f}s)",
+        flush=True,
+    )
+    print(
+        "  components: " + ", ".join(f"{k} {v:.2f}" for k, v in r["components"].items()), flush=True
+    )

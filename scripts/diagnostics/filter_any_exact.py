@@ -33,8 +33,13 @@ if D.units.shape is not None:  # grid video: with edit proposals, to exercise th
 eps = sample(D.lang, read_record(pair / "data").seed, cfg)
 batches = make_batches(D.lang, eps["fit"], cfg, None, "cuda")
 f = make_fit(D, sorted(D.matchings(), key=D.count_mismatch)[0])
-ENV = ["GROUNDING_SAMPLER_KERNEL", "GROUNDING_SHARE_CONTEXT", "GROUNDING_DEDUPE",
-       "GROUNDING_LOGNEXT_KERNEL", "GROUNDING_PREFIX"]  # fmt: skip
+ENV = [
+    "GROUNDING_SAMPLER_KERNEL",
+    "GROUNDING_SHARE_CONTEXT",
+    "GROUNDING_DEDUPE",
+    "GROUNDING_LOGNEXT_KERNEL",
+    "GROUNDING_PREFIX",
+]
 
 
 def run(on: bool):

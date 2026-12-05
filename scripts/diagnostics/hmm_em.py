@@ -79,8 +79,9 @@ for i in range(0, len(obs.frames), 65536):
     v = D.view(torch.tensor(obs.frames[i : i + 65536], dtype=torch.float32, device=dev))
     codes.append((v.round().long() * bits).sum(1))
 codes = torch.cat(codes)
-ep = torch.tensor(np.searchsorted(obs.episode_start, np.arange(len(obs.frames)), side="right") - 1,
-                  device=dev)  # fmt: skip
+ep = torch.tensor(
+    np.searchsorted(obs.episode_start, np.arange(len(obs.frames)), side="right") - 1, device=dev
+)
 train = ~torch.tensor(obs.held_out, device=dev)[ep]
 uniq, inv, cnt = torch.unique(codes[train], return_inverse=True, return_counts=True)
 K = len(uniq)
@@ -128,8 +129,10 @@ for bt in batches:
         cs = (v * bits).sum(1).tolist()
         tk[:n, e] = torch.tensor([code_to_k.get(c, -1) for c in cs], device=dev)
     true_k.append(tk)
-say(f"true views found for {sum(int((t >= 0).sum()) for t in true_k)} of "
-    f"{sum(int(bt.real.sum()) for bt in batches)} sentences")  # fmt: skip
+say(
+    f"true views found for {sum(int((t >= 0).sum()) for t in true_k)} of "
+    f"{sum(int(bt.real.sum()) for bt in batches)} sentences"
+)
 
 # relabellings of the unit view: things of one kind (same set of unit kinds) and places
 units = D.units.units
@@ -213,7 +216,7 @@ def em_step(g, kappa):
     mq = 0.5 * (MA * MA).sum(1)
     S0 = torch.zeros(K, device=dev)
     SZ = torch.zeros(K, Z_all.shape[1], device=dev)
-    ll, n_ok, right, places_ok, places_best, n_true = 0.0, 0, 0, 0.0, None, 0
+    ll = 0.0
     pred_all, true_all = [], []
     for bt, tk in zip(batches, true_k, strict=True):
         Tm, Be = bt.real.shape
@@ -224,8 +227,9 @@ def em_step(g, kappa):
             E = []
             for t in range(Tm):
                 ZA = Z[t] @ g.A
-                E.append(kappa * (ZA @ MA.T - mq[None] - 0.5 * (ZA * ZA).sum(1, keepdim=True)
-                                  + g.norm))  # fmt: skip
+                E.append(
+                    kappa * (ZA @ MA.T - mq[None] - 0.5 * (ZA * ZA).sum(1, keepdim=True) + g.norm)
+                )
             alphas = []
             alpha = None
             for t in range(Tm):
@@ -285,8 +289,11 @@ for it in range(n_it + 1):
     kap = kappa * (k0 + (1 - k0) * min(1.0, it / n_ann))
     g2, ll, acc, raw_places, best = em_step(g, kap)
     rp = " ".join(f"{v:.2f}" for v in raw_places.tolist())
-    say(f"iteration {it} (kappa {kap:.3f}): loglik {ll:.4f}, view accuracy {acc:.3f}, places by thing [{rp}], "
-        f"best relabelling {best[0]:.3f} (things {best[1]}, places {best[2]})")  # fmt: skip
+    say(
+        f"iteration {it} (kappa {kap:.3f}): loglik {ll:.4f}, view accuracy {acc:.3f}, places by "
+        f"thing [{rp}], "
+        f"best relabelling {best[0]:.3f} (things {best[1]}, places {best[2]})"
+    )
     if it < n_it:
         g = g2
 
@@ -360,8 +367,10 @@ for r in range(n_moves):
     for j in range(move_em + 1):
         g2, ll, acc, raw_places, best = em_step(g, kappa)
         rp = " ".join(f"{v:.2f}" for v in raw_places.tolist())
-        say(f"  after move, EM {j}: loglik {ll:.4f}, view accuracy {acc:.3f}, places [{rp}], "
-            f"best relabelling {best[0]:.3f}")  # fmt: skip
+        say(
+            f"  after move, EM {j}: loglik {ll:.4f}, view accuracy {acc:.3f}, places [{rp}], "
+            f"best relabelling {best[0]:.3f}"
+        )
         if j < move_em:
             g = g2
 # --- keep some things' effects, restart the rest (reset=THINGS, resets=R, reset_em=N) ----------
@@ -381,8 +390,10 @@ if "reset" in opt:
         ur[unit_rows] = True
         mask[U : U + PAIRS.shape[1]] = ur[PAIRS[0]] | ur[PAIRS[1]]
     keep_sd = float(g.Wb[:U][~mask[:U]].std())
-    say(f"reset things {sorted(reset)}: {int(mask.sum())} of {g.Wb.shape[0]} rows restarted "
-        f"(kept rows' spread {keep_sd:.3f})")  # fmt: skip
+    say(
+        f"reset things {sorted(reset)}: {int(mask.sum())} of {g.Wb.shape[0]} rows restarted "
+        f"(kept rows' spread {keep_sd:.3f})"
+    )
     base, results = g, []
     for r in range(int(opt.get("resets", 6))):
         gen = torch.Generator(device=dev).manual_seed(5000 + r)
@@ -394,8 +405,10 @@ if "reset" in opt:
             if j < int(opt.get("reset_em", 8)):
                 g_r = g2
         rp = " ".join(f"{v:.2f}" for v in raw_places.tolist())
-        say(f"reset {r}: loglik {ll:.4f}, view accuracy {acc:.3f}, places [{rp}], "
-            f"best relabelling {best[0]:.3f}")  # fmt: skip
+        say(
+            f"reset {r}: loglik {ll:.4f}, view accuracy {acc:.3f}, places [{rp}], "
+            f"best relabelling {best[0]:.3f}"
+        )
         results.append((ll, g_r))
     g = max(results, key=lambda x: x[0])[1]
     say(f"kept the reset with loglik {max(r[0] for r in results):.4f}")
