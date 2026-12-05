@@ -238,6 +238,10 @@ class DecipherConfig:
     # than things in the frames (a word naming nothing the observer sees) or one fewer (a thing no
     # word names), so the overlap sweep's streams can name different things. The search chooses.
     spare_words: bool = False
+    # (exact engine) names are assigned to things class by class: each language class (words that
+    # stand in for each other) names a group of things of one structural kind (agents carry several
+    # things, objects are carried), matched by size, with the names permuted only within a group
+    class_kinds: bool = False
     # Technical decision 32: a fit variant that matches an earlier one except that it runs longer
     # and turns exact objects on only after the earlier one's last iteration starts from that
     # variant's fitted state instead of from scratch. Its first iterations would be identical, so
@@ -2390,9 +2394,81 @@ class GridDecipherer(Decipherer):
             + ((share([wc[w] for w in m.places]) - share(self.arrivals)) ** 2).sum()
         )
 
+    def thing_groups(self) -> list[list[int]]:
+        """The frame's things grouped by structural kind, from the units alone: the number of
+        different things each can be carried with or carry (agents carry several; objects are
+        carried)."""
+        partners: dict[int, set] = {}
+        things = sorted({u[1] for u in self.units.units if u[0] in ("at", "looks", "gone")})
+        for u in self.units.units:
+            if u[0] == "with":
+                partners.setdefault(u[1], set()).add(u[2])
+                partners.setdefault(u[2], set()).add(u[1])
+        by: dict[int, list[int]] = {}
+        for k, th in enumerate(things):
+            by.setdefault(len(partners.get(th, ())), []).append(k)
+        return [by[n] for n in sorted(by)]
+
+    def _class_matchings(self, r) -> list[GridMatching] | None:
+        """(class_kinds) Matchings for roles ``r`` that keep each language class within one group
+        of same-kind things, the sizes matching; None if the classes and groups don't line up."""
+        cls = [c for c in self.classes.classes if set(c) <= set(r.things)]
+        groups = self.thing_groups()
+        if sorted(map(len, cls)) != sorted(map(len, groups)):
+            return None
+        n = len(self.units.things)
+        out = []
+        # every way to give each class a group of its size (several when sizes repeat)
+        for order in itertools.permutations(range(len(groups))):
+            if any(len(cls[i]) != len(groups[order[i]]) for i in range(len(cls))):
+                continue
+            per = [list(itertools.permutations(c)) for c in cls]
+            for choice in itertools.product(*per):
+                t = [-1] * n
+                for i, words in enumerate(choice):
+                    for slot, w in zip(groups[order[i]], words, strict=True):
+                        t[slot] = w
+                out.extend(
+                    GridMatching(tuple(t), tuple(p)) for p in itertools.permutations(r.places)
+                )
+        return out
+
+    def _role_matchings(self, r) -> list[GridMatching]:
+        """One role's matchings as ``matchings`` makes them (with or without spare words)."""
+        if not self.cfg.spare_words:
+            return [
+                GridMatching(tuple(t), tuple(p))
+                for t in itertools.permutations(r.things)
+                for p in itertools.permutations(r.places)
+            ]
+        n = len(self.units.things)
+        if len(r.things) >= n:
+            things = itertools.permutations(r.things, n)
+        else:
+            things = (
+                p[:i] + (-1,) + p[i:] for p in itertools.permutations(r.things) for i in range(n)
+            )
+        return [
+            GridMatching(tuple(t), tuple(p))
+            for t in things
+            for p in itertools.permutations(r.places)
+        ]
+
     def matchings(self) -> list[GridMatching]:
         """Every matching of words to things and places, for every way the word classes could name
         them, with the words in every order (so the agents' order is never fixed)."""
+        if self.cfg.class_kinds and self.cfg.word_kinds == "classes":
+            # class by kind where a role's classes line up with the frame's groups; every other
+            # role (a spare word, a thing no word names, classes that don't line up) as before
+            n = len(self.units.things)
+            out, seen = [], set()
+            for r in self.roles:
+                ms = self._class_matchings(r) if len(r.things) == n else None
+                for m in ms if ms is not None else self._role_matchings(r):
+                    if m not in seen:
+                        seen.add(m)
+                        out.append(m)
+            return out
         if not self.cfg.spare_words:
             return [
                 GridMatching(tuple(t), tuple(p))
