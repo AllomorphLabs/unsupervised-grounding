@@ -9,9 +9,10 @@ written to the pair's ``pipeline.json``.
 Pair ``k`` of a config named ``<condition>`` is written to ``runs/<condition>/pair-<k>/`` (seed as
 ``grounding.data.make``). For grid video the drawn corpus goes to ``runs/<condition>-drawn/`` and
 the pair itself holds the frames redrawn from their facts (technical decision 29), which the frame
-model is trained on and the method reads. The method's settings: ``configs/exact-method.yaml``
-(``-state.yaml`` for state vectors), run with sampler v2, the fused kernels, exact EM and settled
-swaps (technical decisions 56-61). A control changes only the models (decision 61): ``lookup``
+model is trained on and the method reads. The method's settings, every one of them:
+``configs/exact-method.yaml`` (``-state.yaml`` for state vectors), its search settings in the file's
+``exact:`` section (technical decisions 56-63); nothing is taken from code defaults or flags. A
+control changes only the models (decision 61): ``lookup``
 puts counted transitions in place of the frame model, ``cooccurrence`` also drops the language
 model. After scoring, the scoring stage (``grounding.analysis.measures``) records every measure the
 registered tests need from the truth, with its fits from scratch for the method's own run.
@@ -40,7 +41,6 @@ METHOD = {"grid": CONFIGS / "exact-method.yaml", "state": CONFIGS / "exact-metho
 LANG = CONFIGS / "lang-v5.yaml"
 FRAMES = {"grid": CONFIGS / "grid-frame-model-v2.yaml", "state": CONFIGS / "state-frame-model.yaml"}
 LANG_NAME, FRAME_NAME = "lang", "obs"
-SETTINGS = ExactSettings(sampler="v2", fused=True, estep="exact", cache=False, settled_z=10.0)
 
 
 def _step(log: dict, name: str, path: Path, fn) -> None:
@@ -67,7 +67,7 @@ def run_pair(
     method=None,
     lang=LANG,
     frames=None,
-    settings: ExactSettings = SETTINGS,
+    settings: ExactSettings | None = None,
     condition: str | None = None,
     say=print,
 ) -> dict:
@@ -98,7 +98,12 @@ def run_pair(
         _step(times, "train frame model", pair / "models" / FRAME_NAME / "model.pt",
               lambda: train(pair, "obs", _load(frames or FRAMES[fmt], ModelsConfig), device,
                             out=pair / "models" / FRAME_NAME))  # fmt: skip
-    dcfg = _load(method or METHOD[fmt], DecipherConfig)
+    method = method or METHOD[fmt]
+    dcfg = _load(method, DecipherConfig)
+    if settings is None:  # the method's search settings, from its config file (decision 63)
+        if not isinstance(method, (str, Path)):
+            raise ValueError("a method config given as an object needs its settings given too")
+        settings = ExactSettings.from_yaml(Path(method))
     dcfg = replace(
         dcfg,
         lang_model=NO_LM if control == "cooccurrence" else LANG_NAME,

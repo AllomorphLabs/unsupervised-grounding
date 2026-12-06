@@ -251,7 +251,9 @@ class DecipherConfig:
 
     @classmethod
     def from_yaml(cls, path: Path) -> DecipherConfig:
-        return cls(**(yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}))
+        data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+        data.pop("exact", None)  # the exact search's own settings (grounding.align.exact.run)
+        return cls(**data)
 
 
 @dataclass(frozen=True)

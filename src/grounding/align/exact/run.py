@@ -5,7 +5,11 @@ seed, commit).
 No truth is read here; scoring is separate (``grounding.analysis.score.score_decipher``, behind the
 pre-registration firewall).
 
-    uv run python -m grounding.align.exact.run PAIR CONFIG [name] [--device cuda] [--top 32]
+    uv run python -m grounding.align.exact.run PAIR CONFIG [name] [--device cuda]
+
+The search's settings come from the config's ``exact:`` section (``configs/exact-method.yaml``); a
+flag overrides one of them, for diagnosis. The registered runs go through ``grounding.runs.pair``,
+which gives no flags.
 """
 
 from __future__ import annotations
@@ -42,6 +46,18 @@ class ExactSettings:
     # a later pass skips a swap rejected earlier by more than this many standard errors, both slots
     # unchanged (None: test every swap in every pass)
     settled_z: float | None = None
+
+    @classmethod
+    def from_yaml(cls, path: Path) -> ExactSettings:
+        """The ``exact:`` section of a method config (``configs/exact-method.yaml``): the method's
+        search settings, so none is left to these defaults or to flags. Every key must be one of
+        this class's fields."""
+        import yaml
+
+        data = (yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}).get("exact")
+        if data is None:
+            raise ValueError(f"{path} has no 'exact:' section")
+        return cls(**data)
 
 
 def save_prepared(P, out: Path) -> None:
@@ -130,10 +146,12 @@ def main(argv=None):
     ap.add_argument("config", type=Path)
     ap.add_argument("name", nargs="?", default="exact")
     ap.add_argument("--device", default="cuda")
-    ap.add_argument("--top", type=int, default=32)
-    ap.add_argument("--sampler", default="v1", choices=("v1", "v2"))
-    ap.add_argument("--fused", action="store_true")
-    ap.add_argument("--estep", default="sampled", choices=("sampled", "exact"))
+    # The method's search settings come from the config's "exact:" section; a flag given here
+    # overrides one of them (diagnosis only; the registered runs give none: grounding.runs.pair)
+    ap.add_argument("--top", type=int, default=None)
+    ap.add_argument("--sampler", default=None, choices=("v1", "v2"))
+    ap.add_argument("--fused", action="store_true", default=None)
+    ap.add_argument("--estep", default=None, choices=("sampled", "exact"))
     ap.add_argument("--no-cache", action="store_true", help="don't keep each sentence's evidence")
     ap.add_argument("--support", type=Path, default=None, help="the world graph's support cache")
     ap.add_argument("--cancel", type=Path, default=None, help="a saved cancellation matrix")
@@ -148,14 +166,13 @@ def main(argv=None):
     def log(s):
         print(f"[{time.time() - t0:6.0f}s] {s}", flush=True)
 
-    settings = ExactSettings(
-        top=a.top,
-        sampler=a.sampler,
-        fused=a.fused,
-        estep=a.estep,
-        cache=not a.no_cache,
-        settled_z=a.settled,
-    )
+    try:
+        settings = ExactSettings.from_yaml(a.config)
+    except ValueError:  # (an older config with no "exact:" section: the class's defaults)
+        settings = ExactSettings()
+    given = {"top": a.top, "sampler": a.sampler, "fused": a.fused, "estep": a.estep,
+             "settled_z": a.settled, "cache": False if a.no_cache else None}  # fmt: skip
+    settings = replace(settings, **{k: v for k, v in given.items() if v is not None})
     cancel = torch.load(a.cancel, weights_only=False) if a.cancel else None
     cfg = DecipherConfig.from_yaml(a.config)
     if a.lang_model or a.frame_model:
