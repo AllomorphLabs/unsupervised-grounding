@@ -48,6 +48,8 @@ def run_exact(
     settings=ExactSettings(),
     device: str = "cuda",
     log=print,
+    support_cache=None,
+    cancel=None,
 ) -> dict:
     pair = Path(pair)
     out = pair / "align" / name
@@ -56,7 +58,9 @@ def run_exact(
     t0 = time.time()
     D = GridDecipherer(pair, cfg, device)
     cargs = {"n": settings.cancel_n, "n_ctx": settings.cancel_ctx, "ctx_sent": settings.cancel_sent}
-    P = prepare(D, tau=settings.tau, cancel_args=cargs, log=log)
+    P = prepare(
+        D, tau=settings.tau, support_cache=support_cache, cancel=cancel, cancel_args=cargs, log=log
+    )
     log(f"prepared: {P.G.K} states, {len(P.G.src)} changes ({time.time() - t0:.0f}s)")
     m, f, dec, g, decisions = search(
         P,
@@ -110,10 +114,26 @@ def main(argv=None):
     ap.add_argument("name", nargs="?", default="exact")
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--top", type=int, default=32)
+    ap.add_argument("--sampler", default="v1", choices=("v1", "v2"))
+    ap.add_argument("--fused", action="store_true")
+    ap.add_argument("--estep", default="sampled", choices=("sampled", "exact"))
+    ap.add_argument("--no-cache", action="store_true", help="don't keep each sentence's evidence")
+    ap.add_argument("--support", type=Path, default=None, help="the world graph's support cache")
+    ap.add_argument("--cancel", type=Path, default=None, help="a saved cancellation matrix")
     a = ap.parse_args(argv)
-    run_exact(
-        a.pair, DecipherConfig.from_yaml(a.config), a.name, ExactSettings(top=a.top), a.device
+    t0 = time.time()
+
+    def log(s):
+        print(f"[{time.time() - t0:6.0f}s] {s}", flush=True)
+
+    settings = ExactSettings(
+        top=a.top, sampler=a.sampler, fused=a.fused, estep=a.estep, cache=not a.no_cache
     )
+    cancel = torch.load(a.cancel, weights_only=False) if a.cancel else None
+    run_exact(
+        a.pair, DecipherConfig.from_yaml(a.config), a.name, settings, a.device, log,
+        support_cache=a.support, cancel=cancel,
+    )  # fmt: skip
 
 
 if __name__ == "__main__":

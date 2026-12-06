@@ -49,7 +49,8 @@ P = prepare(
     cancel_args={"n": 12, "n_ctx": 6, "ctx_sent": 3, "batch": 64} if cancel == "-" else None,
     log=lambda s: None,
 )
-KW = {"sampler": "v2", "fused": dev == "cuda", "cache": False}
+KW = {"sampler": "v2", "fused": dev == "cuda", "cache": False, "estep": opt.get("estep", "sampled")}
+WANT = opt.get("schedules", "2+2,1+1").split(",")  # (schedules=1+1) a subset
 SCHEDULES = {
     "2+2": (
         Stage(em=2, summary=False, kind=True),
@@ -100,6 +101,8 @@ def refit(m1, rt, rp, stages):
 
 
 for name, stages in SCHEDULES.items():
+    if name not in WANT:
+        continue
     controls = {}
     for i, j in swaps:
         rt = tuple(s for s in (i, j) if s < n_th)

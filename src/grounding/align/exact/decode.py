@@ -87,7 +87,15 @@ class Decoder:
 
     @torch.no_grad()
     def decode(
-        self, bt, stats=None, ll_out=None, samples=None, ll_eps=None, preds=True, event_acc=None
+        self,
+        bt,
+        stats=None,
+        ll_out=None,
+        samples=None,
+        ll_eps=None,
+        preds=True,
+        event_acc=None,
+        counts=None,
     ):
         """Posterior decode of batch ``bt``: the most probable state at each sentence;
         optionally the posterior sums for the summary model (``stats``), the log-likelihood
@@ -99,9 +107,9 @@ class Decoder:
         the backward pass, which the sampler doesn't use. The same numbers either way."""
         fwd_only = ll_out is not None or ll_eps is not None
         EV = self._event_terms()  # (event summary) None, or (C padded, direction weights, EVC)
-        # (exact event sums, ``event_acc`` = (sums of X'X, sums of X'r, each state's mean summary)):
-        # computed from the PyTorch passes' messages
-        fused = self.fused and event_acc is None
+        # (exact EM) ``event_acc`` = (sums of X'X, sums of X'r, each state's mean summary): the
+        # event effects' sums; ``counts``: the word tables' sums (estep.py), from the posterior
+        fused = self.fused
         if fused:
             from grounding.align.exact.kernels import EdgeTables
             from grounding.align.exact.kernels import backward_step as bwd_step
@@ -111,7 +119,12 @@ class Decoder:
             if self._T is None:
                 self._T = EdgeTables(self.G, *self._onoff, self.qn)
             T = self._T
-        backward = preds or stats is not None or (self.resid is not None and self.g is not None)
+        backward = (
+            preds
+            or stats is not None
+            or counts is not None
+            or (self.resid is not None and self.g is not None)
+        )
         G, U, K, dev = self.G, self.U, self.K, self.dev
         src, dst, Tval, q = G.src, G.dst, G.Tval, G.q
         fs, dc, qn = self.fs, self.dc, self.qn
@@ -177,6 +190,13 @@ class Decoder:
                         Y_ = ((ZA * EV[1]) @ EV[0].T).contiguous()
                         evt = (Y_, EV[2], kappa if KV is None else 1.0)
                 return Est.contiguous(), Amv.contiguous(), Pmv[:, U:].contiguous(), S, evt
+
+            def evid(t):  # every state's and change's evidence at sentence t, either path
+                if fused:
+                    Est, Amv, Pc, S_, evt = small(t)
+                    Emv = self._emv_flips(Amv, Pc, s0, s1, evt)
+                    return Est, Emv, torch.where(self.self_loop[:, None], Est[src], Emv), S_
+                return ecache[t] if ecache is not None else emissions(t)  # noqa: B023
 
             an, ae = None, None
             iz = None
@@ -263,6 +283,8 @@ class Decoder:
             bn = torch.ones(K, B, device=dev)
             be = torch.ones(len(src), B, device=dev)
             post = [None] * Tm
+            cnt_items = []  # (exact EM) each sentence's expected responsibilities
+            ev_W = torch.zeros(len(src), device=dev) if event_acc is not None else None
             for t in range(Tm - 1, -1, -1):
                 if fused:
                     if t < Tm - 1:
@@ -299,9 +321,11 @@ class Decoder:
                     w_ = gam / gam.sum(0, keepdim=True).clamp(min=1e-38) * real[t][None]
                     stats[0].add_(w_.sum(1))
                     stats[1].add_(w_ @ bt.z[t, sl])
+                if counts is not None:
+                    cnt_items.append(self._table_sums(t, evid(t), stored, bn, be, WV, tk, real))
                 if event_acc is not None and t > 0:
                     # (exact EM) each change's posterior probability of being arrived by at t
-                    Est_t, Emv_t, Esty_t, S_t = ecache[t] if ecache is not None else emissions(t)
+                    Est_t, Emv_t, Esty_t, S_t = evid(t)
                     an_p, ae_p = stored[t - 1]
                     ae_p = ae_p.float()
                     mass_p = an_p + torch.zeros_like(an_p).index_add_(0, dst, ae_p)
@@ -312,10 +336,23 @@ class Decoder:
                     stay_ = QD_ * ae_p * (Esty_t / c_) * eSd * be
                     arr_ = TW_ * mass_p[src] * (Emv_t / c_) * eSd * be
                     Zp = (node_.sum(0) + stay_.sum(0) + arr_.sum(0)).clamp(min=1e-38)
-                    self._event_sums(arr_ / Zp * real[t][None], bt.z[t, sl], event_acc)
+                    w_arr = arr_ / Zp * real[t][None]
+                    self._event_sums_t(w_arr, bt.z[t, sl], event_acc)
+                    ev_W += w_arr.sum(1)
                 if self.resid is not None and g is not None:
                     pn_ = gam / gam.sum(0, keepdim=True).clamp(min=1e-38)
                     self.resid["pred"][t] = pn_.T @ self.resid["mean"]
+            if cnt_items:  # one update call per chunk (its small operations batched)
+                from grounding.align.exact.estep import _add
+
+                _add(
+                    self.f,
+                    counts,
+                    *(torch.cat([x[k] for x in cnt_items]) for k in range(3)),
+                    float(self.f.D.cfg.update_paths),
+                )
+            if ev_W is not None:
+                self._event_sums_edges(ev_W, event_acc)
             if self.resid is not None and g is not None:
                 r_ = bt.z[:, sl] - self.resid["pred"][: real.shape[0], : real.shape[1]]
                 both = real[1:] & real[:-1]
@@ -550,22 +587,95 @@ class Decoder:
             ].sum((1, 2))
         return Cp, KVw, EVC
 
-    def _event_sums(self, w, z, acc):
-        """(exact EM) Add arrivals weighted ``w`` (changes x episodes) to the event effects' sums:
-        sum w X'X and sum w X'(z - M[dst]), X a change's switching facts (as the sampled version
-        adds each sampled arrival, averaged over the histories)."""
+    def _event_sums_t(self, w, z, acc):
+        """(exact EM) Sentence t's part of the event effects' sums: sum w X'z (the summary at t),
+        X a change's switching facts, w its posterior probability of being arrived by."""
+        A0, A1, M = acc
+        evf, U = self.event_flips(), self.U
+        A = torch.zeros(2 * U + 1, w.shape[1], device=w.device)
+        for j in range(evf.shape[1]):
+            A.index_add_(0, evf[:, j], w)
+        A1.add_((A @ z)[: 2 * U])
+
+    def _event_sums_edges(self, W, acc):
+        """(exact EM) The parts that depend only on the change, from each change's arrival weight
+        summed over a chunk's sentences ``W``: sum W X'X and -sum W X' M[dst] (the sampled version
+        adds each sampled arrival's, averaged over the histories)."""
         A0, A1, M = acc
         evf, U, K, dst = self.event_flips(), self.U, self.K, self.G.dst
         P1 = 2 * U + 1
         nf = evf.shape[1]
-        W = w.sum(1)
-        A = torch.zeros(P1, w.shape[1], device=w.device)
-        pairs = torch.zeros(P1 * P1, device=w.device)
-        Y = torch.zeros(K * P1, device=w.device)
+        pairs = torch.zeros(P1 * P1, device=W.device)
+        Y = torch.zeros(K * P1, device=W.device)
         for j in range(nf):
-            A.index_add_(0, evf[:, j], w)
             Y.index_add_(0, dst * P1 + evf[:, j], W)
             for k in range(nf):
                 pairs.index_add_(0, evf[:, j] * P1 + evf[:, k], W)
         A0.add_(pairs.reshape(P1, P1)[: 2 * U, : 2 * U])
-        A1.add_((A @ z - Y.reshape(K, P1).T @ M)[: 2 * U])
+        A1.sub_((Y.reshape(K, P1).T @ M)[: 2 * U])
+
+    def _emv_flips(self, Amv, Pc, s0, s1, evt):
+        """(fused path) Each change's evidence when arriving by it, from its flipped facts' short
+        list (the kernels' arithmetic, in PyTorch), with the event factor if ``evt``."""
+        T, dst = self._T, self.G.dst
+        fl = T.flips.long()
+        ok = (fl >= 0)[..., None]
+        flc = fl.clamp(min=0)
+        dcp = (T.kinv[:, None, None] * Pc.T[flc] * ok).sum(1)
+        Emv = s0 * Amv[dst] + s1 * dcp
+        if evt is not None:
+            Y_, EVC, evs = evt
+            yl = (Y_.T[flc] * ok).sum(1)
+            Emv = Emv * torch.exp((evs * (yl - EVC[:, None])).clamp(min=-50.0, max=50.0))
+        return Emv
+
+    def _table_sums(self, t, ev, stored, bn, be, WV, tk, real):
+        """(exact EM) Add sentence t's expected responsibilities to the word tables' sums (as
+        estep.exact_counts, from this pass's own messages; their per-column scales cancel)."""
+        G, U, K = self.G, self.U, self.K
+        src, dst, q, Tval, dev = G.src, G.dst, G.q, G.Tval, self.dev
+        qn, loop, fs = self.qn, self.self_loop, self.fs
+        Est, Emv, Esty, _ = ev
+        s0, s1 = (self.f.sig / self.f.sig.sum()).tolist()
+        Pst, Pmv = WV[0][t], WV[1][t]
+        c_ = torch.maximum(Pst.amax(1), Pmv.amax(1)).clamp(min=1e-300)  # per episode (cancels)
+        Pst, Pmv = Pst / c_[:, None], Pmv / c_[:, None]
+        Est, Emv, Esty = Est / c_[None], Emv / c_[None], Esty / c_[None]
+        B = bn.shape[1]
+        if t == 0:
+            w_node = G.pi0[:, None] * bn
+            stay_e = torch.zeros(len(src), B, device=dev)
+            move_e = torch.zeros(len(src), B, device=dev)
+        else:
+            an_p, ae_p = stored[t - 1]
+            ae_p = ae_p.float()
+            mass_p = an_p + torch.zeros_like(an_p).index_add_(0, dst, ae_p)
+            w_node = qn[:, None] * an_p * bn
+            stay_e = qn[dst][:, None] * ae_p * be
+            move_e = ((1 - q) * Tval)[:, None] * mass_p[src] * be
+        Z = (w_node * Est).sum(0) + (stay_e * Esty).sum(0) + (move_e * Emv).sum(0)
+        Z = Z.clamp(min=1e-300)
+        w_state = w_node + torch.zeros(K, B, device=dev).index_add_(
+            0, src, torch.where(loop[:, None], stay_e, 0.0)
+        )
+        g_m = move_e + torch.where(loop[:, None], 0.0, stay_e)
+        r_st = Pst[:, :U] * (fs.T @ w_state).T
+        to_dst = torch.zeros(K, B, device=dev).index_add_(0, dst, g_m)
+        r_mv_s = s0 * Pmv[:, :U] * (fs.T @ to_dst).T
+        if self._T is not None:  # the change part from the flipped facts' lists
+            T = self._T
+            fl = T.flips.long()
+            PC = T.PC
+            flc = torch.where(fl >= 0, fl, torch.full_like(fl, PC))
+            bins = torch.zeros(PC + 1, B, device=dev)
+            gk = g_m * T.kinv[:, None]
+            for j in range(fl.shape[1]):
+                bins.index_add_(0, flc[:, j], gk)
+            dcg = bins[:PC]
+        else:
+            dcg = self.dc.T @ g_m
+        r_mv_c = s1 * Pmv[:, U:] * dcg.T
+        r_mv = torch.cat([r_mv_s, r_mv_c], 1) / Z[:, None]
+        r = torch.cat([r_st, torch.zeros_like(r_mv_c)], 1) / Z[:, None] + r_mv
+        ok = real[t]
+        return tk[t][ok], r[ok], r_mv[ok]
