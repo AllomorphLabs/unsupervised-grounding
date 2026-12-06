@@ -40,6 +40,7 @@ CONDITIONS: dict[str, bool] = {
     "rehearsal-b-grid-drawn": False,
     "rehearsal-b-state": False,
     # THE MAIN CONDITIONS (pre-registration §2.4; configs/conditions/): locked until registration.
+    "cipher": True,  # language only (grounding.align.cipher; configs/conditions/cipher.yaml)
     "exact-symmetries": True,
     "flow-1": True,
     "flow-1-drawn": True,

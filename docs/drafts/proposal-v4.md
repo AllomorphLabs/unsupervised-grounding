@@ -21,9 +21,9 @@ about it that never overlap: descriptions in an invented language, and silent pi
 One model learns from each. We then decode the language using only what the recording model knows,
 with no translated examples, and score every answer against the simulator's ground truth.
 
-In pilot work, earlier versions of the decoder recovered 63-81% of new sentences exactly, on data
-held back from their development. The current version was rebuilt so it can handle worlds of the
-size the main experiment uses. On the grid-video data it was developed on it recovers 85-87%. It has not yet
+In pilot work, earlier versions of the decoder recovered 63-81% of new sentences exactly (counting
+interchangeable entities as alike), on data held back from their development. The current version was rebuilt so it can handle worlds of the
+size the main experiment uses. On the grid-video data it was developed on it recovers 85-87%, counted the same way. It has not yet
 been tested on data held back from its development; that test comes before the study is registered.
 
 The question now is threefold. Are the decoder's remaining errors the ones the world's symmetries
@@ -64,8 +64,8 @@ from the world. We also measure how alignment degrades when each stream describe
 lacks, a case left open by the theory of unsupervised translation (Goldwasser et al., 2023).
 
 Pilot work suggests the approach is feasible. On fresh pairs of models, earlier frozen versions of
-the method decoded 63-70% of held-out sentences into exactly the right world state from state-vector
-observations, and 77-81% from grid video. The same method without the trained models decoded under
+the method decoded 63-70% of held-out sentences into exactly the right world state, up to the world's
+symmetries, from state-vector observations, and 77-81% from grid video. The same method without the trained models decoded under
 1%. The current method, rebuilt to infer exactly over the world's possible histories, has so far
 been run only on the data it was developed on (84.9-86.6% on grid video); its check on newly built
 worlds precedes registration.
@@ -158,10 +158,11 @@ spot (Demetci et al., 2024).
 
 Across modalities, Balestriero & LeCun (2026) prove that joint-embedding models trained separately
 on observations of one world agree up to a rotation. They note that next-step predictors are "a
-prediction to test rather than a corollary". Earlier, unpaired alignment of conceptual systems was
-observed to make structured, sensible mistakes (Roads & Love, 2020), and an unsupervised letter
-learner to confuse letters of near-equal frequency (Pickett et al., 2024). Neither made quantitative
-predictions, fixed in advance, of how often each confusion would occur.
+prediction to test rather than a corollary". Earlier, a score for unpaired alignment of conceptual
+systems was shown to favour structured, sensible mistakes (Roads & Love, 2020), and letters of
+near-equal frequency were argued to be indistinguishable to an unsupervised learner given letter
+frequencies alone (Pickett et al., 2024). Neither made quantitative predictions, fixed in advance,
+of how often each confusion would occur.
 
 The principle that a model can be recovered only up to a group is older. Independent component
 analysis recovers its sources only up to their order, sign and scale (Hyvärinen & Oja, 2000).
@@ -484,8 +485,9 @@ read as a code for a hidden plain text. No labels or paired examples are used. T
    It then learns, by expectation-maximisation, how each kind of fact tends to be put into words. It
    also learns how the language model's sentence summaries depend on the world state, and on the
    change that just happened. Entities of the same kind, such as two agents, share one wording model.
-   A prior comes from how the language model itself reacts when two of its words are swapped in a
-   sentence. The fit runs a fixed schedule: eight rounds on the words alone, then three that also use
+   A prior comes from the language model itself: which sentences, inserted after another in real
+   contexts, undo that sentence's effect on its summary (as a drop undoes a take). It seeds how the end
+   of each fact is worded. The fit runs a fixed schedule: eight rounds on the words alone, then three that also use
    the summaries.
 4. **Search.** The best-ranked reading is fitted first. Then each swap of two names that leads to
    another highly ranked reading is tried: the two names' learned wordings are cleared and briefly
@@ -498,7 +500,8 @@ read as a code for a hidden plain text. No labels or paired examples are used. T
    against the truth only afterwards.
 
 The fitting uses expected counts rather than sampled histories, so a fit depends on its random seed
-only through rounding. Every run reproduces exactly on the same GPU and software (Section 5.6).
+only through rounding. Runs are made to reproduce exactly on the same GPU and software (Section
+5.6).
 
 **What is being tested.** The alignment is a hand-specified generative model of how a language
 describes a world. It uses the two trained networks as the source of the world's possible changes
@@ -540,9 +543,11 @@ with pass rules fixed in advance. It is then frozen before any main condition ru
 method's settings are held in two configuration files (one for grid video, one for state vectors)
 whose hashes are registered, and every pair runs through one command.
 
-Every run records its configuration, seeds and code commit. From those alone it reproduces exactly,
-on the same GPU and software (registered with the pre-registration): the corpora, the trained models
-(training runs in PyTorch's deterministic mode), the search and the scores. A test runs a small pair
+Every run records its configuration, seeds and code commit. From those alone it is meant to
+reproduce exactly, on the same GPU and software (registered with the pre-registration): the corpora,
+the trained models (training runs in PyTorch's deterministic mode), the search and the scores. This
+is verified on small pairs. At the main worlds' size two development scripts disagreed on one
+pair's fits, and the cause is to be found and removed before the method is frozen. A test runs a small pair
 through the whole pipeline and compares a fingerprint of its results with one recorded at
 registration, so later code changes can be checked against it.
 
@@ -601,7 +606,9 @@ up to the base world's group, the same measure as the conditions it is compared 
 - **Causal consequences.** A probe fitted on true labels can learn a rule itself: in the base world
   only the jar breaks, so the dropped object's word alone predicts the break. Consequences are
   therefore measured by the model's own predictions: after each held-out drop, whether the model
-  predicts the "breaks" sentence exactly when the object broke.
+  predicts the "breaks" sentence exactly when the object broke, scored as a gain over always
+  predicting the more common outcome (in the base world a model that knows nothing would already be
+  right about 82% of the time, because most dropped objects don't break).
 - **Continuation test.** An adaptation of the compression and distinction measures of Vafa et al.
   (2024) to random dynamics, scored as rates. Histories that end in the same state should lead the
   model to the same next-sentence distribution; histories that end in states with different dynamics
@@ -722,8 +729,9 @@ the current tie rule before registration [TBD]. The state-vector run used the cu
 Three further observations from development shaped the design:
 
 - **Equally right readings can differ in score.** Fitted from scratch, the two namings of an exact
-  symmetry differ by 0.0016 nats per sentence on tuning pair 1, and by 0.013-0.081 on the rehearsal
-  pair (its agents' 0.060 and 0.081 came from two scripts that differ in a setting not yet found). Wrong readings on tuning pair 1 trail the truth by 0.69-1.96. The first numbers are the
+  symmetry differ by 0.0016 and 0.029 nats per sentence on the two tuning pairs, and by 0.041-0.061
+  on the rehearsal pair. Every wrong reading tested trails the truth by at least 0.29 (0.29-1.96).
+  (A second script gave 0.013-0.081 on the rehearsal pair; that discrepancy is being tested.) The first numbers are the
   method's resolution in a single pair, and they are comparable to the ideal evidence at the most
   strongly broken near-symmetries (0.10-0.25 per sentence; Section 4.3). So even strongly broken
   near-symmetries may often be confused, which the graded test measures.
@@ -739,7 +747,7 @@ Three further observations from development shaped the design:
   adopted, gave 67.4% and 75.5%. Priors vary between training runs, which adds variance between
   pairs; the design absorbs it by using the pair as the unit [TBD: a further 50,000-step model].
 
-Every figure in this section is recorded in the project's experiment log (entries 134-135).
+Every figure in this section is recorded in the project's experiment log (entries 134-136).
 
 The co-occurrence and lookup-table controls of the current method have so far been run only on tiny
 test pairs [TBD: both, on both tuning pairs, before registration].
@@ -761,7 +769,9 @@ test pairs [TBD: both, on both tuning pairs, before registration].
 - **Which naming a pair ends on can change its accuracy.** Under an exact symmetry the two namings are
   equally right, but two finite samples can pair their statistics better one way. Tuning pair 1
   decodes 79.2% under one naming of its agents and 86.6% under the other. So a close call is settled
-  by fitting both namings from scratch and keeping the better, rather than by a coin.
+  by fitting both namings from scratch and keeping the one with the higher selection score, rather
+  than by a coin. That need not be the more accurate naming: on tuning pair 2 the higher-scoring
+  naming decodes 86.4% against 92.2%.
 - **A small world needs little perception.** Where nearly every situation is seen, a lookup table of
   observed changes is almost as good a partner as a learned world model. The world model's
   contribution is tested properly only in richer worlds.

@@ -10,12 +10,14 @@ it names tagged `prereg-v1` in the project repository. The study's background is
 accompanying research proposal ([draft](proposal-v4.md)), but this document is meant to be read on
 its own.*
 
-*Items marked [TBD] are of two kinds. **Results still to come:** the development checks of Section
-6.3, the confirmation and calibration checks of Section 6.4, the configuration hashes and the commit.
-**A number fixed by a rule written here:** the H2 margin (Section 5.2) is set by a rule stated
-below, from development measurements made before registration. Every rule is fixed now; only the
-measurements it reads are pending. Nothing about the
-main conditions is decided after any of their data exist.*
+*Items marked [TBD] are of three kinds. **Results still to come:** the development checks of
+Section 6.3, the confirmation and calibration checks of Section 6.4, the costs that depend on them,
+the configuration hashes and the commit. **A number fixed by a rule written here:** the H2 margin
+(Section 5.2) is set by a rule stated below, from development measurements made before
+registration. **Two pieces of work before the method is frozen:** finding and removing the cause of
+two development scripts disagreeing on one pair (Section 5.3, (a2)), and recording a fingerprint at
+the main worlds' size (Section 7). Every rule is fixed now; only the measurements it reads are
+pending. Nothing about the main conditions is decided after any of their data exist.*
 
 ## In brief
 
@@ -358,10 +360,12 @@ model has been trained on, and no alignment run or scored on, any registered pai
 condition. Three things touched the main worlds beforehand, none of them a registered pair:
 
 - renderer checks, on small test corpora that were not trained or aligned;
-- a smoke test that runs a tiny corpus (800 episodes) of each main condition through the whole
-  pipeline, to check that the code runs. It uses pair number 999, outside every registered range, so
-  it shares no seed with any registered pair [TBD: moved to a separate seed namespace before
-  registration]. Its scores are not inspected and are discarded;
+- a smoke test that runs a tiny corpus (800 episodes) of each main condition except the cipher
+  (language only; its code has its own tests) through the whole pipeline, to check that the code
+  runs. It takes its seeds from a namespace of its own ("smoke:<condition>"), so it shares no seed
+  with any registered pair. (Before that change, smoke runs used pair number 999 of each
+  condition's own seed sequence, outside every registered range.) Its scores are not inspected and
+  are discarded;
 - the registered analysis code, checked on simulated data with known answers, not on any pipeline
   output.
 
@@ -461,12 +465,14 @@ stopped early or extended on the basis of its results.
 
 - **Decoded state** of each held-out sentence, from the selected reading's fit.
 - **Selected reading:** which word names which entity.
-- **Selection scores.** Recorded for every reading the search fitted from scratch, together with the
-  margin and standard error of every swap it tested.
+- **Selection scores.** The search's record: the selected reading's score on each held-aside
+  episode, the margin and standard error of every swap it tested, and the score difference of every
+  close call it settled by fits from scratch.
 - **The objective diagnostic:** the true reading fitted from scratch by the identical procedure, and
   its selection score. It is run on every pair whose selected reading is not the true reading
   (where (d) needs it), and on the first 3 pairs of every condition whatever their result,
-  as a baseline. Where the search already fitted the true reading from scratch, that fit is reused.
+  as a baseline. Fits from scratch are made again in the scoring stage by the search's own code
+  (Section 6.1); the selected reading's held-aside scores are taken from the search's record.
 - **Resolution measurements (Section 5.3, (a2)):** on 30 grid-video pairs in which the agent swap is
   exact (the first 2 pairs of each ladder, flow and object level, and the first 10 of overlap level
   1) and on the first 10 exact-symmetry (state-vector) pairs, the true reading's agent-swapped image
@@ -477,7 +483,8 @@ stopped early or extended on the basis of its results.
 - **Language-model measures (H1):** hidden states at sentence ends; next-sentence probabilities.
 - **Screening record:** the rank of the true reading, and of each of its images under the world's
   symmetries and near-symmetries, in the word-count ranking, and whether each was within the
-  search's reach (one swap from a reading the search fitted).
+  search's reach: fitted by the search, or one swap from a reading it fitted and among the 32
+  best-ranked readings (the search tries only swaps into those), and whether it was tested.
 - **Graph coverage:** the share of the true changes in held-out observation episodes that the
   world's graph (Section 6.2) contains.
 
@@ -500,16 +507,21 @@ stopped early or extended on the basis of its results.
   exchanges two entities, *i* and *j*. For such an exchange, a pair's selected reading is:
   - *swapped* if it gives *i* the word of *j* and *j* the word of *i*;
   - *unswapped* if it gives each its own word;
-  - *not counted* otherwise (one of the two words names some other entity, or nothing).
+    - *not counted* otherwise (one of the two words names some other entity, or nothing, or the
+    language has no word for one of the two).
 
   This is read from the reading itself, so there are no ties. Errors elsewhere in the reading do not
   affect it; they are counted under (d).
 - **Swap rate** of an exact symmetry, and **across-pair confusion** of a near-symmetry: the share of
   counted pairs (swapped or unswapped) that are swapped. Not-counted pairs are reported.
-- **Within-pair confusion** of a near-symmetry: the share of a pair's held-out sentences decoded to
-  the relabelled state rather than the true one.
+- **Within-pair confusion** of a near-symmetry: among a pair's held-out sentences decoded to exactly
+  one of the two namings (the true state, or its image under the exchange, each up to the world's
+  automorphisms that keep the exchange's two entities in place), the share decoded to the image.
+  Sentences whose decoded state matches both namings, or neither, carry no information about the
+  exchange and are left out.
 - **Within-pair consistency** of an exact symmetry: each held-out episode takes the naming of the two
-  entities that decodes more of its sentences correctly; an episode where both decode equally takes
+  entities that decodes more of its sentences correctly (counting, as above, only sentences decoded
+  to exactly one of the two namings); an episode where both decode equally takes
   the naming of the pair's reading. A pair is consistent if at least 95% of its 300 scored episodes
   take the same naming.
 
@@ -529,7 +541,7 @@ stopped early or extended on the basis of its results.
 
 All tests are at $\alpha = 0.05$, one-sided where a direction is registered. Every registered test is
 implemented in `grounding.analysis.registered` and checked on simulated data with known answers
-before registration [TBD: H1's tests added to it].
+before registration.
 
 ### 5.1 H1
 
@@ -660,10 +672,12 @@ fitted from scratch by the identical procedure, and the difference in their sele
 is recorded (nats per sentence). By design *D* is centred on zero, so its average is not a test; its
 spread is the method's resolution in a single pair: how far apart in score two equally right
 readings fall. In development, fits from scratch of the two namings of an exact symmetry differed
-by 0.0016 on tuning pair 1 (agents) and by 0.013 (coin and bell) and 0.060-0.081 (agents) on the
-spent rehearsal pair (experiment log, entry 135). The two figures for the rehearsal pair's agents
-came from two diagnostic scripts whose fits of the swapped reading differ in a setting not yet
-identified [TBD: found before freezing]. To rule this out in the study, every fit from scratch (in
+by 0.0016 on tuning pair 1 and 0.029 on tuning pair 2 (agents), and by 0.041-0.061 on the spent
+rehearsal pair (agents, coin and bell, and a place mirror), while every reading tested that is not
+a symmetric image (nine in all) trailed the truth by at least 0.29 (experiment log, entries 135-136). On the
+rehearsal pair a second diagnostic script gave 0.081 and 0.013 for two of the same exchanges; the
+cause, suspected to be GPU arithmetic that is not yet fixed-order, is being tested [TBD: found and
+removed before freezing]. To rule this out in the study, every fit from scratch (in
 the search, the objective diagnostic and (a2)) goes through the search's own fitting code with the
 frozen configuration. On every pair of the strongest
 near-symmetry levels (ladder 4, flow 3, objects 3, intervention 3; 55 pairs), the true reading and
@@ -671,8 +685,7 @@ its relabelled image are fitted from scratch in the same way, and their score ga
 against the distribution of |*D*|: how far a broken symmetry's evidence, as the method sees it,
 exceeds its resolution. The same agent-swap measurement on the first 10 exact-symmetry pairs gives
 the state vectors' resolution, reported beside it. All are reported with (b), as the evidence
-behind its confusions. Where
-the search already fitted a reading from scratch, that fit is reused.
+behind its confusions.
 
 **(a3) Pooled grid swap rate.** Over the grid pairs of every condition in which the agent swap is
 exact in both worlds (the ladder, the flow mirror, the object ladder, the overlap sweep and the
@@ -690,8 +703,8 @@ reported.
 - *Graded confusion (the confirmatory test).* Spearman's rank correlation between a pair's violation
   rate and its confusion, pooled over all counted pairs, is tested one-sided in the registered
   direction (confusion falls as violation rate rises) by a permutation test of the scores across
-  pairs. It is run with confusion measured across pairs (swapped or not) and within pairs (the share
-  of held-out sentences decoded to the relabelled state). This part is supported if either is
+  pairs. It is run with confusion measured across pairs (swapped or not) and within pairs (within-pair
+  confusion, Section 4.3; computed for every pair of these conditions, counted or not). This part is supported if either is
   significant after Holm correction across the two. It is contradicted if the same test, one-sided in
   the opposite direction, is significant for either measure after the same correction. The same tests
   are reported for each kind of breaking separately, untested.
@@ -770,7 +783,7 @@ relabellings occur.
   same-kind entity pair whose exchange has infinite symmetry cost (confused entity pairs over all such
   entity pairs, in all 10 pairs), the same class of exchange that (d) tests. Its three finite-cost
   exchanges (Section 2.3) are left out and reported beside (b). The floor is the
-  upper 95% Clopper-Pearson bound of the pooled rate. This treats the entity pairs as independent,
+  one-sided 95% upper Clopper-Pearson bound of the pooled rate (the upper end of the 90% interval). This treats the entity pairs as independent,
   which is an approximation, since one reading covers them all. Pooling avoids taking the largest of
   many small rates, which would overstate the floor. The floor is measured on grid video and applied
   to the state-vector condition as well; that is an approximation, stated with the result.
@@ -830,7 +843,8 @@ or one kind of event per world); larger mismatches are outside this study.
 
 The cipher is deciphered by expectation-maximisation on the substitution, against a trigram model
 counted from a plain base-world stream (interpolated with a smoothed bigram), keeping the restart with
-the highest likelihood of the ciphered stream; 10% of ciphered episodes are held out. It is scored by
+the highest likelihood of the ciphered stream. Each of the two streams has 300 episodes (of the
+base world, with the main conditions' episode lengths); 30 of the ciphered episodes are held out. It is scored by
 the main measure, held-out sentences deciphered entirely correctly, exactly and up to the base world's
 symmetries. It is a same-modality reference for H3's cross-modal results, not an upper bound (a
 stronger cipher solver could do better), and is not itself a test.
@@ -881,7 +895,8 @@ stronger cipher solver could do better), and is not itself a test.
   whether the swap direction follows the imbalances of the two streams. This tests whether the
   direction is set by sampling noise in the data.
 - **What decides an exact symmetry's naming.** Every source of randomness has its own seed and every
-  stage reproduces exactly, so they can be varied one at a time. On the first 4 exact-symmetry pairs
+  stage reproduces exactly on the same hardware and software (subject to the check in the opening
+  note), so they can be varied one at a time. On the first 4 exact-symmetry pairs
   by pair number, the pair is rerun twice with new training seeds (same corpora). The search has no
   random element, so given the trained models it makes the same choice every time. For each exact
   symmetry, we report how often retraining alone reverses the swap, compared with the 50% expected if
@@ -907,17 +922,27 @@ stronger cipher solver could do better), and is not itself a test.
   --pairs <range>` generates the corpora, redraws grid frames from their facts, trains both models,
   runs the alignment and writes the pair's results. The controls are the same command with
   `--control cooccurrence` or `--control lookup`, which change only the models used.
-- **Alignment (the exact method):** every setting in one file, `configs/exact-method.yaml` for grid
-  video and `configs/exact-method-state.yaml` for state vectors (the same, with the stream's
-  structure found by its statistics); sha256 [TBD]. [TBD: settings now held in code defaults and
-  flags moved into these files, and keys that no longer apply removed, before the hashes are taken.]
+- **H1:** the grammar-only condition's corpora by `python -m grounding.data.make
+  configs/conditions/grammar-only.yaml --pairs 0-9`, its language models by `python -m
+  grounding.models.train runs/grammar-only/pair-<k> --stream lang --config configs/lang-v5.yaml`
+  (only the language model is needed); then, on every pair whose language model H1 reads (overlap
+  level 1, the scrambled world and grammar only), `python -m grounding.analysis.h1
+  runs/<condition>/pair-<k>`.
+- **Alignment (the exact method):** every setting the method reads, and nothing else, in one file
+  per format: `configs/exact-method.yaml` for grid video and `configs/exact-method-state.yaml` for
+  state vectors (identical except that the state vectors' structure is found from their own
+  statistics). The search's settings are in each file's `exact:` section; nothing is left to code
+  defaults or command-line flags. Which settings the method reads was established by recording
+  every setting read while the method ran, and by reading the code of the paths those runs did not
+  reach. sha256 [TBD].
 - **Scoring stage** (Section 2.2): `grounding.analysis.measures`, run by the same command after each
   pair is scored. It computes the true reading in the method's terms, each reading's swap
   classification, within-pair naming, the screening record, graph coverage and, for the method's
   own run, the fits from scratch (the objective diagnostic and the resolution fits, on the pairs
   Section 5.3 (a2) lists). Its fits reuse the search's world graph and cancellation matrix, saved
-  with each search, and reproduce the search's own fits exactly (checked: identical held-aside
-  scores, episode by episode).
+  with each search. On a small test pair they reproduce the search's own fit exactly (identical
+  held-aside scores, episode by episode); at the main worlds' size this is part of the check named
+  in the opening note.
 - **Model training,** each for a fixed number of steps, in PyTorch's deterministic mode:
   `configs/lang-v5.yaml` (the language model, 50,000 steps), `configs/grid-frame-model-v2.yaml` (the
   grid world model, 20,000 steps) and `configs/state-frame-model.yaml` (the state-vector world model,
@@ -926,8 +951,11 @@ stronger cipher solver could do better), and is not itself a test.
 - **Zero-pair baseline:** `configs/zero-pair-frozen.yaml`, sha256
   `9bc9a5078557ab4ed15b45451de4c038115408c277cae6ac812045240db1b5fe`.
 - **Cipher:** `configs/cipher.yaml`, sha256
-  `75d9c7eaa2cd20de74c30018c3420ed6e470c1036d92baf339852f4b7ece8707` [TBD: the cipher condition
-  registered in `grounding.runs.conditions`].
+  `409aa1a31ec380029d7adc8281b76068b5a98d3056a0917998bc74a9877a0db4` (every setting the cipher
+  reads, its n-gram order and weight included); the condition itself is
+  `configs/conditions/cipher.yaml` (its world, episode lengths and seed namespace), registered and
+  locked like every main condition, run by `python -m grounding.align.cipher
+  configs/conditions/cipher.yaml --pair <k>`.
 - **Hardware and software** under which results reproduce bit for bit: an NVIDIA GeForce RTX 3070 Ti
   Laptop GPU (driver 621.14, CUDA 13.4), Python 3.15.2, PyTorch 2.15.0 and Triton 3.9.0
   (`triton-windows`), with the package versions locked in `uv.lock`. On other hardware or software,
@@ -955,8 +983,9 @@ stronger cipher solver could do better), and is not itself a test.
    tends to be put into words. It also learns how the language model's sentence summaries depend on
    the world state, and on the change that just happened. Entities of the same kind, such as two
    agents, share one wording model; which of their appearances go together is decided by the words
-   alone. A prior comes from how the language model itself reacts when two of its words are swapped
-   in a real sentence. The schedule is fixed: eight rounds on the words alone, then three that also
+   alone. A prior comes from the language model itself: which sentences, inserted after another in real
+   contexts, undo that sentence's effect on its summary (as a drop undoes a take). It seeds how the end
+   of each fact is worded. The schedule is fixed: eight rounds on the words alone, then three that also
    use the summaries.
 5. **Search.** The best-ranked reading is fitted from scratch. Then each swap of two names that leads
    to another of the best 32 readings is tried: the fit is moved to the swapped reading, the two
@@ -973,7 +1002,9 @@ stronger cipher solver could do better), and is not itself a test.
 
 Fitting uses expected counts rather than sampled histories, so a fit depends on its random seed only
 through rounding. The GPU sums whose order would otherwise vary between runs are taken in a fixed
-order, so a run reproduces exactly on the hardware and software of Section 6.1.
+order, so that a run reproduces exactly on the hardware and software of Section 6.1. This is
+verified on small pairs; at the main worlds' size two development scripts disagreed, and the cause
+is to be found and removed before the method is frozen (the opening note).
 
 The zero-pair baseline's settings were fixed on the two tuning pairs, where it decoded 0.01-0.03% of
 held-out sentences up to symmetry (chance level) in each of three forms tried.
@@ -1031,9 +1062,10 @@ registration:
   2 [TBD];
 - the co-occurrence and lookup-table controls on tuning pairs 1 and 2, and the co-occurrence control
   on the earlier rehearsal pair, which set the H2 margin (Section 5.2) [TBD];
-- the score differences between equally right readings (Section 5.3, (a2); experiment log, entry
-  135): 0.0016 on tuning pair 1, 0.013-0.081 on the spent rehearsal pair (the agents' 0.060 and 0.081
-  from two scripts that differ in a setting not yet identified) [TBD: tuning pair 2];
+- the score differences between equally right readings (Section 5.3, (a2); experiment log,
+  entries 135-136): 0.0016 on tuning pair 1, 0.029 on tuning pair 2 and 0.041-0.061 on the spent
+  rehearsal pair, against at least 0.29 for every wrong reading tested (on the rehearsal pair a
+  second script gave 0.013-0.081, a discrepancy under test);
 - whether the search leans towards its starting reading, tested by trying each swap from both sides
   (entry 135): no lean on tuning pair 2 (0.6 standard errors) or the rehearsal pair (0.4 and -0.3).
   On tuning pair 1 the brief refits leaned towards the swapped agents by 8.3 standard errors, while

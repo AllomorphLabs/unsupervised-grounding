@@ -285,6 +285,40 @@ def h3d_all(conditions: dict, floor: float) -> Result:
     return Result(float(len(ps)), tuple(ps.values()), not hits, f"rejected: {hits}")
 
 
+# -- H1 (§5.1) ------------------------------------------------------------------------------------
+H1_MARGIN = 0.10  # the minimum difference, 10 points
+
+
+def h1_probes(base: dict, grammar: dict, margin: float = H1_MARGIN) -> Result:
+    """State probes: for each fact, the base world's probe accuracies (one per pair) against the
+    grammar-only control's, a one-sided two-sample permutation test of the difference less the
+    margin; the criterion holds only if every fact passes (an intersection-union test, so no
+    correction)."""
+    ps = {f: two_sample(base[f], grammar[f], margin) for f in base}
+    ok = all(p <= ALPHA for p in ps.values())
+    return Result(
+        float(len(ps)),
+        tuple(ps.values()),
+        ok,
+        f"failing: {[f for f, p in ps.items() if p > ALPHA]}",
+    )
+
+
+def h1_scrambled(base, scrambled, margin: float = H1_MARGIN) -> Result:
+    """The consequence gain or the continuation rate, base against the scrambled-world control:
+    one-sided two-sample permutation test of the difference less the margin."""
+    p = two_sample(base, scrambled, margin)
+    return Result(float(np.mean(base) - np.mean(scrambled)), p, p <= ALPHA)
+
+
+def h1(probes: Result, consequence: Result, continuation: Result) -> str:
+    """§1.2: supported if every state probe passes and at least one scrambled-world measure
+    passes; falsified if a state probe fails or both scrambled-world measures fail."""
+    if not probes.decision or not (consequence.decision or continuation.decision):
+        return "falsified"
+    return "supported"
+
+
 # -- H4 (§5.4) ------------------------------------------------------------------------------------
 def h4_graceful(identical, levels: dict) -> dict:
     """Graceful degradation: at each divergent level, shared-fact accuracy at least half the

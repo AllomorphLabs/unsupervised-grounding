@@ -376,10 +376,16 @@ def consequences(model, world: World, data_dir: Path, episodes, cfg: H1Config, r
         right.append((p > 0.5) == did)
         broke.append(did)
     n = len(right)
+    acc = float(np.mean(right)) if n else float("nan")
+    share = float(np.mean(broke)) if n else float("nan")
     return {
         "drops": n,
-        "accuracy": float(np.mean(right)) if n else float("nan"),
-        "share_broken": float(np.mean(broke)) if n else float("nan"),
+        "accuracy": acc,
+        "share_broken": share,
+        # the registered measure (pre-registration §4.3, §5.1): accuracy less that of always
+        # predicting the more common outcome on the same drops (about 82% no-break in the base
+        # world, where a broken jar can't be taken again; 75% in the scrambled world)
+        "gain": acc - max(share, 1 - share) if n else float("nan"),
     }
 
 
@@ -444,7 +450,9 @@ def run_h1(pair: Path, lang_model: str, cfg: H1Config, device: str = "cpu") -> d
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("pair", type=Path)
-    p.add_argument("--lang-model", default="lang-ps")
+    p.add_argument(
+        "--lang-model", default="lang", help="the pair's language model (the pipeline's name)"
+    )
     p.add_argument("--device", default=None)
     args = p.parse_args()
     check_can_analyse(args.pair.parent.name)

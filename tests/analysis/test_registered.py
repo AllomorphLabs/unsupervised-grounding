@@ -98,3 +98,21 @@ def test_h4_graceful_and_richness():
     assert R.h4_richness(sm, bs, rc)["supported"]
     worse = R.h4_richness(sm, bs, np.full(10, 0.6))
     assert not worse["supported"] and worse["contradicted"]
+
+
+def test_h1_probes_need_every_fact_to_pass():
+    base = {"A place": np.full(10, 0.95), "A hungry": np.full(10, 0.90)}
+    gram = {"A place": np.full(10, 0.40), "A hungry": np.full(10, 0.55)}
+    assert R.h1_probes(base, gram).decision
+    gram["A hungry"] = np.full(10, 0.85)  # within 10 points: that fact fails, so the criterion
+    assert not R.h1_probes(base, gram).decision
+
+
+def test_h1_overall_rule():
+    rng = np.random.default_rng(3)
+    probes = R.h1_probes({"f": np.full(10, 0.9)}, {"f": np.full(10, 0.3)})
+    good = R.h1_scrambled(0.15 + rng.normal(0, 0.01, 10), rng.normal(0, 0.01, 10))
+    bad = R.h1_scrambled(rng.normal(0, 0.01, 10), rng.normal(0, 0.01, 10))
+    assert good.decision and not bad.decision
+    assert R.h1(probes, good, bad) == "supported"  # one scrambled-world measure is enough
+    assert R.h1(probes, bad, bad) == "falsified"

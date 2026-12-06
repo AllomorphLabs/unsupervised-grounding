@@ -306,8 +306,14 @@ def replay(ranked: list, decisions: list, passes: int) -> list[tuple[GridMatchin
     return out
 
 
-def screening(D, truth, things, places, world: World, group, summary: dict, passes: int) -> dict:
+def screening(
+    D, truth, things, places, world: World, group, summary: dict, passes: int, top: int
+) -> dict:
+    """§4.2's screening record. A reading is within the search's reach if the search fitted it, or
+    if it is one swap from a reading the search fitted and among the ``top`` best-ranked readings
+    (the search only tries swaps into that pool)."""
     ranked = sorted(D.matchings(), key=D.count_mismatch)
+    pool = set(ranked[:top])
     rank = {m: k for k, m in enumerate(ranked)}
     steps = replay(ranked, summary["decisions"], passes)
     final = GridMatching(tuple(summary["matching"]["things"]), tuple(summary["matching"]["places"]))
@@ -315,7 +321,7 @@ def screening(D, truth, things, places, world: World, group, summary: dict, pass
     reach, tested = set(), set()
     for best, sw in steps:
         reach.add(best)
-        reach |= {_swap(best, i, j) for i, j in itertools.combinations(range(n_slots), 2)}
+        reach |= {_swap(best, i, j) for i, j in itertools.combinations(range(n_slots), 2)} & pool
         tested |= {_swap(best, i, j) for i, j in sw}
     images = {"identity": truth}
     for g in group:
@@ -500,7 +506,15 @@ def measure_pair(
             for a, b in todo
         }
     out["screening"] = screening(
-        D, truth, things, places, obs_world, automorphisms(obs_world), summary, exact["passes"]
+        D,
+        truth,
+        things,
+        places,
+        obs_world,
+        automorphisms(obs_world),
+        summary,
+        exact["passes"],
+        exact["top"],
     )
 
     # the search's shared pieces, rebuilt from what it saved: the graph (for coverage) and, for the

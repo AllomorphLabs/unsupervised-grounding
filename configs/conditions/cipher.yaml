@@ -1,0 +1,14 @@
+# A MAIN CONDITION (pre-registration §2.4, §5.5): the cipher reference: a base-world language stream
+# ciphered by a random substitution and deciphered against a plain stream (grounding.align.cipher,
+# settings in configs/cipher.yaml; language only, 10 pairs). This file gives the world and the episode
+# lengths; the cipher's own config gives its streams' size.
+# Pair k's seed is derived from this name and k (seed_namespace). Registered in grounding.runs.conditions.
+#     uv run python -m grounding.align.cipher configs/conditions/cipher.yaml --pair <k>
+world: ring
+episodes: 50000
+min_len: 20
+max_len: 60
+held_out: 0.1
+recap: 0.1
+observation: grid
+seed_namespace: cipher

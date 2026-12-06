@@ -20,7 +20,7 @@ taught us.
 
 ## Where we are now
 
-*(Updated as the work moves on. Last updated after experiment 135.)*
+*(Updated as the work moves on. Last updated after experiment 136.)*
 
 **The exact engine, end to end (entries 126-135).** A decipherer that infers exactly over a graph of
 the world's states built from the frame model, chooses the matching by count mismatch, tests the few
@@ -3916,3 +3916,27 @@ The matrix varies between training runs of the same recipe: it adds variance bet
   policies) found them not ready: old calibration and rehearsal worlds described, wrong pair counts, the
   tie bound's unit, development results presented as the method's, rules missing. Rewritten as drafts
   (`docs/drafts/`), with the rules settled in decision 63, and reviewed again.
+
+**136. How far apart equally right and wrong readings fall, on all three development pairs; two scripts that disagree (6 December, night).**
+- *How:* `scripts/diagnostics/tie_bound.py` fits the true reading and readings one exchange away from
+  it from scratch, by the search's own code and the method config, and gives each one's selection
+  score below the truth's (nats per sentence). Slots named from each pair's hidden key.
+- *Tuning pair 1:* the agents' exact symmetry 0.0016 (the swapped naming the higher); wrong readings
+  0.69, 0.80, 1.01, 1.69 and 1.96.
+- *Tuning pair 2:* the agents 0.029 (the swapped naming the higher, although it decodes 86.4% against
+  92.2% for the true naming: the selection score is a likelihood, not sentence accuracy, decision
+  56); wrong readings stone-apple 0.67, glass-apple 0.56, hill-river 1.32, bush-cave 1.72.
+- *The spent rehearsal pair (main size):* exact symmetries the agents 0.060, the coin and bell 0.041,
+  the mill-bridge mirror 0.061; wrong readings vase-bread 0.51, barn-pond 0.29.
+- *Meaning:* on every pair every exact symmetry falls within 0.061 of the truth and every wrong reading
+  at least 0.29 below it, with nothing between. At the main worlds' size the method's resolution is
+  about 0.04-0.06, and the nearest wrong reading only about 5 times that; both are near the ideal
+  evidence at the strongest near-symmetry levels (0.10-0.25), so even strongly broken near-symmetries
+  may often be confused.
+- *Two scripts disagree on the rehearsal pair:* entry 135's contest script gave the agents 0.081 and
+  the coin and bell 0.013; this one gives 0.060 and 0.041. Both fit from scratch with the same models,
+  agree on every true reading, and agree on tuning pair 1. Suspected cause: GPU arithmetic outside
+  the engine's own fixed-order sums (decision 57) is not fixed-order, so at main size a fragile fit
+  can end in a slightly different place from one process to the next. A test is queued: the same
+  swapped reading fitted alone in two processes, after the contest's refits, and twice with
+  PyTorch's deterministic algorithms on for the whole process (`scripts/diagnostics/repro_fit.py`).
