@@ -20,16 +20,17 @@ taught us.
 
 ## Where we are now
 
-*(Updated as the work moves on. Last updated after experiment 133.)*
+*(Updated as the work moves on. Last updated after experiment 135.)*
 
-**The exact engine, end to end (entries 126-133).** A decipherer that infers exactly over a graph of
-the world's states built from the frame model, chooses the matching by count mismatch and resolves
-the few swaps it can't by refitting each on equal footing, with an event-aware summary and exact
-EM. With no truth in the method it finds the true matching up to the world's exact symmetries on
-both tuning pairs (pair 1 79.2%, pair 2 86.4%) and on the main world (86.1%, above the 83.4% of a fit
-given the true matching). Open: the agents' lean on pair 1 (to measure again after a fixed
-defect), pair 2's gap to its fit under the truth (92.2%), the glass on pair 1 (0.88), one method
-config for every world, and the main search's time (3.2 hours before the kernel work of entry 133).
+**The exact engine, end to end (entries 126-135).** A decipherer that infers exactly over a graph of
+the world's states built from the frame model, chooses the matching by count mismatch, tests the few
+swaps it can't decide by brief refits, and settles close calls by fitting both readings from scratch,
+with an event-aware summary and exact EM. With no truth in the method (development versions, entry 134)
+it finds the true matching up to the world's exact symmetries on both tuning pairs (86.6%, 86.4%), on
+the spent rehearsal pair at the main worlds' size (84.9%, 53 minutes) and on state vectors (lured pair 0,
+69.7%). The search shows no lean (entry 135). Next: the frozen pipeline and both controls on the tuning
+pairs, then freezing, then the checks on fresh pairs and on the new calibration and rehearsal worlds
+before registration.
 
 **Phase 3, grid video and state vectors with nothing hand-written (entries 56-106).**
 - Both observation formats find their structure from their own statistics, and the words'
@@ -3881,3 +3882,37 @@ The matrix varies between training runs of the same recipe: it adds variance bet
 - *One method config* (`configs/exact-method.yaml`): the runs above used per-pair configs that read 6
   word positions on main (7 on the tuning pairs) and had spare words off on pair 2; the method config
   reads every position and keeps spare words on, as decided. Not yet run.
+
+**135. The open items settled: no lean, how far apart equally right readings fall, the swap prior, state vectors, and two reviews (6 December, afternoon and evening).**
+- *Does the search lean towards its starting labelling?* (`scripts/diagnostics/two_way_contest.py`, the
+  method config; each swap tested from both labellings, after entry 131's defect was fixed.) Tuning pair
+  2's agents: a lean of +0.0042 (0.6 standard errors). The rehearsal pair (spent): the agents +0.0027
+  (0.4), the coin and bell -0.0022 (-0.3). Tuning pair 1's agents: +0.0633 (8.3 standard errors) in the
+  brief refits (one round on the words, one with the summaries), but the two labellings fitted from
+  scratch score 20.3108 and 20.3124, so the lean belongs to the refits, and close calls are settled by
+  fits from scratch (decision 56). Item closed.
+- *How far apart two equally right readings fall.* The same runs fit both labellings of each exact
+  symmetry from scratch. Their selection scores differ by 0.0016 nats per sentence on tuning pair 1
+  (agents), 0.060-0.081 on the rehearsal pair's agents and 0.013 on its coin and bell (18.7892, against
+  18.8020 for the truth). The rehearsal agents' swapped reading scored 18.7207 in the two-way contest
+  and 18.7422 in `tie_bound.py`: both fit it from scratch with the same models, and their fits of the
+  truth agree exactly, so the two scripts' swapped fits differ in some setting not yet found. Entry 134's +0.023 on pair 1 was between the final fits of two search paths, not two
+  fits from scratch. Readings that are not symmetric images trail the truth by much more: on pair 1,
+  0.69-1.96 per sentence (`scripts/diagnostics/tie_bound.py`, swaps 1-2, 1-3, 2-3, 5-6 and 7-8).
+  Because the two streams share no episodes and names are drawn at random per pair, the difference
+  between two exactly symmetric readings is centred on zero by design. Its size measures the method's
+  resolution in one pair; it is not evidence that the symmetry holds.
+- *The language model's swap prior (the cancellation matrix).* Main, fitted under the true matching
+  with four matrices (`scripts/diagnostics/cancel_sensitivity.py`, `align/cancelsens-0` to `-3`):
+  80.3% with the pair's own 50,000-step model's matrix, 79.3% with another 50,000-step model's, 67.4%
+  and 75.5% with two 24,000-step models' (the recipe of entry 132, not adopted). The pre-set rule (all
+  within about 2 points) failed, but only through the 24,000-step models, and only in hunger (0.87 and
+  0.91-0.92 against 0.94). A second 50,000-step model of the same recipe, from another seed, is being
+  tested (rule: within 2 points of 80.3%).
+- *State vectors, end to end* (lured pair 0, `exact-method-state.yaml`, the cold-fit tie rule,
+  `align/exact-state`): the true matching, **69.7%** exactly right up to symmetry, in a 43-minute search;
+  two close calls were settled by fits from scratch.
+- *Two outside reviews* of the proposal and pre-registration (one general, one against TMLR's editorial
+  policies) found them not ready: old calibration and rehearsal worlds described, wrong pair counts, the
+  tie bound's unit, development results presented as the method's, rules missing. Rewritten as drafts
+  (`docs/drafts/`), with the rules settled in decision 63, and reviewed again.

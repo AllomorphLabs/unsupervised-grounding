@@ -19,7 +19,7 @@ from itertools import combinations
 from grounding.sim.symmetry import Relabel, evidence_rate, violation_rate
 from grounding.sim.visits import visit_weights
 from grounding.sim.world import explore
-from grounding.sim.worlds import rehearsal, ring
+from grounding.sim.worlds import ring
 
 LENGTHS = {n: 1 / 41 for n in range(20, 61)}
 NOISE = {"agent": 3, "mirror": 3, "takes": (1, 3, 9, 27), "drops": (27, 9, 3, 1)}
@@ -31,12 +31,10 @@ WORLDS = [
     *[(f"intervention {w}", ring, {"agent": w}) for w in ("5/4", "2", "5")],
     ("noise floor", ring, NOISE),
     ("no pin", ring, {"drop": ("pin",)}),
-    ("no bead", ring, {"drop": ("bead",)}),
     ("no feeding", ring, {"feeding": False}),
     ("no breaking", ring, {"breaking": False}),
-    ("smaller", ring, {"drop": ("pear",)}),
+    ("no pear", ring, {"drop": ("pear",)}),  # the smaller rung; overlap level 3's language world
     ("richer", ring, {"extra_place": True}),
-    ("rehearsal", rehearsal, {}),
 ]
 if len(sys.argv) > 2:
     WORLDS = [w for w in WORLDS if w[0].startswith(sys.argv[2])]

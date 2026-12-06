@@ -157,13 +157,23 @@ def h3a_within(shares, threshold: float = 0.95, need: float = 0.90) -> Result:
 
 
 def h3a_tie(diffs, bound: float) -> Result:
-    """(a″) the selected reading's and the true reading's selection scores tie: two one-sided
-    paired permutation tests of the differences against -bound and +bound; equivalence when both
-    reject. ``bound`` is fixed in the pre-registration."""
+    """An equivalence test of score differences (nats per sentence) against ±``bound``: two
+    one-sided sign-flip tests; "equivalent" when both reject, "contradicted" when the mean is shown
+    to lie beyond either bound, otherwise "inconclusive". Not a registered test: the drafts
+    register (a2) as a measurement of the method's resolution, reported descriptively, because an
+    exact symmetry's score difference is centred on zero by design (decision 63)."""
     d = np.asarray(diffs, float)
     p_low = paired_sign_flip(d, -bound)  # H0: mean <= -bound
     p_high = paired_sign_flip(-d, -bound)  # H0: mean >= +bound
-    return Result(float(d.mean()), (p_low, p_high), p_low <= ALPHA and p_high <= ALPHA)
+    p_above = paired_sign_flip(d, bound)  # H0: mean <= +bound
+    p_below = paired_sign_flip(-d, bound)  # H0: mean >= -bound
+    if p_low <= ALPHA and p_high <= ALPHA:
+        dec = "equivalent"
+    elif p_above <= ALPHA or p_below <= ALPHA:
+        dec = "contradicted"
+    else:
+        dec = "inconclusive"
+    return Result(float(d.mean()), (p_low, p_high, p_above, p_below), dec)
 
 
 def h3b_graded(violation, across, within) -> Result:
@@ -176,6 +186,15 @@ def h3b_graded(violation, across, within) -> Result:
     return Result(r1, (p1, p2), rej["across"] or rej["within"], f"within r={r2:.3f}")
 
 
+def h3b_opposite(violation, across, within) -> Result:
+    """(b) contradicted: the same tests one-sided in the opposite direction (confusion rises with
+    the violation rate), Holm across the two; True if either rejects."""
+    _, p1 = spearman_perm(violation, across, greater=True)
+    _, p2 = spearman_perm(violation, within, greater=True)
+    rej = holm({"across": p1, "within": p2})
+    return Result(0.0, (p1, p2), rej["across"] or rej["within"], "contradicts (b) if True")
+
+
 def _logit(y, X):
     import statsmodels.api as sm
 
@@ -183,6 +202,8 @@ def _logit(y, X):
         f = sm.Logit(y, X).fit(disp=0, maxiter=200)
         if not f.mle_retvals.get("converged", True):
             raise RuntimeError("no convergence")
+        if np.abs(np.asarray(f.params)).max() > 10:  # quasi-separation: a coefficient blows up
+            raise RuntimeError("separation")
         return f.llf, False
     except Exception:  # noqa: BLE001 (separation: Firth's penalised likelihood, §5.3 (b))
         return _firth_llf(y, X), True
@@ -235,7 +256,8 @@ def h3c(swaps: int, n: int) -> Result:
 
 def noise_floor(confused: int, total: int) -> float:
     """(d) the floor: the upper 95% Clopper-Pearson bound of the pooled confusion rate of every
-    unpredicted same-kind entity pair in the noise-floor world."""
+    same-kind entity pair of infinite symmetry cost in the noise-floor world (its finite-cost
+    exchanges are reported beside (b), not pooled; decision 63)."""
     return clopper_pearson(confused, total, conf=0.90)[1]
 
 
@@ -249,17 +271,37 @@ def h3d(unpredicted: dict, n_pairs: int, floor: float) -> Result:
                   "contradicted if decision is False")  # fmt: skip
 
 
+def h3d_all(conditions: dict, floor: float) -> Result:
+    """(d) as registered: every unpredicted entity pair in every condition of H3 (a)-(c) in which
+    H2 holds, tested against the floor, Holm-corrected together across all of them.
+    ``conditions``: {condition: (unpredicted {entity pair: confused count}, n_pairs)}."""
+    ps = {
+        (c, k): float(stats.binom.sf(n - 1, n_pairs, floor))
+        for c, (unpredicted, n_pairs) in conditions.items()
+        for k, n in unpredicted.items()
+    }
+    rej = holm(ps) if ps else {}
+    hits = [k for k, r in rej.items() if r]
+    return Result(float(len(ps)), tuple(ps.values()), not hits, f"rejected: {hits}")
+
+
 # -- H4 (§5.4) ------------------------------------------------------------------------------------
 def h4_graceful(identical, levels: dict) -> dict:
     """Graceful degradation: at each divergent level, shared-fact accuracy at least half the
     identical-world accuracy (one-sided two-sample tests of the level against half the identical
-    accuracies, Holm across the levels); collapse at level 2 if the opposite test rejects."""
-    half = 0.5 * np.asarray(identical, float)
-    ps = {k: two_sample(v, half, 0.0) for k, v in levels.items()}
+    accuracies, Holm across the levels); collapse at level 2 if the opposite test rejects.
+    ``identical``: the identical-world pairs' accuracies rescored on each level's shared facts and
+    symmetries, as {level: accuracies} (the registered form), or one list used for every level."""
+
+    def half(k):
+        ident = identical[k] if isinstance(identical, dict) else identical
+        return 0.5 * np.asarray(ident, float)
+
+    ps = {k: two_sample(v, half(k), 0.0) for k, v in levels.items()}
     rej = holm(ps)
     out = {"supported": all(rej.values()), "p": ps}
     first = sorted(levels)[0]
-    out["collapse_at_first"] = two_sample(half, levels[first], 0.0) <= ALPHA
+    out["collapse_at_first"] = two_sample(half(first), levels[first], 0.0) <= ALPHA
     return out
 
 

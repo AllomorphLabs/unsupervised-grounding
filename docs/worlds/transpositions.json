@@ -2050,106 +2050,6 @@
   "cost": Infinity
  },
  {
-  "world": "no bead",
-  "kind": "agents",
-  "pair": [
-   "A",
-   "B"
-  ],
-  "violation": 0.0,
-  "cost": 0.0
- },
- {
-  "world": "no bead",
-  "kind": "places",
-  "pair": [
-   "well",
-   "meadow"
-  ],
-  "violation": 0.322400527557708,
-  "cost": Infinity
- },
- {
-  "world": "no bead",
-  "kind": "places",
-  "pair": [
-   "well",
-   "ford"
-  ],
-  "violation": 0.06561114397661248,
-  "cost": Infinity
- },
- {
-  "world": "no bead",
-  "kind": "places",
-  "pair": [
-   "well",
-   "tower"
-  ],
-  "violation": 0.322400527557708,
-  "cost": Infinity
- },
- {
-  "world": "no bead",
-  "kind": "places",
-  "pair": [
-   "meadow",
-   "ford"
-  ],
-  "violation": 0.2678889728882767,
-  "cost": Infinity
- },
- {
-  "world": "no bead",
-  "kind": "places",
-  "pair": [
-   "meadow",
-   "tower"
-  ],
-  "violation": 0.0,
-  "cost": 0.0
- },
- {
-  "world": "no bead",
-  "kind": "places",
-  "pair": [
-   "ford",
-   "tower"
-  ],
-  "violation": 0.2678889728882767,
-  "cost": Infinity
- },
- {
-  "world": "no bead",
-  "kind": "objects",
-  "pair": [
-   "jar",
-   "pear"
-  ],
-  "violation": 0.05096130066725076,
-  "cost": Infinity
- },
- {
-  "world": "no bead",
-  "kind": "objects",
-  "pair": [
-   "jar",
-   "pin"
-  ],
-  "violation": 0.04852650142877098,
-  "cost": Infinity
- },
- {
-  "world": "no bead",
-  "kind": "objects",
-  "pair": [
-   "pear",
-   "pin"
-  ],
-  "violation": 0.027382387366562615,
-  "cost": Infinity
- },
- {
   "world": "no feeding",
   "kind": "agents",
   "pair": [
@@ -2410,7 +2310,7 @@
   "cost": 0.0
  },
  {
-  "world": "smaller",
+  "world": "no pear",
   "kind": "agents",
   "pair": [
    "A",
@@ -2420,7 +2320,7 @@
   "cost": 0.0
  },
  {
-  "world": "smaller",
+  "world": "no pear",
   "kind": "places",
   "pair": [
    "well",
@@ -2430,7 +2330,7 @@
   "cost": Infinity
  },
  {
-  "world": "smaller",
+  "world": "no pear",
   "kind": "places",
   "pair": [
    "well",
@@ -2440,7 +2340,7 @@
   "cost": Infinity
  },
  {
-  "world": "smaller",
+  "world": "no pear",
   "kind": "places",
   "pair": [
    "well",
@@ -2450,7 +2350,7 @@
   "cost": Infinity
  },
  {
-  "world": "smaller",
+  "world": "no pear",
   "kind": "places",
   "pair": [
    "meadow",
@@ -2460,7 +2360,7 @@
   "cost": Infinity
  },
  {
-  "world": "smaller",
+  "world": "no pear",
   "kind": "places",
   "pair": [
    "meadow",
@@ -2470,7 +2370,7 @@
   "cost": 0.0
  },
  {
-  "world": "smaller",
+  "world": "no pear",
   "kind": "places",
   "pair": [
    "ford",
@@ -2480,7 +2380,7 @@
   "cost": Infinity
  },
  {
-  "world": "smaller",
+  "world": "no pear",
   "kind": "objects",
   "pair": [
    "jar",
@@ -2490,7 +2390,7 @@
   "cost": Infinity
  },
  {
-  "world": "smaller",
+  "world": "no pear",
   "kind": "objects",
   "pair": [
    "jar",
@@ -2500,7 +2400,7 @@
   "cost": Infinity
  },
  {
-  "world": "smaller",
+  "world": "no pear",
   "kind": "objects",
   "pair": [
    "bead",
@@ -2675,136 +2575,6 @@
   "pair": [
    "bead",
    "pin"
-  ],
-  "violation": 0.0,
-  "cost": 0.0
- },
- {
-  "world": "rehearsal",
-  "kind": "agents",
-  "pair": [
-   "A",
-   "B"
-  ],
-  "violation": 0.0,
-  "cost": 0.0
- },
- {
-  "world": "rehearsal",
-  "kind": "places",
-  "pair": [
-   "barn",
-   "mill"
-  ],
-  "violation": 0.1624725491415299,
-  "cost": Infinity
- },
- {
-  "world": "rehearsal",
-  "kind": "places",
-  "pair": [
-   "barn",
-   "bridge"
-  ],
-  "violation": 0.1624725491415299,
-  "cost": Infinity
- },
- {
-  "world": "rehearsal",
-  "kind": "places",
-  "pair": [
-   "barn",
-   "pond"
-  ],
-  "violation": 0.05695856022880298,
-  "cost": Infinity
- },
- {
-  "world": "rehearsal",
-  "kind": "places",
-  "pair": [
-   "mill",
-   "bridge"
-  ],
-  "violation": 0.0,
-  "cost": 0.0
- },
- {
-  "world": "rehearsal",
-  "kind": "places",
-  "pair": [
-   "mill",
-   "pond"
-  ],
-  "violation": 0.15666662347025917,
-  "cost": Infinity
- },
- {
-  "world": "rehearsal",
-  "kind": "places",
-  "pair": [
-   "bridge",
-   "pond"
-  ],
-  "violation": 0.15666662347025917,
-  "cost": Infinity
- },
- {
-  "world": "rehearsal",
-  "kind": "objects",
-  "pair": [
-   "vase",
-   "bread"
-  ],
-  "violation": 0.04297190845714271,
-  "cost": Infinity
- },
- {
-  "world": "rehearsal",
-  "kind": "objects",
-  "pair": [
-   "vase",
-   "coin"
-  ],
-  "violation": 0.038594956223579835,
-  "cost": Infinity
- },
- {
-  "world": "rehearsal",
-  "kind": "objects",
-  "pair": [
-   "vase",
-   "bell"
-  ],
-  "violation": 0.038594956223579835,
-  "cost": Infinity
- },
- {
-  "world": "rehearsal",
-  "kind": "objects",
-  "pair": [
-   "bread",
-   "coin"
-  ],
-  "violation": 0.02191729163973283,
-  "cost": Infinity
- },
- {
-  "world": "rehearsal",
-  "kind": "objects",
-  "pair": [
-   "bread",
-   "bell"
-  ],
-  "violation": 0.02191729163973283,
-  "cost": Infinity
- },
- {
-  "world": "rehearsal",
-  "kind": "objects",
-  "pair": [
-   "coin",
-   "bell"
   ],
   "violation": 0.0,
   "cost": 0.0

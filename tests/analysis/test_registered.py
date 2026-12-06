@@ -47,8 +47,10 @@ def test_h3a_within_pair_rule():
 
 def test_h3a_tie_equivalence():
     rng = np.random.default_rng(1)
-    assert R.h3a_tie(rng.normal(0.0, 0.05, 20), bound=0.3).decision
-    assert not R.h3a_tie(rng.normal(0.5, 0.05, 20), bound=0.3).decision
+    assert R.h3a_tie(rng.normal(0.0, 0.005, 20), bound=0.01).decision == "equivalent"
+    assert R.h3a_tie(rng.normal(0.5, 0.05, 20), bound=0.01).decision == "contradicted"
+    assert R.h3a_tie(rng.normal(-0.5, 0.05, 20), bound=0.01).decision == "contradicted"
+    assert R.h3a_tie(rng.normal(0.0, 0.5, 6), bound=0.01).decision == "inconclusive"
 
 
 def test_h3b_graded_and_one_curve():
@@ -63,6 +65,8 @@ def test_h3b_graded_and_one_curve():
     y2 = y.copy()
     y2[kinds == "objects"] = 1.0  # the object ladder always confused, whatever its violation rate
     assert not R.h3b_one_curve(kinds, v, y2).decision  # one kind far off the curve: rejected
+    assert not R.h3b_opposite(v, y, within).decision  # graded the registered way: not contradicted
+    assert R.h3b_opposite(v, 1 - y, 1 - within).decision  # graded the other way: contradicted
 
 
 def test_h3c_and_h3d():
@@ -72,6 +76,10 @@ def test_h3c_and_h3d():
     assert 0.004 < floor < 0.03
     assert R.h3d({"jar-pear": 0, "bead-pin": 1}, 10, floor).decision
     assert not R.h3d({"jar-pear": 6}, 10, floor).decision
+    clean = {"ladder-1": ({"jar-pear": 0}, 15), "noise": ({"bead-pin": 1}, 10)}
+    assert R.h3d_all(clean, floor).decision
+    hit = {"ladder-1": ({"jar-pear": 0}, 15), "objects-2": ({"jar-bead": 7}, 15)}
+    assert not R.h3d_all(hit, floor).decision
 
 
 def test_h4_graceful_and_richness():
@@ -81,6 +89,11 @@ def test_h4_graceful_and_richness():
     bad = {2: np.full(10, 0.1), 3: np.full(10, 0.65), 4: np.full(10, 0.6)}
     out = R.h4_graceful(ident, bad)
     assert not out["supported"] and out["collapse_at_first"]
+    # the registered form: identical-world pairs rescored on each level's shared facts
+    rescored = {2: np.full(10, 0.85), 3: np.full(10, 0.9), 4: np.full(10, 1.0)}
+    assert not R.h4_graceful(rescored, {2: np.full(10, 0.40), 3: np.full(10, 0.65),
+                                        4: np.full(10, 0.6)})["supported"]  # fmt: skip
+    assert R.h4_graceful(rescored, good)["supported"]
     sm, bs, rc = np.full(10, 0.9), np.full(10, 0.88), np.full(10, 0.86)
     assert R.h4_richness(sm, bs, rc)["supported"]
     worse = R.h4_richness(sm, bs, np.full(10, 0.6))
