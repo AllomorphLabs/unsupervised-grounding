@@ -89,6 +89,8 @@ def fingerprint(pair: Path) -> dict:
         out["align"][folder.name] = entry
     for f in sorted((pair / "analysis").glob("score-*.json")):
         out["scores"][f.name] = _file(f)
+    for f in sorted((pair / "analysis").glob("measures-*.json")):  # the scoring stage
+        out["scores"][f.name] = _file(f)
     return out
 
 

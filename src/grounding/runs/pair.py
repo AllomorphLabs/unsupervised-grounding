@@ -13,7 +13,8 @@ model is trained on and the method reads. The method's settings: ``configs/exact
 (``-state.yaml`` for state vectors), run with sampler v2, the fused kernels, exact EM and settled
 swaps (technical decisions 56-61). A control changes only the models (decision 61): ``lookup``
 puts counted transitions in place of the frame model, ``cooccurrence`` also drops the language
-model.
+model. After scoring, the scoring stage (``grounding.analysis.measures``) records every measure the
+registered tests need from the truth, with its fits from scratch for the method's own run.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from pathlib import Path
 
 from grounding.align.decipher import COUNTS, NO_LM, DecipherConfig
 from grounding.align.exact.run import ExactSettings, run_exact
+from grounding.analysis.measures import measure_pair
 from grounding.analysis.score import score_decipher
 from grounding.data.config import CorpusConfig
 from grounding.data.corpus import generate_pair
@@ -108,6 +110,11 @@ def run_pair(
                             log=lambda s: say(f"[{pair.name}] {s}")))  # fmt: skip
     report = score_decipher(pair, name)
     result = report["result"]
+    # the scoring stage (pre-registration §2.2): every measure that needs the truth, after the
+    # reading is fixed; the fits from scratch for the method's own run, not for the controls
+    _step(times, "measures", pair / "analysis" / f"measures-{name}.json",
+          lambda: measure_pair(pair, name, fits=control is None, device=device, k=k,
+                               log=lambda s: say(f"[{pair.name}] {s}")))  # fmt: skip
     out = {"pair": str(pair), "control": control, "times": times,
            "modulo_symmetry": result["modulo_symmetry"], "exact": result["exact"]}  # fmt: skip
     (pair / f"pipeline-{name}.json").write_text(json.dumps(out, indent=2), encoding="utf-8")

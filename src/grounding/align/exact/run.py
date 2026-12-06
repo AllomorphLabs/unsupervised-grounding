@@ -20,7 +20,7 @@ import numpy as np
 import torch
 
 from grounding.align.decipher import DecipherConfig, GridDecipherer
-from grounding.align.exact.search import held_out, prepare, search
+from grounding.align.exact.search import held_out, held_out_episodes, prepare, search
 from grounding.runs.record import make_record, read_record, write_record
 
 
@@ -44,6 +44,16 @@ class ExactSettings:
     settled_z: float | None = None
 
 
+def save_prepared(P, out: Path) -> None:
+    """The pieces a later fit needs to reproduce this search's fits exactly (the scoring stage,
+    ``grounding.analysis.measures``): the world graph's changes and the cancellation matrix."""
+    torch.save({"src": P.G.src.cpu(), "dst": P.G.dst.cpu(), "Tval": P.G.Tval.cpu()},
+               out / "support.pt")  # fmt: skip
+    if P.inverse is not None:
+        inv = P.inverse
+        torch.save({"cands": inv.cands, "words": inv.words, "R": inv.R.cpu()}, out / "cancel.pt")
+
+
 def run_exact(
     pair: Path,
     cfg: DecipherConfig,
@@ -65,6 +75,7 @@ def run_exact(
         D, tau=settings.tau, support_cache=support_cache, cancel=cancel, cancel_args=cargs, log=log
     )
     log(f"prepared: {P.G.K} states, {len(P.G.src)} changes ({time.time() - t0:.0f}s)")
+    save_prepared(P, out)
     m, f, dec, g, decisions = search(
         P,
         top=settings.top,
@@ -81,6 +92,8 @@ def run_exact(
         estep=settings.estep,
     )
     sel = held_out(dec, g, P.select)
+    ll, n = held_out_episodes(dec, g, P.select)
+    np.savez_compressed(out / "select.npz", ll=ll, n=n)
     dec.set_summary(g)
     frames, positions = [], []
     for bt in P.score:
