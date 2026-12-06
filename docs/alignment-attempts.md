@@ -3860,3 +3860,24 @@ The matrix varies between training runs of the same recipe: it adds variance bet
   posterior sums 10.1 to 2.9 ms. The undecided coin is now seeded by the pair, the slots and the two
   names, so a later pass asking the same question gets the same answer (on main, the agents' coin had
   flipped twice, forcing a further 24-minute fit). A timed run with all of it: entry 134.
+
+**134. The full method, timed: main in 53 minutes, and which labelling an exact symmetry gets (6 December, afternoon).**
+- *Main, end to end* (entry 133's kernels, settled swaps, the coin seeded by names; models trained with
+  the new configs; graph and cancellation matrix built fresh): the true matching exactly, **84.9%**
+  (every fact 0.96 or better), in **53 minutes** (3.2 hours that morning). The coin gave the same
+  answer in both passes, so no extra fit. Preparing the pair (graph and matrix) took 79 seconds.
+- *Tuning pairs, the same:* pair 2 the truth up to the agents, 86.4% in 13.6 minutes (16.6); pair 1
+  the truth up to the agents, **86.6%** in 16 minutes (24.9), the glass at 0.95.
+- *Which labelling of an exact symmetry wins matters to accuracy:* pair 1 under the agents' true
+  labelling decodes 79.2%, under the swapped one 86.6% (held-out score +0.023, inside 3 standard
+  errors, so the coin chose); pair 2 swapped 86.4% against 92.2% for a fit under the truth. The two
+  streams are finite samples of a symmetric world, so one labelling can pair their statistics better;
+  the coin keeps the swap rate fair but can pick the worse fit. Whether the procedure itself leans
+  (entry 130's two-way contest, measured before a defect was fixed) is being measured again.
+- *Exact symmetries at the main worlds' size are fragile:* coin and bell, rejected at 12 standard
+  errors that morning, were undecided at 0.8 and 2 standard errors in this run, which differs from it
+  only by rounding. A swap therefore has to be counted by the naming a pair ends with, not by whether
+  its test was undecided.
+- *One method config* (`configs/exact-method.yaml`): the runs above used per-pair configs that read 6
+  word positions on main (7 on the tuning pairs) and had spare words off on pair 2; the method config
+  reads every position and keeps spare words on, as decided. Not yet run.
