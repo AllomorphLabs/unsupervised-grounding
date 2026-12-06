@@ -1085,7 +1085,9 @@ After the development checks of Section 6.3, the method is frozen, and the follo
 each, unchanged, with the rules below fixed before any of them runs. None of these pairs has been
 generated before.
 
-**Confirmation:** fresh pairs 5 and 6 of the pilot-derived grid-video world. *Passes* if the true
+**Confirmation:** fresh pairs 5 and 6 of the tuning pairs' world (the pilot world with its place
+mirror strongly broken, the "lured" world, as grid video; seeds 5 and 6 have never been generated in
+any form of that world). *Passes* if the true
 reading, up to the world's exact symmetries, is selected on both pairs, and accuracy up to symmetry is
 at least 50% on each (well below the development results, so that only a method that has stopped
 working fails).
