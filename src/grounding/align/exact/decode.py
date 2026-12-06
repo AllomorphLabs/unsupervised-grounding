@@ -86,7 +86,9 @@ class Decoder:
         return out  # (stay n x F, change n x F)
 
     @torch.no_grad()
-    def decode(self, bt, stats=None, ll_out=None, samples=None, ll_eps=None, preds=True):
+    def decode(
+        self, bt, stats=None, ll_out=None, samples=None, ll_eps=None, preds=True, event_acc=None
+    ):
         """Posterior decode of batch ``bt``: the most probable state at each sentence;
         optionally the posterior sums for the summary model (``stats``), the log-likelihood
         (``ll_out``: forward only), the log-likelihood per episode (``ll_eps``, a tensor added to
@@ -97,7 +99,9 @@ class Decoder:
         the backward pass, which the sampler doesn't use. The same numbers either way."""
         fwd_only = ll_out is not None or ll_eps is not None
         EV = self._event_terms()  # (event summary) None, or (C padded, direction weights, EVC)
-        fused = self.fused
+        # (exact event sums, ``event_acc`` = (sums of X'X, sums of X'r, each state's mean summary)):
+        # computed from the PyTorch passes' messages
+        fused = self.fused and event_acc is None
         if fused:
             from grounding.align.exact.kernels import EdgeTables
             from grounding.align.exact.kernels import backward_step as bwd_step
@@ -295,6 +299,20 @@ class Decoder:
                     w_ = gam / gam.sum(0, keepdim=True).clamp(min=1e-38) * real[t][None]
                     stats[0].add_(w_.sum(1))
                     stats[1].add_(w_ @ bt.z[t, sl])
+                if event_acc is not None and t > 0:
+                    # (exact EM) each change's posterior probability of being arrived by at t
+                    Est_t, Emv_t, Esty_t, S_t = ecache[t] if ecache is not None else emissions(t)
+                    an_p, ae_p = stored[t - 1]
+                    ae_p = ae_p.float()
+                    mass_p = an_p + torch.zeros_like(an_p).index_add_(0, dst, ae_p)
+                    c_ = torch.maximum(Est_t.amax(0), Emv_t.amax(0)).clamp(min=1e-38)[None]
+                    eS = torch.exp(S_t - S_t.amax(0, keepdim=True)) if S_t is not None else 1.0
+                    eSd = eS[dst] if S_t is not None else 1.0
+                    node_ = QN_ * an_p * (Est_t / c_) * eS * bn
+                    stay_ = QD_ * ae_p * (Esty_t / c_) * eSd * be
+                    arr_ = TW_ * mass_p[src] * (Emv_t / c_) * eSd * be
+                    Zp = (node_.sum(0) + stay_.sum(0) + arr_.sum(0)).clamp(min=1e-38)
+                    self._event_sums(arr_ / Zp * real[t][None], bt.z[t, sl], event_acc)
                 if self.resid is not None and g is not None:
                     pn_ = gam / gam.sum(0, keepdim=True).clamp(min=1e-38)
                     self.resid["pred"][t] = pn_.T @ self.resid["mean"]
@@ -531,3 +549,23 @@ class Decoder:
                 f_[:, :, None], f_[:, None, :]
             ].sum((1, 2))
         return Cp, KVw, EVC
+
+    def _event_sums(self, w, z, acc):
+        """(exact EM) Add arrivals weighted ``w`` (changes x episodes) to the event effects' sums:
+        sum w X'X and sum w X'(z - M[dst]), X a change's switching facts (as the sampled version
+        adds each sampled arrival, averaged over the histories)."""
+        A0, A1, M = acc
+        evf, U, K, dst = self.event_flips(), self.U, self.K, self.G.dst
+        P1 = 2 * U + 1
+        nf = evf.shape[1]
+        W = w.sum(1)
+        A = torch.zeros(P1, w.shape[1], device=w.device)
+        pairs = torch.zeros(P1 * P1, device=w.device)
+        Y = torch.zeros(K * P1, device=w.device)
+        for j in range(nf):
+            A.index_add_(0, evf[:, j], w)
+            Y.index_add_(0, dst * P1 + evf[:, j], W)
+            for k in range(nf):
+                pairs.index_add_(0, evf[:, j] * P1 + evf[:, k], W)
+        A0.add_(pairs.reshape(P1, P1)[: 2 * U, : 2 * U])
+        A1.add_((A @ z - Y.reshape(K, P1).T @ M)[: 2 * U])

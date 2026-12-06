@@ -3,6 +3,7 @@ on the
 held-out episodes) is the prototype engine's (tiny pair, CPU)."""
 
 import copy
+import dataclasses
 import re
 import subprocess
 import sys
@@ -22,6 +23,9 @@ from grounding.align.exact.search import REFIT, held_out, swap
 from grounding.align.exact.summary import SummaryFitter
 from grounding.data.load import load_obs
 from tests.align.test_decipher_grid import TINY, pair  # noqa: F401
+
+# the exact engine reads each sentence as its decoder does (ExactFit enforces both)
+TINY = dataclasses.replace(TINY, recent_change=True, update_wait_moves=True)
 
 ROOT = Path(__file__).resolve().parents[2]
 

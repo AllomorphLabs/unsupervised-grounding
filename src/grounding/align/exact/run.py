@@ -38,6 +38,7 @@ class ExactSettings:
     cache: bool = True  # keep each sentence's evidence between the passes (memory for speed)
     sampler: str = "v1"  # sampled histories: v1, or v2 (incoming-change table; decision 57)
     fused: bool = False  # the forward and backward passes in fused GPU kernels (decision 57)
+    estep: str = "sampled"  # the word tables' E-step: sampled histories, or "exact" (estep.py)
 
 
 def run_exact(
@@ -69,6 +70,7 @@ def run_exact(
         cache=settings.cache,
         sampler=settings.sampler,
         fused=settings.fused,
+        estep=settings.estep,
     )
     sel = held_out(dec, g, P.select)
     dec.set_summary(g)

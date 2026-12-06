@@ -56,6 +56,7 @@ SCHEDULES = {
         Stage(em=1, summary=True, kind=True, inverse=True, event=True),
     ),
 }
+WANT = opt.get("schedules", "2+2,1+1").split(",")  # (schedules=1+1) a subset
 n_th = len(truth.things)
 ranked = sorted(D.matchings(), key=D.count_mismatch)
 pool = set(ranked[:top])
@@ -90,6 +91,8 @@ for seed in range(n_seeds):
         return held_out_episodes(dec, g, P.select)
 
     for name, stages in SCHEDULES.items():
+        if name not in WANT:
+            continue
         controls = {}
         for i, j in swaps:
             rt = (i, j)

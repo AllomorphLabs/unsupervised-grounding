@@ -14,8 +14,11 @@ histories.
 
 from __future__ import annotations
 
+import dataclasses
+
 import torch
 
+from grounding.align.exact.estep import apply_counts, exact_counts
 from grounding.align.exact.tying import content_background, shared_background
 
 
@@ -40,6 +43,12 @@ class ExactFit:
         sample_seed=0,
         log=print,
     ):
+        # The update reads each sentence as the decoder does (its E-step): a sentence staying after
+        # a change still reads the change (recent_change), and a step to an identical frame is a
+        # move (update_wait_moves; the prototype's wait_fix=1). The package had left the second at
+        # its default, so its updates disagreed with its own decoder on those steps.
+        if not (D.cfg.recent_change and D.cfg.update_wait_moves):
+            D.cfg = dataclasses.replace(D.cfg, recent_change=True, update_wait_moves=True)
         self.D, self.m, self.f, self.dec, self.sf, self.fitb = D, m, fit, decoder, summary, fitb
         self.inverse, self.tables_mix, self.kappa_dir, self.cavity = (
             inverse,
@@ -93,6 +102,7 @@ class ExactFit:
                 "num_d": torch.zeros(self.sf.dz, device=dev),
                 "den_d": torch.zeros(self.sf.dz, device=dev),
             }
+        M_ev = None
         for bi, bt in enumerate(self.fitb):
             Tm_, Be_ = bt.real.shape
             n_s = cfg.update_paths
@@ -104,14 +114,21 @@ class ExactFit:
                     7000 + 100 * it + bi + self.seed_off
                 ),
             }
+            exact = getattr(dec, "estep", "sampled") == "exact"
             if g0 is None:  # the words-only stage: one pass gives the samples
-                dec.set_summary(None)
-                dec.decode(bt, None, samples=smp, preds=False)
+                if not exact:
+                    dec.set_summary(None)
+                    dec.decode(bt, None, samples=smp, preds=False)
             else:
                 # split learning: posterior sums under the summary model,
                 # samples from the words alone
                 dec.set_summary(g0, self.sf.Phi)
-                if self.event:
+                if self.event and exact:
+                    # (exact EM) the event effects' sums from the joint posterior's arrivals
+                    if M_ev is None:
+                        M_ev = self.sf.Phi @ g0.Wb
+                    dec.decode(bt, stats, preds=False, event_acc=(evacc[0], evacc[1], M_ev))
+                elif self.event:
                     smp_ev = {
                         "n": n_s,
                         "node": torch.zeros(Be_, n_s, Tm_, dtype=torch.long, device=dev),
@@ -136,8 +153,11 @@ class ExactFit:
                     evacc[1].add_(X_.T @ r_ / n_s)
                 else:
                     dec.decode(bt, stats, preds=False)
-                dec.set_summary(None)
-                dec.decode(bt, None, samples=smp, preds=False)
+                if not exact:
+                    dec.set_summary(None)
+                    dec.decode(bt, None, samples=smp, preds=False)
+            if exact:
+                continue
             Np = cfg.particles
             nodes = smp["node"]
             Be_, n_s, Tm_ = nodes.shape
@@ -145,8 +165,15 @@ class ExactFit:
             mvf = smp["moved"][:, torch.arange(Np, device=dev) % n_s]
             traj = self.rep_t[full.reshape(-1, Tm_)]
             paths.append((bt, traj, mvf.reshape(-1, Tm_)))
-        dec.set_summary(g0, self.sf.Phi)
-        f.update(paths, 0 if self.tables_mix else 10_000)
+        if getattr(dec, "estep", "sampled") == "exact":
+            # (exact EM) the tables from the words-only posterior's expected sums, no samples
+            dec.set_summary(None)
+            acc = exact_counts(dec, self.fitb)
+            dec.set_summary(g0, self.sf.Phi)
+            apply_counts(f, acc, 0 if self.tables_mix else 10_000)
+        else:
+            dec.set_summary(g0, self.sf.Phi)
+            f.update(paths, 0 if self.tables_mix else 10_000)
         del paths
         self.priors()
         if dec.resid is not None:

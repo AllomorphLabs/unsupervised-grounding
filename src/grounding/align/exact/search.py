@@ -93,10 +93,12 @@ def new_fit(
     cache: bool = True,
     sampler: str = "v1",
     fused: bool = False,
+    estep: str = "sampled",
 ):
     f = make_fit(P.D, m)
     cold_start(f)
     dec = Decoder(P.G, f, chunk=chunk, kappa=kappa, cache=cache, sampler=sampler, fused=fused)
+    dec.estep = estep  # the tables' E-step: "sampled" (Monte Carlo EM) or "exact" (estep.py)
     return f, dec
 
 
