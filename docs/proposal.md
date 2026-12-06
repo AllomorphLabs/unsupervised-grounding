@@ -258,9 +258,14 @@ are from being equivalent.
 
 - **Exact symmetries are a coin toss across pairs.** A single alignment outputs one mapping, so an
   exact symmetry shows up across independently trained pairs, not within one. Interchangeable
-  entities should be swapped in half of the pairs, and never partly confused within a pair. For the
-  swap to be free, the alignment search covers every ordering of interchangeable entities; a search
-  that broke ties by numbering would produce 50% from the numbering, not from the evidence.
+  entities should be swapped in half of the pairs, and never partly confused within a pair. A swap is
+  counted by the naming a pair ends with, whatever the margin of the search's own test. Because the
+  streams share no episodes and names and appearances are drawn at random per pair, the 50% is
+  guaranteed by the design for any method that doesn't see the truth: the swap rate tests that
+  nothing leaks between the streams, and the tie in the method's own score (§7) is the substantive
+  test. For the swap to be free, the alignment search covers every ordering of interchangeable
+  entities; a search that broke ties by numbering would produce 50% from the numbering, not from the
+  evidence, so a near-tie is settled by fitting both namings on equal footing and keeping the better.
 - **Near-symmetries are confused in proportion to how nearly they hold.** Confusion is counted at
   two levels: within a pair (sentences decoded to the relabelled state) and across pairs (the share
   of pairs whose chosen mapping is the relabelled one). If the prediction is about the world rather
@@ -487,7 +492,8 @@ runs, following the pre-registration workshops at NeurIPS (2020 and 2021). In ou
   whether the learned world model beats the lookup table.
 - **H3, exact symmetries:** each swap rate tested for equivalence to 50% (bounds 35-65%), which checks
   that nothing leaks a preference; and, as the substantive test, whether the true reading and its
-  symmetric images tie in the method's own score (equivalence within ±0.3).
+  symmetric images tie in the method's own score (equivalence within ±0.3), read from the two namings'
+  equal-footing fits.
 - **H3, near-symmetries:** rank correlation between violation rate and confusion in the registered
   direction, pooled over every kind of near-symmetry; a falsification test of whether the kinds
   share one curve, whose limited resolution is stated in advance; and two checks against word

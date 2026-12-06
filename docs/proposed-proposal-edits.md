@@ -413,8 +413,8 @@ blind-matching claim and need nothing.
 ## 20. Exact symmetries: what the swap rate tests, how a swap is counted, and how a tie is settled
 
 **Accepted by Shane (6 December)**, the recommended option: ties settled by evidence (equal-footing
-cold fits of both namings), so decision 56's coin is replaced and §4.3 stands. The two §4.3 additions
-and the §7 note below are still to be applied to [proposal.md](proposal.md).
+cold fits of both namings), so decision 56's coin is replaced and §4.3 stands. **Applied (6 December)**
+to [proposal.md](proposal.md): §4.3's first bullet and §7's exact-symmetry bullet.
 
 **Evidence:** experiment log, entries 130 and 134.
 - The two streams come from independent episodes, and each pair draws its agents' colours (grid
