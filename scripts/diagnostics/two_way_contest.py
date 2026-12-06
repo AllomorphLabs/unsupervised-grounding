@@ -12,12 +12,13 @@ cancels exactly; the procedure's own lean is (d_f + d_r) / 2, about zero if the 
 that is not zero would push every pair's exact symmetries the same way and bias H3's swap-rate test.
 
     uv run python scripts/diagnostics/two_way_contest.py PAIR CONFIG "things;places" CANCEL SUPPORT
-        [swaps=0-4,2-3] [device=cuda]
+        [swaps=0-4,2-3] [device=cuda] [lang=NAME frame=NAME] [tiny=1]
 """
 
 import copy
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import torch
@@ -35,12 +36,25 @@ dev = opt.get("device", "cuda")
 SW = [tuple(int(x) for x in s.split("-")) for s in opt.get("swaps", "0-4,2-3").split(",")]
 th, pl = match.split(";")
 truth = GridMatching(tuple(int(x) for x in th.split(",")), tuple(int(x) for x in pl.split(",")))
-D = GridDecipherer(Path(pair), DecipherConfig.from_yaml(Path(config)), dev)
+cfg = DecipherConfig.from_yaml(Path(config))
+if "lang" in opt or "frame" in opt:  # (the method config: each pair names its own models)
+    cfg = replace(cfg, lang_model=opt.get("lang", cfg.lang_model),
+                  frame_model=opt.get("frame", cfg.frame_model))  # fmt: skip
+D = GridDecipherer(Path(pair), cfg, dev)
 P = prepare(
     D,
     support_cache=None if support == "-" else Path(support),
     cancel=None if cancel == "-" else torch.load(cancel, weights_only=False),
-    cancel_args={"n": 12, "n_ctx": 6, "ctx_sent": 3, "batch": 64} if cancel == "-" else None,
+    # no saved matrix: the method's own (the runner's sizes), or a tiny one for smoke tests
+    cancel_args=(
+        (
+            {"n": 12, "n_ctx": 6, "ctx_sent": 3, "batch": 64}
+            if opt.get("tiny") == "1"
+            else {"n": 100, "n_ctx": 32, "ctx_sent": 12}
+        )
+        if cancel == "-"
+        else None
+    ),  # fmt: skip
     log=lambda s: None,
 )
 KW = {"sampler": "v2", "fused": dev == "cuda", "cache": False, "estep": "exact"}

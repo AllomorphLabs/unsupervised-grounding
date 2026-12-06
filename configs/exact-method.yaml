@@ -1,0 +1,52 @@
+# THE EXACT METHOD'S CONFIG, one for every world (6 Dec 2026): the decipherer settings the exact engine reads
+# (grounding.align.exact.run, with --sampler v2 --fused --estep exact --settled 10). From the main runs' config
+# (configs/exact-runs-6dec/grid-v3-j6-v4.yaml) with every word position read (decision 55; the main runs had read 6,
+# a prototype leftover) and the spare-word cases on (decision 35's decided grid search; tuning pair 2's config had
+# them off). The other settings below belong to the earlier method and are not read by the exact engine. Each pair's
+# models are named with --lang-model / --frame-model (the defaults below are the main runs' names).
+lang_model: lang-v4
+frame_model: obs-v2
+train_episodes: 256
+select_episodes: 128
+score_episodes: 300
+batch: 64
+max_sentences: 100
+sentence_tokens: 0  # every position: the longest sentence (7 on every world so far; decision 55)
+particles: 32
+candidates: 4
+iterations: 16
+own_prior: 20.0
+smooth: 0.01
+summary_power: 0.5
+summary_features: linear
+emission: sentence
+summary_from: 5
+freeze_mixture: 8
+update_paths: 8
+shortlist: 6
+screen: 24
+screen_episodes: 128
+screen_iterations: 4
+word_kinds: classes
+grid_units: split
+valid_only: true
+split_at: 12
+split_weakest: 4
+split_rounds: 2
+split_together: true
+split_orders: 3
+recent_change: true
+exact_objects: true
+exact_objects_kappa: 0.1
+fit_variants:
+  - {}
+  - {edit_proposals: true, edit_things: movers}
+  - {exact_objects_from: 16, iterations: 19}
+  - {edit_proposals: true, edit_things: movers, exact_objects_from: 16, iterations: 19}
+spare_words: true
+fork_variants: true
+deterministic: true
+reseed_top: 2
+split_views: 50000
+split_flash: true
+split_tolerance: 3.0e-5

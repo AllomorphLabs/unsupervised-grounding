@@ -13,7 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -127,6 +127,8 @@ def main(argv=None):
     ap.add_argument(
         "--settled", type=float, default=None, help="skip swaps rejected earlier by this many SE"
     )
+    ap.add_argument("--lang-model", default=None, help="the pair's language model (models/<name>)")
+    ap.add_argument("--frame-model", default=None, help="the pair's frame model (models/<name>)")
     a = ap.parse_args(argv)
     t0 = time.time()
 
@@ -142,8 +144,15 @@ def main(argv=None):
         settled_z=a.settled,
     )
     cancel = torch.load(a.cancel, weights_only=False) if a.cancel else None
+    cfg = DecipherConfig.from_yaml(a.config)
+    if a.lang_model or a.frame_model:
+        cfg = replace(
+            cfg,
+            lang_model=a.lang_model or cfg.lang_model,
+            frame_model=a.frame_model or cfg.frame_model,
+        )
     run_exact(
-        a.pair, DecipherConfig.from_yaml(a.config), a.name, settings, a.device, log,
+        a.pair, cfg, a.name, settings, a.device, log,
         support_cache=a.support, cancel=cancel,
     )  # fmt: skip
 
