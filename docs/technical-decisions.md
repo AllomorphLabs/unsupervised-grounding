@@ -624,9 +624,16 @@ likelihood. Its noise on 128 held-out episodes is about 0.02 for a difference be
   own paired difference (bootstrap over held-out episodes), so the margin keeps its meaning on worlds
   with different noise. A closer call is logged as undecided (such
   calls fall where the world's structure is ambiguous, and are reported with the confusion matrices
-  for H3) and settled by a fair coin seeded by the pair, the two slots and the two names: it picks
-  which name the first slot holds, so the swap rate can't depend on the order names were listed in,
-  and a later pass asking the same question gets the same answer rather than undoing it.
+  for H3) and settled by evidence, as the proposal's §4.3 requires (Shane, 6 December; proposal
+  edit 20): both namings are fitted from cold on equal footing and the one with the higher held-out
+  score is kept. The score difference is recorded (`cold_tie`): for an exact symmetry it is the
+  score tie that H3 tests. For an exact symmetry the swap rate stays at one half by design whatever
+  the method does (the streams share no episodes, and names and appearances are drawn at random per
+  pair). Each cold fit's score is kept, so a later pass asking the same question gets the same
+  answer, and a winner's cold fit starts the next pass. An undecided swap costs one cold fit (about
+  7 minutes on a main world). This replaced a seeded coin, which kept the rate at one half but chose
+  the worse-fitting naming as often as the better (tuning pair 1: 79.2% under one naming of its
+  agents, 86.6% under the other).
 - The schedule (8 untied words-only rounds, then 3 joint rounds; refits 1 and 1) is fixed by accuracy
   on the tuning pairs (decision 24) and frozen; there is no likelihood-based stopping rule. A swap's refits are 1 words-only round and 1 joint round: in a contest on both tuning pairs (the true matching as base, every swap the search would test), they rejected every clearly wrong swap (8 of 8; 2 and 2 rounds missed one, leaving it undecided and leaning wrong) in about 45% less time. Both schedules sometimes called the agents' exact symmetry with confidence, either way: the margin's standard error leaves out how much refits vary with their random draws, which is being measured to widen it.
 - **Settled swaps (proposed, `--settled 10`).** A later pass doesn't test again a swap an earlier pass rejected by more than 10 standard errors while both its slots still hold the same names: the same candidate, only other slots changed. Swaps touching a changed slot, and every undecided or kept swap, are tested again. On tuning pair 2 the second pass then tested one swap instead of five (the four skipped had been rejected at 19-34 standard errors), with the same result.

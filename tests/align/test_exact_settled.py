@@ -66,16 +66,16 @@ def test_without_settled_z_every_swap_is_tested_again(monkeypatch):
     assert sum(d["pass"] == 2 for d in dec) == sum(d["pass"] == 1 for d in dec)
 
 
-def test_an_undecided_swap_gets_the_same_answer_in_every_pass(monkeypatch):
-    """The coin picks which name the first slot holds, seeded by the pair, slots and names, not the
-    pass: asked again from the swapped side, it keeps what it chose."""
+def test_an_undecided_swap_is_settled_by_equal_footing_fits(monkeypatch):
+    """A near-tie is settled by the evidence: both namings fitted from cold, the higher held-out
+    score kept (proposal §4.3); a later pass asks the same question and gets the same answer, and
+    the winner's cold fit starts the next pass."""
     start = GridMatching((10, 11, 12), (20, 21))
+    nxt = S.swap(start, 0, 1)
     pairs = [(i, j) for i in range(5) for j in range(i + 1, 5)]
-    ms = list(dict.fromkeys([start] + [S.swap(start, i, j) for i, j in pairs]))
-    ms += [S.swap(S.swap(start, 0, 1), i, j) for i, j in pairs]
-    D = types.SimpleNamespace(matchings=lambda: list(dict.fromkeys(ms)),
-                              count_mismatch=lambda m: 0 if m == start else 1)  # fmt: skip
-    P = types.SimpleNamespace(D=D)
+    ms = list(dict.fromkeys([start] + [S.swap(m, i, j) for m in (start, nxt) for i, j in pairs]))
+    D = types.SimpleNamespace(matchings=lambda: ms, count_mismatch=lambda m: 0 if m == start else 1)
+    P = types.SimpleNamespace(D=D, select=None)
 
     class LL(tuple):
         def sum(self):
@@ -85,26 +85,31 @@ def test_an_undecided_swap_gets_the_same_answer_in_every_pass(monkeypatch):
         def sum(self):
             return 1.0
 
-    monkeypatch.setattr(S, "fit_matching", lambda P_, m, log=print, **kw: (object(),) * 3)
-    monkeypatch.setattr(
-        S, "refit", lambda P_, f, m0, m1, rt=(), rp=(), log=print, **kw: (LL((m0, m1)), N(1))
-    )
+    fitted = []
+
+    def fake_fit(P_, m, log=print, **kw):
+        fitted.append(m)
+        return object(), object(), m  # (fit, decoder, summary model): the matching rides along
 
     def margin(a, c, n, z=3.0):
         m0, m1 = a
         if m0 == m1:
             return 0.0, 0.01, False
-        diff = [
-            k
-            for k in range(5)
-            if (list(m0.things) + list(m0.places))[k] != (list(m1.things) + list(m1.places))[k]
-        ]
+        v0, v1 = list(m0.things) + list(m0.places), list(m1.things) + list(m1.places)
+        diff = [k for k in range(5) if v0[k] != v1[k]]
         return (0.0, 0.01, False) if diff == [0, 1] else (-0.5, 0.01, False)  # 0<->1 a tie
 
-    monkeypatch.setattr(S, "margin_test", margin)
-    for seed in range(8):
-        best, _, _, _, dec = S.search(P, top=64, passes=3, seed=seed, log=lambda s: None)
-        v = [d["verdict"] for d in dec if tuple(d["swap"]) == (0, 1)]
-        # pass 1 settles it one way; any later pass keeps it (no flip-flop, so the search stops)
-        assert all(x == "undecided: kept" for x in v[1:]), (seed, v)
-        assert len(v) <= 2
+    for better in (start, nxt):
+        fitted.clear()
+        monkeypatch.setattr(S, "fit_matching", fake_fit)
+        monkeypatch.setattr(
+            S, "refit", lambda P_, f, m0, m1, rt=(), rp=(), log=print, **kw: (LL((m0, m1)), N(1))
+        )
+        monkeypatch.setattr(S, "margin_test", margin)
+        monkeypatch.setattr(S, "held_out", lambda dec, g, b, _b=better: 1.0 if g == _b else 0.0)
+        best, _, _, _, dec = S.search(P, top=64, passes=3, log=lambda s: None)
+        assert best == better
+        v = [d for d in dec if tuple(d["swap"]) == (0, 1)]
+        assert v[0]["cold_tie"] == (1.0 if better == nxt else -1.0)
+        assert all(x["verdict"] == "undecided: kept" for x in v[1:])  # later passes agree
+        assert fitted.count(nxt) == 1  # the candidate fitted once, its fit reused as the next base

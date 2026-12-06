@@ -206,12 +206,25 @@ def search(
     n_slots = n_th + len(best.places)
     decisions = []
     settled = {}  # (i, j, name at i, name at j) -> rejected by this many standard errors
+    # (near-ties) each matching's cold fit's held-out score; cold fits of a near-tie's winner kept
+    # to start the next pass from (a cold fit is deterministic under exact EM)
+    cold, reuse = {}, {}
+
+    def cold_score(m, fit=None):
+        if m not in cold:
+            fm, dm, gm = fit if fit is not None else fit_matching(P, m, log=log, **kw)
+            cold[m] = held_out(dm, gm, P.select)
+            if fit is None:
+                reuse[m] = (fm, dm, gm)
+        return cold[m]
+
     f = dec = g = None
     for p in range(passes):
         swaps = [
             (i, j) for i, j in itertools.combinations(range(n_slots), 2) if swap(best, i, j) in pool
         ]
-        f, dec, g = fit_matching(P, best, log=log, **kw)
+        f, dec, g = reuse.pop(best) if best in reuse else fit_matching(P, best, log=log, **kw)
+        reuse.clear()
         if not swaps:
             break
         kept, controls = [], {}
@@ -236,17 +249,18 @@ def search(
             d, se, win = margin_test(ll_a, ll_c, n, z=margin_z)
             # a swap wins if it beats the control by more than margin_z standard errors and loses if
             # it trails by more; anything closer is undecided (where the world is ambiguous:
-            # reported for H3) and settled by a seeded coin below
+            # reported for H3) and settled by evidence below
             verdict = "keep" if win else ("undecided" if d > -margin_z * se else "reject")
+            tie = None
             if verdict == "undecided":
-                # a near-tie: the data can't choose (exact symmetries fall here), so a fair coin
-                # does, seeded from the pair, the two slots and the two names (reproducible); it
-                # picks which name the first slot holds, so the swap rate can't depend on the
-                # arbitrary order the names were listed in, and a later pass asking the same
-                # question gets the same answer instead of undoing it (decision 56)
-                lo, hi = sorted((names[i], names[j]))
-                first = np.random.default_rng([seed, i, j, lo + 1, hi + 1]).random() < 0.5
-                win = names[i] != (lo if first else hi)
+                # a near-tie: both namings fitted from cold on equal footing, the higher held-out
+                # score kept (proposal §4.3: a tie is settled by the evidence, not by numbering or
+                # a coin). For an exact symmetry the swap rate stays at one half by design (the
+                # streams share no episodes; names and appearances are drawn at random per pair);
+                # the score difference is the exact-symmetry tie that H3 tests (decision 56)
+                cand = swap(best, i, j)
+                tie = cold_score(cand) - cold_score(best, (f, dec, g))
+                win = tie > 0
                 verdict = "undecided: swapped" if win else "undecided: kept"
             decisions.append(
                 {
@@ -257,9 +271,11 @@ def search(
                     "verdict": verdict,
                     "score": float(ll_a.sum() / n.sum()),
                     "control": float(ll_c.sum() / n.sum()),
+                    "cold_tie": tie,
                 }
             )
-            log(f"pass {p + 1} swap {i}<->{j}: {d:+.4f} (SE {se:.4f}) -> {verdict}")
+            extra = f"; cold fits {tie:+.4f}" if tie is not None else ""
+            log(f"pass {p + 1} swap {i}<->{j}: {d:+.4f} (SE {se:.4f}){extra} -> {verdict}")
             if verdict == "reject" and se > 0:
                 settled[key] = -d / se
             if win:
@@ -274,5 +290,5 @@ def search(
             break
         best = new
     else:
-        f, dec, g = fit_matching(P, best, log=log, **kw)
+        f, dec, g = reuse.pop(best) if best in reuse else fit_matching(P, best, log=log, **kw)
     return best, f, dec, g, decisions
