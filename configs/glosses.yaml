@@ -6,6 +6,9 @@
 apple:
 - apple
 - apples
+ball:
+- ball
+- balls
 barn:
 - barn
 - barns
@@ -26,6 +29,9 @@ bead:
 bell:
 - bell
 - bells
+bottle:
+- bottle
+- bottles
 bread:
 - bread
 - breads
@@ -56,15 +62,33 @@ bush:
 - bushes
 - shrub
 - shrubs
+button:
+- button
+- buttons
 cairn:
 - cairn
 - cairns
+cake:
+- cake
+- cakes
+camp:
+- camp
+- camps
 cave:
 - cave
 - caves
+chapel:
+- chapel
+- chapels
 coin:
 - coin
 - coins
+cup:
+- cup
+- cups
+dairy:
+- dairies
+- dairy
 drop:
 - drop
 - droped
@@ -79,11 +103,30 @@ eat:
 - eaten
 - eating
 - eats
+egg:
+- egg
+- eggs
+- eggses
+farm:
+- farm
+- farms
+field:
+- field
+- fields
 ford:
 - crossing
 - crossings
 - ford
 - fords
+forest:
+- forest
+- forests
+- timber
+- timberland
+- timberlands
+- timbers
+- woodland
+- woodlands
 forge:
 - forge
 - forges
@@ -128,14 +171,33 @@ jar:
 key:
 - key
 - keys
+lake:
+- lake
+- lakes
 lamp:
 - lamp
 - lamps
+market:
+- groceries
+- grocery
+- market
+- markets
 meadow:
 - hayfield
 - hayfields
 - meadow
 - meadows
+medal:
+- decoration
+- decorations
+- medal
+- medallion
+- medallions
+- medals
+- palm
+- palms
+- ribbon
+- ribbons
 mill:
 - factories
 - factory
@@ -189,6 +251,9 @@ take:
 - takes
 - taking
 - took
+tavern:
+- tavern
+- taverns
 tower:
 - tower
 - towers

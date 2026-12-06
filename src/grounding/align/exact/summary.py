@@ -44,6 +44,9 @@ class SummaryFitter:
         self.G, self.fitb, self.pairs = G, fitb, pairs
         self.U = G.views.shape[1]
         self.Phi = Gauss.features(G.views, pairs)
+        if fitb[0].z is None:  # (the co-occurrence control) no language model, so no summaries
+            self.YtY, self.N, self.dz = None, 0, 0
+            return
         Zf = torch.cat([bt.z[bt.real] for bt in fitb])
         self.YtY, self.N = Zf.T @ Zf, len(Zf)
         self.dz = Zf.shape[1]

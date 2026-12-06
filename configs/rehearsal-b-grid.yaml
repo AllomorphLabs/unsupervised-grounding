@@ -1,0 +1,11 @@
+# The second rehearsal world (decision 61), grid video: built to the main worlds' size and make-up but
+# to a shape no other world has, to check the frozen exact method's cost and reading at that size
+# before registering (the first rehearsal world was used to develop the method). Used for nothing else.
+world: rehearsal-b
+episodes: 50000  # per stream
+min_len: 20
+max_len: 60
+held_out: 0.1
+recap: 0.1
+observation: grid
+seed_namespace: rehearsal-b-grid

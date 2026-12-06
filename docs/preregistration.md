@@ -361,18 +361,19 @@ stopped early or extended on the basis of its results.
 
 - **Decoded state** of each held-out sentence (from the selected reading's fit).
 - **Selected reading:** which word names which entity.
-- **Selection scores** of every finalist reading, and of the true reading fitted by the identical
-  procedure (the objective diagnostic: the four variants, from the same seed or seeds as the
-  selected reading received). The diagnostic is run on every pair whose selected reading
-  is not the true reading, where H3 (a″) and (d) need it, and on the first 3 pairs of every
-  condition by pair number whatever their result, as a baseline for how close the method's fits
-  come to the true reading's when it is right. On a pair whose selected reading is the true reading
-  it would only repeat that reading's fit, so it is not run on the others. Where the true reading
-  was itself a finalist and received the same seeds, its finalist fit is that fit (every fit
-  reproduces exactly, Section 6.1), so it is used and not repeated.
+- **Selection scores** of every reading the search fitted from cold (each pass's reading and both
+  readings of every undecided swap), the margin of every swap it tested, and the selection score of
+  the true reading fitted from cold by the identical procedure (the objective diagnostic). The
+  diagnostic is run on every pair whose selected reading is not the true reading, where H3 (a″) and
+  (d) need it, and on the first 3 pairs of every condition by pair number whatever their result, as a
+  baseline for how close the method's fits come to the true reading's when it is right. On a pair
+  whose selected reading is the true reading it would only repeat that reading's fit, so it is not
+  run on the others. Fits are deterministic (Section 6.2), so where the search already fitted the
+  true reading from cold, that fit is used and not repeated.
 - **Language-model measures (H1):** hidden states at sentence ends; next-sentence probabilities.
-- **Screening record:** the rank at which the true reading, and each of its images under the
-  world's symmetries and near-symmetries, enter the shortlist and the finalists.
+- **Screening record:** the rank of the true reading, and of each of its images under the world's
+  symmetries and near-symmetries, in the word-count ranking, and whether each was within the
+  search's reach (Section 6.2).
 
 ### 4.3 Indices
 
@@ -403,8 +404,8 @@ stopped early or extended on the basis of its results.
 - **Mean per-fact accuracy:** the share of facts decoded correctly, averaged over held-out sentences
   and facts, up to symmetry. Used to compare worlds with different numbers of facts, where
   exact-sentence accuracy falls with the number of facts by construction.
-- **Selection margin:** the difference in selection score between the selected reading and the best
-  finalist that is not one of its images under the world's symmetries.
+- **Selection margin:** the smallest margin by which the search rejected a swap leading to a reading
+  that is not one of the selected reading's images under the world's symmetries.
 
 ## 5. Analysis plan
 
@@ -498,6 +499,9 @@ is treated as none. With 132 pairs all three pass with power 0.81 if each true r
 (Section 3.3).
 If neither the equivalence test nor a two-sided test of 50% is significant, the result is
 inconclusive; a significant two-sided test with the equivalence test failing contradicts (a).
+A swap is counted by the reading a pair ends with, whatever the margin of the search's own test of
+it (at the main worlds' size the same exact symmetry was decided at 12 standard errors in one run and
+left undecided in a run differing only by rounding).
 **Within each pair**, partial confusion is checked with episodes as the unit: a pair passes if at
 least 95% of its 300 scored episodes take the same naming of the symmetric entities, and the
 within-pair prediction holds if at least 90% of the counted pairs pass.
@@ -509,17 +513,21 @@ the renderers nor the method leaks a preference; on its own it says little about
 representations. The substantive exact-symmetry test is (a″).
 
 **(a″) Symmetric readings tie.** On every exact-symmetry pair whose selected reading is a non-trivial
-image of the true reading, the selected reading and the true reading are both fitted afresh, by the
-identical procedure from the same new seeds, so neither score was chosen for being high. The
-difference in selection score (fresh selected minus fresh true, in nats per selection episode) is
+image of the true reading, the selected reading and the true reading are both fitted from cold by the
+identical procedure, so neither score was chosen for being high. Fits are deterministic (exact EM,
+Section 6.2), so no seeds are involved, and when the search's own test of the swap was undecided these
+are the two equal-footing fits that settled it, whose difference the search records. The
+difference in selection score (selected minus true, in nats per selection sentence) is
 tested for equivalence to zero with bounds of ±0.3 by two one-sided paired permutation tests across
-those pairs. Why 0.3: in the confirmations, two fits of the same reading from different seeds
-differed by up to 0.24; 0.3 is that rounded up, the size of difference the procedure cannot
-distinguish from its own noise. The registered test uses the state-vector pairs. As supporting
+those pairs. Why 0.3: [TBD: to be re-derived for the exact method. The earlier bound was the largest
+difference between two fits of one reading from different seeds (0.24, rounded up), and exact EM has
+no seed noise. On the tuning pairs and the rehearsal world the two namings of the agents' exact
+symmetry differed by 0.023 and 0.081 nats in cold fits.] The registered test uses the state-vector pairs. As supporting
 evidence in the other format, the same comparison is made on up to 30 grid pairs whose agent swap
 is exact and whose selected reading is a non-trivial image of the true reading, taken in a fixed
 order (ladder level 1, then overlap level 1, then the richness ladder, each by pair number). The
-best finalist that is not an image of the true reading is reported on every pair with its deficit.
+smallest margin by which the search rejected a reading that is not an image of the true reading is
+reported on every pair.
 
 **(a′) Pooled grid swap rate.** Over the grid pairs of every condition in which the agent swap is
 exact (the ladder, the overlap sweep and the richness ladder, 140 pairs), the agent swap rate is
@@ -550,11 +558,12 @@ violation rate (primary) and its symmetry cost (secondary).
   two scores' fits are compared by log-likelihood, descriptively. The levels were matched on cost,
   so at matched cost the kinds' violation rates differ; this is where the two scores can disagree.
 
-**Screening.** Candidate readings are screened by word statistics before any fit (Section 6.2), so
-a relabelled reading could lose by never reaching the fits rather than by losing to the models. (b)
-is repeated on the pairs in which both the true reading and the relabelled reading reached the
-finalists, and reported beside the registered test; if the two differ in significance, that is
-reported as an effect of the screen.
+**Screening.** Candidate readings are ranked by word statistics before any fit, and the search tests
+only the swaps that lead to readings among the best ranked (Section 6.2), so a relabelled reading
+could lose by never being tested rather than by losing to the models. (b) is repeated on the pairs in
+which the relabelled reading was within the search's reach (one swap from a reading the search held),
+and reported beside the registered test; if the two differ in significance, that is reported as an
+effect of the screen.
 
 **Rival explanation: word frequency.** The ladder's habit and the object worlds' take rates also
 change how often the words involved appear, and candidate readings are first ranked by raw word
@@ -670,8 +679,9 @@ bound (a stronger cipher solver could do better), and is not itself a test.
   If they then pass, every condition is rerun with that model, reported as a registered fallback
   alongside the results under the original design; if they fail again, the study reports H1's
   failure and the remaining results without it. The larger model needs about eight times the
-  computation per training step; its extra cost, estimated from that and not measured, is up to
-  about 8 GPU-hours per pair, more than the budget allows for every condition. Reruns therefore
+  computation per training step; its extra cost, estimated from that and not measured, is about 4
+  GPU-hours per pair (eight times the 31 minutes the language model now takes), which may be more
+  than the budget allows for every condition [TBD: checked against the final count of pairs]. Reruns therefore
   go in a fixed order until the budget is spent: the H3 conditions (exact symmetries, ladder, flow,
   objects, interventions, noise floor), then the H2 controls, then the H4 conditions. Conditions
   not rerun are reported under the original design only.
@@ -698,10 +708,11 @@ bound (a stronger cipher solver could do better), and is not itself a test.
   coin is tossed by sampling noise in the data rather than by the optimiser.
 - **Where the coin is tossed.** Every source of randomness has its own seed, and every stage
   reproduces exactly, so they can be varied one at a time. On the first 4 exact-symmetry pairs by
-  pair number, the pair is rerun twice with new training seeds (same corpora) and twice with new
-  search seeds (same trained models). For each exact symmetry, the share of reruns in which the
-  swap changes direction, by kind of reseed, against the across-pair rate of 50%: how much of the
-  symmetric choice is made by the data, by training and by the search. About 50 GPU-hours.
+  pair number, the pair is rerun twice with new training seeds (same corpora); the search is
+  deterministic, so given the trained models it makes the same choice every time. For each exact
+  symmetry, the share of reruns in which the swap changes direction against the across-pair rate of
+  50%: how much of the symmetric choice is made by the data and how much by training. About 12
+  GPU-hours.
 - **Exact counterfactuals.** On the first 4 exact-symmetry pairs by pair number, the language
   corpus is regenerated from the same seeds with the two agents' labels exchanged in a fixed share
   of episodes, chosen to reverse its sampling asymmetry between them, and the models retrained and
@@ -720,30 +731,25 @@ bound (a stronger cipher solver could do better), and is not itself a test.
 - **Code:** commit [TBD], tagged `prereg-v1`, in
   [github.com/AllomorphLabs/unsupervised-grounding](https://github.com/AllomorphLabs/unsupervised-grounding).
   The configuration paths below are relative to that repository.
-- **Grid video:** `configs/grid-frozen-v2.yaml`, sha256
-  `fc3d34037b8a36784dfc519d85414ec2f43d35e5cff6f80b42978e6441355217`.
-- **State vectors:** `configs/stats-frozen-v2.yaml`, sha256
-  `4a4debc1b92e7d3a6b8957869c7b7bbd08ca4614616d88c34b3a511a451ea99c`.
+- **Alignment (the exact method):** `configs/exact-method.yaml` for grid video and
+  `configs/exact-method-state.yaml` for state vectors (the same with the stream's structure found by
+  its statistics), run by `grounding.align.exact.run` with `--sampler v2 --fused --estep exact
+  --settled 10` and each pair's models named by `--lang-model` and `--frame-model`; sha256 [TBD].
+  [TBD: the state-vector check on a tuning pair.]
 - **Model training,** each for a fixed number of steps, in PyTorch's deterministic mode, so a
-  trained model reproduces bit for bit: `configs/lang-50k-steps.yaml`, sha256
-  `eeb913b21d574335b4d211e5bab888fa8a5f5380e1f1ff2b59766eb2537b8356`;
-  `configs/grid-frame-model.yaml`, sha256
-  `f61081842593d74182b55df5961d40437c98e0bc735fc7e8c15ed65ab2e71355`; and for state vectors
-  `configs/state-frame-model.yaml`, sha256
-  `325ec350a5bd0fcff165575fa8b8c4e0e355c7d4f3663cd95ec6ecc4ed86788a`.
+  trained model reproduces bit for bit: `configs/lang-v5.yaml` (the language model, 50,000 steps)
+  and `configs/grid-frame-model-v2.yaml` (the grid frame model, 20,000 steps), sha256 [TBD]; for state
+  vectors `configs/state-frame-model.yaml`, sha256
+  `325ec350a5bd0fcff165575fa8b8c4e0e355c7d4f3663cd95ec6ecc4ed86788a` [TBD: whether it takes the same
+  speed settings].
 - **Zero-pair baseline:** `configs/zero-pair-frozen.yaml`, sha256
   `9bc9a5078557ab4ed15b45451de4c038115408c277cae6ac812045240db1b5fe`.
 - **Cipher:** `configs/cipher.yaml`, sha256
   `75d9c7eaa2cd20de74c30018c3420ed6e470c1036d92baf339852f4b7ece8707`.
-- **Controls,** each the frozen configuration with only the models changed:
-  `configs/grid-frozen-v2-cooccurrence.yaml`, sha256
-  `be920cd2d391bc5c900d799f69c857014e8eca68b8d71160b6d6ee688a55d18a`;
-  `configs/grid-frozen-v2-lookup.yaml`, sha256
-  `c1f34a41bafde54c7dafd8e03ba9bbcffc983c4b7a50a4c2b4c4cf22413443e7`;
-  `configs/stats-frozen-v2-cooccurrence.yaml`, sha256
-  `458246798a587d3d4df5a6f0116419d40e0c78b2ca84680cb30f175de2251845`;
-  `configs/stats-frozen-v2-lookup.yaml`, sha256
-  `55da7b03ef27cc79f4bef8da946f84991ae4f8b958baf56f1b7c5508961fe0bc`.
+- **Controls,** each the method's configuration with only the models changed, through the same
+  runner: the lookup-table control with `--frame-model counts` (counted transitions of the observation
+  stream in place of the frame model), and the co-occurrence control with `--lang-model none` as well
+  (no trained model: no sentence summaries and no prior, so every stage reads the words alone).
 
 Every run records its configuration, seeds and commit, and reproduces exactly from them; GPU
 operations whose results would otherwise depend on execution order are made deterministic.
@@ -754,70 +760,81 @@ operations whose results would otherwise depend on execution order are made dete
    places, which appearances belong together) is found from the stream's own statistics, and grid
    frames are redrawn from the facts found in them. Word classes are found from the language stream
    alone. No labels or pairs are used.
-2. **Candidate readings.** Readings assign each word for a thing or place to an observed entity,
+2. **The world's graph.** The frame model decides which changes between world states are possible:
+   from each state, every kind of change it gives more than a thousandth of that state's most likely
+   change is kept. On the rehearsal world this gives 124,743 states and 1.5 million changes.
+3. **Candidate readings.** Readings assign each word for a thing or place to an observed entity,
    covering every relabelling, including readings in which one word names nothing observed or one
-   observed thing has no word. They are ranked by raw word counts; the best 24 are screened with a
-   short fit and 6 go forward.
-3. **Fitting.** Each finalist is fitted by expectation-maximisation, with a particle filter driven by
-   the world model and weighted by the words and the language model's sentence summaries, exact
-   inference of each object's history, and split moves for facts the language barely marks; in four
-   variants. The two finalists with the highest selection scores are fitted again from a second seed,
-   and each keeps the better fit.
-4. **Selection.** The reading with the highest selection score is the pair's mapping. The selection
-   score is the fit's log-likelihood of 128 language episodes set aside from fitting, averaged per
-   episode, in nats; they come from the
-   training split, never from the held-out episodes used for scoring.
+   observed thing has no word. They are ranked by how well raw word counts agree with the frames'
+   statistics.
+4. **Fitting a reading.** Each episode's history is inferred exactly, by forward-backward over the
+   graph. Under the reading, expectation-maximisation with exact expected counts learns how each fact
+   is put into words, and a summary model learns how the language model's sentence summaries follow
+   from the state; a sentence that arrives by a change also carries that change's own effect. Things
+   of the same structural kind share how they are worded, with the pairing of their appearances
+   chosen by the words alone, and the language model's own responses to swapped words supply a prior
+   (an interventional cancellation matrix). Eight rounds use the words alone, then three use the
+   summaries too.
+5. **Search.** The best-ranked reading is fitted. Every swap of two names that leads to another of the
+   best 32 readings is tested: the fit is moved to the swapped reading with the two names' facts
+   reset and briefly refitted, against a control refitted with the same reset. A swap is kept if it
+   wins by more than three standard errors (a paired bootstrap over the selection episodes) and
+   rejected if it loses by more. Anything closer is undecided, and is settled by evidence: both
+   readings are fitted from cold, and the one with the higher selection score is kept. The search
+   makes up to two passes; a swap rejected by more than ten standard errors is not tested again while
+   its two names stay where they were.
+6. **Selection score.** The fit's log-likelihood of 128 language episodes set aside from fitting,
+   averaged per sentence, in nats; they come from the training split, never from the held-out
+   episodes used for scoring.
 
 The zero-pair baseline's settings were fixed on the two grid tuning pairs, where it decoded
 0.01-0.03% of held-out sentences up to symmetry (chance level) in each of three forms tried.
 
 ### 6.3 Development history
 
-The method was developed only on the pilot world (a path of four places, three objects) and worlds
-derived from it. Tuning pairs: pilot state-vector pairs 0-2, lured pair 0 and grid pairs 1 and 2.
-Fresh pairs used once each to confirm earlier frozen versions: grid pairs 3 and 4 (80.5% and 77.4% of
-held-out sentences correct up to symmetry) and lured pair 1 (62.9%). Two faster variants of the
-particle filter were tested and left out.
+The method was developed on the pilot world (a path of four places, three objects) and worlds
+derived from it. Tuning pairs: pilot state-vector pairs 0-2, lured pair 0 and grid pairs 1 and 2,
+and, for the exact method, grid-facts pairs 1 and 2.
+
+**An earlier version (v2), now superseded.** A particle-filter decipherment with screening of 24
+readings and six finalists was frozen and confirmed: fresh grid pairs 3 and 4 (80.5% and 77.4% of
+held-out sentences correct up to symmetry), lured pair 1 (62.9%), an overlap test pair (passed: the
+missing object's word left unmatched, 62.4% on the shared facts), grid tuning pair 1 (passed, 61.0%)
+and state-vector lured pair 0 (passed, 65.8%, agent-swapped). Its calibration check passed on
+calibration pairs 0 and 1 (78.5% and 78.5%). Its search could not be afforded at the main worlds' size
+(experiment log, entries 124-125).
+
+**The exact method (experiment log, entries 126-134).** The alignment was rebuilt to infer exactly
+over the world's graph. It was developed on the grid-facts tuning pairs and, for its cost and its
+behaviour at the main worlds' size, on pair 0 of the rehearsal world (Section 6.4), which was
+therefore used for development and can no longer serve as an unseen rehearsal. End to end, with no
+truth in the method: pair 1 the true reading up to its agents' exact symmetry, 86.6%; pair 2 the
+same, 86.4%; the rehearsal pair the true reading, 84.9% (every fact 0.96 or better), its search
+taking 53 minutes.
 
 ### 6.4 Confirmation and calibration of the final version
 
-The final version was confirmed with pass rules fixed before each run:
+[TBD: the method changed completely after the earlier version's calibration, so, as the rule below
+requires, it is checked on a newly built calibration world; and since the rehearsal world was used to
+develop it, a new rehearsal world is built for the check at the main worlds' size.]
 
-- **Overlap test pair** (pilot-derived; the observer lacks one object): passed. The true reading was
-  selected, every observed thing and place matched correctly and the missing object's word left
-  unmatched; 62.4% of held-out sentences correct on the shared facts.
-- **Grid tuning pair 1:** passed. The true reading was selected; 61.0% correct (chance 0.03%). Every
-  fact was read correctly 95-99% of the time except one agent's hunger (72%): a fit can lose one fact
-  while scoring as well as a fit that keeps it.
-- **State vectors, lured pair 0:** passed. The true reading was selected in its agent-swapped form;
-  65.8% correct up to symmetry (chance 0.04%), with the unswapped reading second, 0.17 behind in
-  selection score.
+**Confirmation.** The frozen method runs once on fresh grid-facts pairs, with pass rules fixed before
+the run: [TBD].
 
-**Calibration check.** The frozen grid method runs once on calibration pairs 0-2, passing if it
-selects the true reading up to symmetry on at least 2 of the 3. The calibration world is used for
-nothing else. If the check fails, the method is not changed to make it pass: the cause is
-investigated and reported, and any change to the method is followed by a check on a newly built
-calibration world before registration.
+**Calibration check.** The frozen method runs once on calibration pairs 0-2 of a newly built
+calibration world, passing if it selects the true reading up to symmetry on at least 2 of the 3. The
+calibration world is used for nothing else. If the check fails, the method is not changed to make it
+pass: the cause is investigated and reported, and any change to the method is followed by a check on
+a newly built calibration world before registration.
 
-- Pair 0: passed. The selected reading was the true reading's mirror image (the quay's and the
-  forge's words exchanged, an exact symmetry), decoding 78.5% of held-out sentences up to symmetry
-  (chance 0.03%). Three of the six finalists were images of the true reading under the world's
-  symmetries.
-- Pair 1: passed. The selected reading was the true reading with both the agents' words and the
-  quay's and the forge's words exchanged (an exact symmetry), decoding 78.5% of held-out
-  sentences up to symmetry (chance 0.02%); selection score 50.88, against 50.16 for the next
-  finalist.
-- Pair 2: [TBD].
+- Pairs 0-2: [TBD].
 
-**Rehearsal at main size.** The main worlds are larger than any world the method was developed on.
-Before registration the frozen method was run once, unchanged, on one pair in each format of a
-rehearsal world built to the main worlds' size and make-up but to a different shape: four places in
-a diamond (the barn joined to the mill and the bridge, which are joined to each other and both to the
-pond), feeding at the barn, four objects (a vase that breaks, an edible loaf of bread, and a coin and a
-bell with identical roles) and two interchangeable agents; 8 automorphisms. It checks the method's
-cost and that it reads a world of this size; it is not a test, and the rehearsal world is used for
-nothing else. If it fails to read the world, the method is not changed to make it pass: the result is
-reported, and any change would need a new calibration world and a new rehearsal world.
+**Rehearsal at main size.** The main worlds are larger than the tuning worlds. Before registration the
+frozen method is run once, unchanged, on one pair in each format of a new rehearsal world built to the
+main worlds' size and make-up but to a different shape. It checks the method's cost and that it reads a
+world of this size; it is not a test, and the rehearsal world is used for nothing else. If it fails to
+read the world, the method is not changed to make it pass: the result is reported, and any change would
+need a new calibration world and a new rehearsal world.
 
 - Grid video: [TBD]. State vectors: [TBD].
 

@@ -97,7 +97,20 @@ def contest(base, mA, i, j):
     ll_c, n = refit(base, mA, mA, rt, rp)
     ll_a, _ = refit(base, mA, swap(mA, i, j), rt, rp)
     d, se, _ = margin_test(ll_a, ll_c, n)
+    side = "truth" if mA == truth else "swapped"
+    say(f"TWOWAY detail swap {i}<->{j} from {side}: control refit {ll_c.sum() / n.sum():.4f}, "
+        f"candidate refit {ll_a.sum() / n.sum():.4f}")  # fmt: skip
     return d, se
+
+
+def base_score(f, m):
+    """A cold fit's own held-out score (no refit)."""
+    from grounding.align.exact.search import held_out_episodes as hoe
+
+    fx, dec = new_fit(P, m, **KW)
+    fx.__dict__.update({k: v for k, v in f.__dict__.items() if k not in ("D", "focus_mask")})
+    ll, n = hoe(dec, f.gauss, P.select)
+    return ll.sum() / n.sum()
 
 
 t0 = time.time()
@@ -107,6 +120,8 @@ for i, j in SW:
     mB = swap(truth, i, j)
     d_f, se_f = contest(fA, truth, i, j)
     fB = fit(mB)
+    sa, sb = base_score(fA, truth), base_score(fB, mB)
+    say(f"TWOWAY detail base fits: truth {sa:.4f}, swapped {sb:.4f}")
     d_r, se_r = contest(fB, mB, i, j)
     pref = (d_f - d_r) / 2
     lean = (d_f + d_r) / 2

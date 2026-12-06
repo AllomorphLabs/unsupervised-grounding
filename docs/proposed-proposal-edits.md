@@ -451,3 +451,32 @@ to [proposal.md](proposal.md): §4.3's first bullet and §7's exact-symmetry bul
 - *§7, H3 exact symmetries:* unchanged; add that the score tie is read from those two fits.
 
 The Word version would need the same changes.
+
+## 21. The proposal and the pre-registration describe the exact method
+
+**Applied (6 December)**, authorised by Shane.
+
+**Evidence:** experiment log, entries 126-134. The particle-filter decipherment frozen as v2 could not
+search a main-sized world, and was replaced by exact inference over the world's graph, with exact EM,
+an event-aware summary, swap tests by refits with a margin, and near-ties settled by equal-footing fits
+(edit 20). End to end it finds the true reading up to symmetry on both tuning pairs and on the
+rehearsal world, whose search takes 53 minutes.
+
+**Changes made:**
+- *Proposal §5.4* describes the exact method (the world's graph from the world model, candidate
+  readings, exact fitting, the search, selection); *§5.5* fixes the tie bound in the pre-registration,
+  since fits are deterministic and seeds no longer set it; *§5.6* says the method was also developed on
+  one rehearsal world at the main worlds' size, so a new calibration world and a new rehearsal world
+  check it; *§8* adds the exact method's results and replaces the two-seed lesson; the compute row
+  gives the measured cost (about 1.4 GPU-hours per main-size grid pair; 200-500 GPU-hours in all).
+- *Pre-registration:* §5.3 counts a swap by the reading a pair ends with, reads (a″)'s tie from
+  deterministic equal-footing fits (its ±0.3 bound to be re-derived), and redefines the screen for the
+  search; §4.2-4.3 and §5.7 drop finalists and search seeds; §5.6's fallback cost is re-estimated; §6
+  is rewritten for the exact method, with the earlier version's confirmations kept as history and new
+  calibration and rehearsal worlds marked [TBD].
+
+**Still open, before registration:** the exact method on state vectors (never run), the controls'
+configurations for it, the tie bound's justification, fresh-pair confirmation, the new calibration
+and rehearsal worlds, and the configs' hashes once frozen.
+
+The Word version of the proposal would need the same changes as §5.4-5.6, §8 and the compute row.

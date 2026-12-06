@@ -20,7 +20,7 @@ inverse prior.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from grounding.align.exact.fit import ExactFit
 from grounding.align.exact.tying import kind_tie
@@ -72,6 +72,12 @@ def run(
     """Run ``stages`` on ``fit`` (already cold-started or loaded); returns the final summary model.
     ``after_round(stage, it, g)``: called after every round (scoring, saving)."""
     g = getattr(fit, "gauss", None)
+    if fitb and fitb[0].z is None:
+        # (the co-occurrence control) no language model: no summaries, so every stage reads the
+        # words alone, and with no language model there is no interventional prior
+        stages = tuple(
+            replace(st, summary=False, event=False, inverse=False, kappa_dir=False) for st in stages
+        )
     for si, st in enumerate(stages):
         ef = ExactFit(
             D,

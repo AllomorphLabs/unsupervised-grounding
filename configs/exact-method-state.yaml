@@ -1,0 +1,50 @@
+# THE EXACT METHOD'S CONFIG FOR STATE VECTORS: configs/exact-method.yaml with the observation stream's
+# structure found by its statistics alone (structure: statistics), as state vectors require; every other
+# setting identical. Each pair's models are named with --lang-model / --frame-model.
+lang_model: lang-v4
+frame_model: obs-v2
+train_episodes: 256
+select_episodes: 128
+score_episodes: 300
+batch: 64
+max_sentences: 100
+sentence_tokens: 0  # every position: the longest sentence (7 on every world so far; decision 55)
+particles: 32
+candidates: 4
+iterations: 16
+own_prior: 20.0
+smooth: 0.01
+summary_power: 0.5
+summary_features: linear
+emission: sentence
+summary_from: 5
+freeze_mixture: 8
+update_paths: 8
+shortlist: 6
+screen: 24
+screen_episodes: 128
+screen_iterations: 4
+word_kinds: classes
+grid_units: split
+valid_only: true
+split_at: 12
+split_weakest: 4
+split_rounds: 2
+split_together: true
+split_orders: 3
+recent_change: true
+exact_objects: true
+exact_objects_kappa: 0.1
+fit_variants:
+  - {}
+  - {edit_proposals: true, edit_things: movers}
+  - {exact_objects_from: 16, iterations: 19}
+  - {edit_proposals: true, edit_things: movers, exact_objects_from: 16, iterations: 19}
+spare_words: true
+fork_variants: true
+deterministic: true
+reseed_top: 2
+split_views: 50000
+split_flash: true
+split_tolerance: 3.0e-5
+structure: statistics  # state vectors: places and things found from which values change together

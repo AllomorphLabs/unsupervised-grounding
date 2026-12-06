@@ -23,7 +23,14 @@ from dataclasses import dataclass
 import numpy as np
 import torch
 
-from grounding.align.decipher import GridMatching, make_batches, make_fit, sample, standardise
+from grounding.align.decipher import (
+    NO_LM,
+    GridMatching,
+    make_batches,
+    make_fit,
+    sample,
+    standardise,
+)
 from grounding.align.exact.cancel import cancellation_matrix
 from grounding.align.exact.decode import Decoder
 from grounding.align.exact.graph import build_graph
@@ -50,7 +57,7 @@ class Pair:
     fitb: list
     score: list
     select: list
-    inverse: InversePrior
+    inverse: InversePrior | None
     pairs: torch.Tensor
 
 
@@ -63,14 +70,15 @@ def prepare(
     dev, cfg = D.dev, D.cfg
     data = D.pair / "data"
     eps = sample(D.lang, read_record(data).seed, cfg)
-    lm = load_model(D.pair / "models" / cfg.lang_model, dev)
+    # (the co-occurrence control) lang_model "none": no language model, so no summaries and no prior
+    lm = None if cfg.lang_model == NO_LM else load_model(D.pair / "models" / cfg.lang_model, dev)
     fitb = make_batches(D.lang, eps["fit"], cfg, lm, dev)
     mu, sd = standardise(fitb)
     score = make_batches(D.lang, eps["score"], cfg, lm, dev)
     standardise(score, mu, sd)
     select = make_batches(D.lang, eps["select"], cfg, lm, dev)
     standardise(select, mu, sd)
-    if cancel is None:
+    if cancel is None and lm is not None:
         cancel = cancellation_matrix(D.lang, lm.eval(), dev=dev, **(cancel_args or {}))
     del lm
     G = build_graph(D, load_obs(data), tau=tau, support_cache=support_cache, log=log)
@@ -80,7 +88,7 @@ def prepare(
         fitb,
         score,
         select,
-        InversePrior(cancel, G, dev),
+        InversePrior(cancel, G, dev) if cancel is not None else None,
         torch.triu_indices(D.U, D.U, 1, device=dev),
     )
 

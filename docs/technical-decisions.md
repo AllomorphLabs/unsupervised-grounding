@@ -66,6 +66,7 @@ Status is **Decided** (code follows it), **Proposed** (current plan, not yet con
 | 58 | A sentence arriving by a change reads that change's own effect on the summary | Proposed |
 | 59 | Exact EM: the word tables and event effects from expected sums, not sampled histories | Proposed |
 | 60 | Training speed-ups: compiled, graphed, packed summary decoder; the frame model alongside | Proposed |
+| 61 | A new calibration world and a new rehearsal world; the exact method's controls and state vectors | Proposed |
 
 ## 1. Python 3.15, PyTorch, uv
 
@@ -681,3 +682,30 @@ The same models, schedules and settings (50,000 steps, batches of 32, 16 sentenc
 - **Language model, further** (`configs/lang-v5.yaml`): the summary's decoder run only on each sentence end's real next tokens, packed, not on padding past the episode's end (about a tenth of its work; the same loss in float64, gradients to 5e-16, and identical on the GPU in bfloat16), and the whole planned loss compiled: 52.6 to 45.6 ms a step in the short benchmark.
 - **Considered and dropped:** the frame model trained alongside the language model rather than after it (the language model keeps the GPU busy: about a minute saved a pair).
 - PyTorch's deterministic mode (decision 46) costs nothing measurable here, so it stays.
+
+## 61. A new calibration world and a new rehearsal world; the exact method's controls and state vectors
+
+The exact method replaced the earlier one after the first calibration world had been used to check it,
+and the first rehearsal world (`rehearsal-grid-facts`) was used to develop the exact method at the main
+worlds' size. The rules (proposal §5.6; pre-registration §6.4) call for a newly built calibration world
+after a change of method, and for a rehearsal world used for nothing else; so both are built new, to
+shapes no other world has, and used only after the method is frozen.
+
+- **`calibration-b`** (`configs/calibration-b-grid.yaml`, pairs 0-2): five places, a path with a branch
+  (the forest and the lake both joined to the camp, then the field and the farm); feeding at the farm;
+  a bottle that breaks, an egg that can be eaten, a ball; two agents. Four automorphisms (the agent
+  swap and the forest-lake mirror), computed by `grounding.sim.symmetry`.
+- **`rehearsal-b`** (`configs/rehearsal-b-grid.yaml`, `configs/rehearsal-b-state.yaml`): the main
+  worlds' size and make-up, as a triangle with a tail (the dairy joined to the market; the market, the
+  chapel and the tavern joined to each other); feeding at the dairy; a cup that breaks, a cake that can
+  be eaten, a button and a medal with identical roles; two agents. Eight automorphisms (the agent
+  swap, the chapel-tavern mirror, the button-medal swap).
+- Their names are in `configs/concepts.yaml` with WordNet senses, so the vocabulary check covers them;
+  every symmetry of both worlds survives both renderers (`tests/render/test_ring_renderer_checks.py`).
+- **Controls:** the exact method's own config with only the models changed, through the runner's
+  flags: the lookup-table control with `--frame-model counts` (the changes seen between consecutive
+  frames, with their counted frequencies, in place of the frame model's), and the co-occurrence
+  control with `--lang-model none` as well (no language model: no summaries and no prior, so every
+  stage reads the words alone). Both run end to end (`tests/align/test_exact_controls.py`).
+- **State vectors:** `configs/exact-method-state.yaml`, the method's config with the stream's
+  structure found by its statistics (`structure: statistics`), as state vectors require.
