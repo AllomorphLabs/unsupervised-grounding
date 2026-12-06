@@ -1,0 +1,17 @@
+# A MAIN CONDITION (pre-registration §2.3-2.4): H4: two-sided objects: the language lacks the bead, the observer the pin.
+# Pair k's seed is derived from this name and k (seed_namespace). Registered in grounding.runs.conditions.
+world: ring
+episodes: 50000
+min_len: 20
+max_len: 60
+held_out: 0.1
+recap: 0.1
+observation: grid
+world_args:
+  drop:
+  - bead
+obs_world: ring
+obs_world_args:
+  drop:
+  - pin
+seed_namespace: overlap-3

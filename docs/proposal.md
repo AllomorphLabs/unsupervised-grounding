@@ -417,9 +417,9 @@ about H3.
 ### 5.6 Freezing the method
 
 The alignment method and its settings were developed on the pilot world and worlds derived from it,
-and, for its cost and behaviour at the main worlds' size, on one rehearsal world built to that size,
-which was therefore not used as an unseen check. It is checked on a newly built calibration world and
-on a new rehearsal world, and frozen before any main condition runs. Every run records
+and, for its cost and behaviour at the main worlds' size, on a spent pair of one rehearsal world built
+to that size. It is checked on a newly built calibration world and on a new rehearsal world, and
+frozen before any main condition runs. Every run records
 its configuration, seeds and code commit and reproduces exactly from them, on the same kind of GPU
 and software: the corpora, the trained models (training runs in a deterministic mode), the search
 and the scores. GPU arithmetic that would otherwise vary between runs is made deterministic. A test

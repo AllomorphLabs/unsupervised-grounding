@@ -1,0 +1,131 @@
+"""One pair, end to end, with the exact method: the corpora, (for grid video) the frames redrawn
+from their facts, both models trained, the alignment searched and scored. Each step is skipped if
+its output already exists, so an interrupted pair resumes where it stopped; each step's time is
+written to the pair's ``pipeline.json``.
+
+    uv run python -m grounding.runs.pair configs/rehearsal-b-grid.yaml --pairs 0
+    uv run python -m grounding.runs.pair configs/<condition>.yaml --pairs 0-9 --control lookup
+
+Pair ``k`` of a config named ``<condition>`` is written to ``runs/<condition>/pair-<k>/`` (seed as
+``grounding.data.make``). For grid video the drawn corpus goes to ``runs/<condition>-drawn/`` and
+the pair itself holds the frames redrawn from their facts (technical decision 29), which the frame
+model is trained on and the method reads. The method's settings: ``configs/exact-method.yaml``
+(``-state.yaml`` for state vectors), run with sampler v2, the fused kernels, exact EM and settled
+swaps (technical decisions 56-61). A control changes only the models (decision 61): ``lookup``
+puts counted transitions in place of the frame model, ``cooccurrence`` also drops the language
+model.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from dataclasses import replace
+from pathlib import Path
+
+from grounding.align.decipher import COUNTS, NO_LM, DecipherConfig
+from grounding.align.exact.run import ExactSettings, run_exact
+from grounding.analysis.score import score_decipher
+from grounding.data.config import CorpusConfig
+from grounding.data.corpus import generate_pair
+from grounding.data.facts import make_facts_pair
+from grounding.data.make import parse_pairs
+from grounding.models.train import ModelsConfig, train
+
+CONFIGS = Path(__file__).resolve().parents[3] / "configs"
+METHOD = {"grid": CONFIGS / "exact-method.yaml", "state": CONFIGS / "exact-method-state.yaml"}
+LANG = CONFIGS / "lang-v5.yaml"
+FRAMES = {"grid": CONFIGS / "grid-frame-model-v2.yaml", "state": CONFIGS / "state-frame-model.yaml"}
+LANG_NAME, FRAME_NAME = "lang", "obs"
+SETTINGS = ExactSettings(sampler="v2", fused=True, estep="exact", cache=False, settled_z=10.0)
+
+
+def _step(log: dict, name: str, path: Path, fn) -> None:
+    """Run ``fn`` unless ``path`` already exists; record its time."""
+    if path.exists() and (not path.is_dir() or any(path.iterdir())):
+        log.setdefault("skipped", []).append(name)
+        return
+    t0 = time.time()
+    fn()
+    log[name] = round(time.time() - t0, 1)
+
+
+def _load(x, cls):
+    """A config given as a file or already built."""
+    return cls.from_yaml(Path(x)) if isinstance(x, (str, Path)) else x
+
+
+def run_pair(
+    corpus_config,
+    k: int,
+    runs: Path = Path("runs"),
+    control: str | None = None,
+    device: str = "cuda",
+    method=None,
+    lang=LANG,
+    frames=None,
+    settings: ExactSettings = SETTINGS,
+    condition: str | None = None,
+    say=print,
+) -> dict:
+    """Pair ``k`` of ``corpus_config`` (a file, or a ``CorpusConfig`` with ``condition`` named)
+    end to end; returns the step times and the score. ``method``, ``lang`` and ``frames``: files
+    or built configs (the defaults are the method's)."""
+    cfg = _load(corpus_config, CorpusConfig)
+    condition = condition or Path(corpus_config).stem
+    fmt = "grid" if cfg.observation == "grid" else "state"
+    pair = Path(runs) / condition / f"pair-{k:03d}"
+    times: dict = {}
+
+    def data():
+        if fmt == "grid":
+            drawn = Path(runs) / f"{condition}-drawn" / f"pair-{k:03d}"
+            if not (drawn / "data" / "obs.npz").exists():
+                generate_pair(cfg, cfg.pair_root(k), drawn / "data")
+            make_facts_pair(drawn, pair)
+        else:
+            generate_pair(cfg, cfg.pair_root(k), pair / "data")
+
+    _step(times, "data", pair / "data" / "obs.npz", data)
+    if control != "cooccurrence":
+        _step(times, "train language model", pair / "models" / LANG_NAME / "model.pt",
+              lambda: train(pair, "lang", _load(lang, ModelsConfig), device,
+                            out=pair / "models" / LANG_NAME))  # fmt: skip
+    if control is None:
+        _step(times, "train frame model", pair / "models" / FRAME_NAME / "model.pt",
+              lambda: train(pair, "obs", _load(frames or FRAMES[fmt], ModelsConfig), device,
+                            out=pair / "models" / FRAME_NAME))  # fmt: skip
+    dcfg = _load(method or METHOD[fmt], DecipherConfig)
+    dcfg = replace(
+        dcfg,
+        lang_model=NO_LM if control == "cooccurrence" else LANG_NAME,
+        frame_model=COUNTS if control in ("lookup", "cooccurrence") else FRAME_NAME,
+    )
+    name = "exact" if control is None else f"exact-{control}"
+    _step(times, "align", pair / "align" / name / "summary.json",
+          lambda: run_exact(pair, dcfg, name, settings, device,
+                            log=lambda s: say(f"[{pair.name}] {s}")))  # fmt: skip
+    report = score_decipher(pair, name)
+    result = report["result"]
+    out = {"pair": str(pair), "control": control, "times": times,
+           "modulo_symmetry": result["modulo_symmetry"], "exact": result["exact"]}  # fmt: skip
+    (pair / f"pipeline-{name}.json").write_text(json.dumps(out, indent=2), encoding="utf-8")
+    say(f"PAIR {pair}: {result['modulo_symmetry']:.4f} up to symmetry; times {times}")
+    return out
+
+
+def main(argv=None) -> None:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    p.add_argument("config", type=Path, help="the condition's corpus config")
+    p.add_argument("--pairs", default="0", help="a pair number or an inclusive range, e.g. 0-9")
+    p.add_argument("--runs", type=Path, default=Path("runs"))
+    p.add_argument("--control", choices=("lookup", "cooccurrence"), default=None)
+    p.add_argument("--device", default="cuda")
+    a = p.parse_args(argv)
+    for k in parse_pairs(a.pairs):
+        run_pair(a.config, k, a.runs, a.control, a.device)
+
+
+if __name__ == "__main__":
+    main()

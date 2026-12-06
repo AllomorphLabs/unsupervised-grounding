@@ -1,21 +1,20 @@
 {
  "align": {
-  "t": {
-   "finalist-0.npz": "735f491544b8198e08f640798b3d1251ad29d3cab4ab49a3def929d02e874cb3",
-   "finalist-1.npz": "5447b59db5e5e089131490b465220f613ce9ce959bd54a5123601012fef085b1",
-   "summary": "4f0401d88578b3d5904f83ee857747bc93030fcc5cd65dc5ce4c8f3026001348"
+  "exact": {
+   "finalist-0.npz": "c98665d72aa0c5bdd0201ffc31c4248ff92e05e87ad07925377830ed70abb6e6",
+   "summary": "db6b00fc5f8452a95cfbd68f778c65aa75f633cd5cfe40f4b4eaa11df3a6c661"
   }
  },
  "data": {
   "lang.npz": "307b9cf33b3e26eb95bf5212c143629993c63b059695cce8744a580c98825da9",
   "lang_tokens.json": "dd030aadeb9a3e7275d9ccf3e516f9743d2e854d1fcc9f00b5bb24046623e94a",
-  "obs.npz": "045589314016bf6e3de8f9912da855a1acd0b19adf3880943371274384c16975"
+  "obs.npz": "0555c14677086a40ff81cba27675f249c5cac7a83ba62415c152ae88387a6735"
  },
  "models": {
-  "lang-ps": "c9f794692e65cc3abc0d8e471b45783d175bff16e0dee8b35518e79131b5cbb4",
-  "obs-joint": "32f905dcd943abcadc1b795ec3ddd9155aee84cfaebe0f0741768c7275bd5a48"
+  "lang": "35358f4a0686ab4e08d792fced66d55c277cf561e859bb06e24084e95c00d1e3",
+  "obs": "10be139cf2eb6d7bdd49b1b9e98294d2c709bbb8aa204a976c5dbd8268c255bc"
  },
  "scores": {
-  "score-t.json": "50edfc3cab399d217382c62007aac3b96c0b460966e245c2354abd0c33421b0d"
+  "score-exact.json": "1ae6e3f37e7dcb3027057de4c82f20e139a4c30602b48f65821a0e85f2ed3c4e"
  }
 }

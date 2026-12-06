@@ -1,0 +1,12 @@
+# A MAIN CONDITION (pre-registration §2.3-2.4): H2; H3 (b): leaving the meadow both prefer the ford, leaving the tower the well, weight 3/2.
+# Pair k's seed is derived from this name and k (seed_namespace). Registered in grounding.runs.conditions.
+world: ring
+episodes: 50000
+min_len: 20
+max_len: 60
+held_out: 0.1
+recap: 0.1
+observation: grid
+world_args:
+  mirror_flow: 3/2
+seed_namespace: flow-2

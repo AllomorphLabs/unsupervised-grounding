@@ -199,12 +199,10 @@ the 10% threshold.
   independent episodes, with every token replaced through a random one-to-one substitution.
 - *Co-occurrence alignment:* the frozen method with the world model replaced by counted transitions
   of the observation stream and the language model removed, so raw words are matched against raw
-  frame statistics, with no trained model (`configs/grid-frozen-v2-cooccurrence.yaml`,
-  `configs/stats-frozen-v2-cooccurrence.yaml`). With no sentence summaries, the split moves do not
-  run.
+  frame statistics, with no trained model (`grounding.runs.pair --control cooccurrence`). With no
+  sentence summaries, every stage reads the words alone.
 - *Lookup-table world model:* the frozen method with the world model replaced by counted transitions
-  of the observation stream, the language model kept (`configs/grid-frozen-v2-lookup.yaml`,
-  `configs/stats-frozen-v2-lookup.yaml`).
+  of the observation stream, the language model kept (`grounding.runs.pair --control lookup`).
 - *Symmetry-free world:* the noise-floor world. *Identical worlds:* overlap level 1.
 
 **Richness ladder** (for H4's richness clause). Three identical-world conditions that differ only in
@@ -806,8 +804,9 @@ calibration pairs 0 and 1 (78.5% and 78.5%). Its search could not be afforded at
 
 **The exact method (experiment log, entries 126-134).** The alignment was rebuilt to infer exactly
 over the world's graph. It was developed on the grid-facts tuning pairs and, for its cost and its
-behaviour at the main worlds' size, on pair 0 of the rehearsal world (Section 6.4), which was
-therefore used for development and can no longer serve as an unseen rehearsal. End to end, with no
+behaviour at the main worlds' size, on pair 0 of the rehearsal world, which had been declared spent
+when first used (technical decision 44; the frozen run was reserved for its fresh pair 1, which has
+not been aligned). End to end, with no
 truth in the method: pair 1 the true reading up to its agents' exact symmetry, 86.6%; pair 2 the
 same, 86.4%; the rehearsal pair the true reading, 84.9% (every fact 0.96 or better), its search
 taking 53 minutes.
@@ -815,8 +814,9 @@ taking 53 minutes.
 ### 6.4 Confirmation and calibration of the final version
 
 [TBD: the method changed completely after the earlier version's calibration, so, as the rule below
-requires, it is checked on a newly built calibration world; and since the rehearsal world was used to
-develop it, a new rehearsal world is built for the check at the main worlds' size.]
+requires, it is checked on a newly built calibration world. For the check at the main worlds' size a
+new rehearsal world is also built, a stronger check than a fresh pair of the first rehearsal world,
+whose pair 0 the exact method was developed on; the first world's reserved pair 1 stays unused.]
 
 **Confirmation.** The frozen method runs once on fresh grid-facts pairs, with pass rules fixed before
 the run: [TBD].
