@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import torch
 
-from grounding.align.decipher import Gauss
+from grounding.align.decipher import Gauss, _index_add
 from grounding.align.exact.graph import WorldGraph
 
 
@@ -57,6 +57,8 @@ class Decoder:
         # switching facts as a short list (index 2U: none)
         self._evf = None
         self.kappa_vec = None
+        # (exact EM, fused) the expected sums from the kernels (False: in PyTorch, for checks)
+        self.fused_sums = True
         self.resid = None  # (per-direction weights) residual sums, accumulated during an E-step
 
     def set_summary(self, g: Gauss | None, Phi: torch.Tensor | None = None):
@@ -135,6 +137,8 @@ class Decoder:
         TW_ = ((1 - q) * Tval)[:, None]
         QN_ = qn[:, None]
         QD_ = qn[dst][:, None]
+        # (per-direction weights) a constant of the decode, made once
+        mkv = 0.5 * (MA * MA * KV).sum(1) if (MA is not None and KV is not None) else None
         for e0 in range(0, Be, self.chunk):
             sl = slice(e0, min(Be, e0 + self.chunk))
             real = bt.real[:, sl]
@@ -172,7 +176,14 @@ class Decoder:
                     S = None  # words only: no summary term (adding zeros changes nothing)
                 return Est, Emv, Esty, S
 
-            def small(t):  # (fused) the node-sized parts of a sentence's evidence
+            small_memo = {}  # (fused) each sentence's small parts, made once per batch of episodes
+
+            def small(t):  # the forward pass, the backward pass and the sums all read them
+                if t not in small_memo:  # noqa: B023
+                    small_memo[t] = small_make(t)  # noqa: B023
+                return small_memo[t]  # noqa: B023
+
+            def small_make(t):  # (fused) the node-sized parts of a sentence's evidence
                 Pst, Pmv = WV[0][t], WV[1][t]  # noqa: B023
                 Est = fs @ Pst[:, :U].T
                 Amv = fs @ Pmv[:, :U].T
@@ -180,7 +191,7 @@ class Decoder:
                 if MA is not None:
                     ZA = bt.z[t, sl] @ g.A  # noqa: B023
                     if KV is not None:
-                        lz = (ZA * KV) @ MA.T - 0.5 * (MA * MA * KV).sum(1)[None]
+                        lz = (ZA * KV) @ MA.T - mkv[None]
                     else:
                         lz = kappa * (
                             ZA @ MA.T - mq[None] - 0.5 * (ZA * ZA).sum(1, keepdim=True) + g.norm
@@ -194,8 +205,11 @@ class Decoder:
             def evid(t):  # every state's and change's evidence at sentence t, either path
                 if fused:
                     Est, Amv, Pc, S_, evt = small(t)
-                    Emv = self._emv_flips(Amv, Pc, s0, s1, evt)
-                    return Est, Emv, torch.where(self.self_loop[:, None], Est[src], Emv), S_
+                    Emv0 = self._emv_flips(Amv, Pc, s0, s1, None)
+                    Emv = self._emv_flips(Amv, Pc, s0, s1, evt) if evt is not None else Emv0
+                    # staying after a change reads the words alone, without the event factor
+                    # (only an arrival carries it), as the kernels and emissions() do
+                    return Est, Emv, torch.where(self.self_loop[:, None], Est[src], Emv0), S_
                 return ecache[t] if ecache is not None else emissions(t)  # noqa: B023
 
             an, ae = None, None
@@ -284,14 +298,21 @@ class Decoder:
             be = torch.ones(len(src), B, device=dev)
             post = [None] * Tm
             cnt_items = []  # (exact EM) each sentence's expected responsibilities
+            # (fused; posterior sums) each sentence's state weights, added to the sums in one
+            # product per batch of episodes rather than one per sentence (each wrote the whole
+            # states x summary matrix); rounding only
+            st_w, st_z = [], []
+            # each state's posterior is needed only for predictions, posterior sums or residuals
+            need_gam = want or stats is not None or (self.resid is not None and g is not None)
             ev_W = torch.zeros(len(src), device=dev) if event_acc is not None else None
             for t in range(Tm - 1, -1, -1):
                 if fused:
                     if t < Tm - 1:
                         Est, Amv, Pc, S_, evt = small(t + 1)
                         bn, be = bwd_step(T, bn, be, Est, Amv, Pc, S_, s0, s1, real[t + 1], ev=evt)
-                    an_t, ae_t = stored[t]
-                    gam = post_k(T, an_t, ae_t.contiguous(), bn, be)
+                    if need_gam:
+                        an_t, ae_t = stored[t]
+                        gam = post_k(T, an_t, ae_t.contiguous(), bn, be)
                 elif t < Tm - 1:
                     Est, Emv, Esty, S = ecache[t + 1] if ecache is not None else emissions(t + 1)
                     lbn = torch.log(bn.clamp(min=1e-38))
@@ -310,7 +331,7 @@ class Decoder:
                     keep = real[t + 1][None]
                     bn = torch.where(keep, nb_n, torch.ones_like(nb_n))
                     be = torch.where(keep, nb_e, torch.ones_like(nb_e))
-                if not fused:
+                if not fused and need_gam:
                     an_t, ae_t = stored[t]
                     gam = an_t * bn + torch.zeros(K, B, device=dev).index_add_(
                         0, dst, ae_t.float() * be
@@ -319,11 +340,30 @@ class Decoder:
                     post[t] = gam.argmax(0)
                 if stats is not None:
                     w_ = gam / gam.sum(0, keepdim=True).clamp(min=1e-38) * real[t][None]
-                    stats[0].add_(w_.sum(1))
-                    stats[1].add_(w_ @ bt.z[t, sl])
+                    if fused:  # (summed once per batch of episodes, below)
+                        st_w.append(w_)
+                        st_z.append(bt.z[t, sl])
+                    else:  # the prototype's order of additions (decision 53)
+                        stats[0].add_(w_.sum(1))
+                        stats[1].add_(w_ @ bt.z[t, sl])
                 if counts is not None:
-                    cnt_items.append(self._table_sums(t, evid(t), stored, bn, be, WV, tk, real))
-                if event_acc is not None and t > 0:
+                    cnt_items.append(
+                        self._table_sums(
+                            t,
+                            small(t) if fused and self.fused_sums else evid(t),
+                            stored,
+                            bn,
+                            be,
+                            WV,
+                            tk,
+                            real,
+                        )
+                    )
+                if event_acc is not None and t > 0 and fused and self.fused_sums:
+                    # (exact EM, fused) the same from the kernels (kernels.arrivals)
+                    self._arrivals_fused(t, small(t), stored, bn, be, WV, real, bt.z[t, sl],
+                                         event_acc, ev_W, s0, s1)  # fmt: skip
+                elif event_acc is not None and t > 0:
                     # (exact EM) each change's posterior probability of being arrived by at t
                     Est_t, Emv_t, Esty_t, S_t = evid(t)
                     an_p, ae_p = stored[t - 1]
@@ -342,13 +382,23 @@ class Decoder:
                 if self.resid is not None and g is not None:
                     pn_ = gam / gam.sum(0, keepdim=True).clamp(min=1e-38)
                     self.resid["pred"][t] = pn_.T @ self.resid["mean"]
+            if st_w:
+                W_c = torch.cat(st_w, 1)
+                stats[0].add_(W_c.sum(1))
+                stats[1].add_(W_c @ torch.cat(st_z, 0))
+                del W_c, st_w, st_z
             if cnt_items:  # one update call per chunk (its small operations batched)
                 from grounding.align.exact.estep import _add
 
+                # the real sentences picked once per chunk (picking them per sentence made the CPU
+                # wait for the GPU at every sentence); the same items in the same order
+                tok_c, r_c, rmv_c, ok_c = (torch.cat([x[k] for x in cnt_items]) for k in range(4))
                 _add(
                     self.f,
                     counts,
-                    *(torch.cat([x[k] for x in cnt_items]) for k in range(3)),
+                    tok_c[ok_c],
+                    r_c[ok_c],
+                    rmv_c[ok_c],
                     float(self.f.D.cfg.update_paths),
                 )
             if ev_W is not None:
@@ -603,14 +653,26 @@ class Decoder:
         adds each sampled arrival's, averaged over the histories)."""
         A0, A1, M = acc
         evf, U, K, dst = self.event_flips(), self.U, self.K, self.G.dst
+        if self.fused and W.is_cuda:  # (fused) from each fact's fixed list of changes (kernels.py)
+            from grounding.align.exact.kernels import event_edge_sums, fact_lists
+
+            if getattr(self, "_evf_lists", None) is None:
+                self._evf32 = evf.to(torch.int32).contiguous()
+                self._dst32 = dst.to(torch.int32).contiguous()
+                self._evf_lists = fact_lists(self._evf32, 2 * U)
+            pairs, means = event_edge_sums(self._evf_lists, self._evf32, W, self._dst32, M, 2 * U)
+            A0.add_(pairs)
+            A1.sub_(means)
+            return
         P1 = 2 * U + 1
         nf = evf.shape[1]
         pairs = torch.zeros(P1 * P1, device=W.device)
         Y = torch.zeros(K * P1, device=W.device)
+        det = self.f.D.cfg.deterministic  # a fixed order of additions on the GPU (decision 57)
         for j in range(nf):
-            Y.index_add_(0, dst * P1 + evf[:, j], W)
+            _index_add(Y, 0, dst * P1 + evf[:, j], W, det)
             for k in range(nf):
-                pairs.index_add_(0, evf[:, j] * P1 + evf[:, k], W)
+                _index_add(pairs, 0, evf[:, j] * P1 + evf[:, k], W, det)
         A0.add_(pairs.reshape(P1, P1)[: 2 * U, : 2 * U])
         A1.sub_((Y.reshape(K, P1).T @ M)[: 2 * U])
 
@@ -629,17 +691,61 @@ class Decoder:
             Emv = Emv * torch.exp((evs * (yl - EVC[:, None])).clamp(min=-50.0, max=50.0))
         return Emv
 
+    def _arrivals_fused(self, t, ev, stored, bn, be, WV, real, z, acc, ev_W, s0, s1):
+        """(exact EM, fused) Sentence t's part of the event sums (``_event_sums_t``) and each
+        change's arrival weight added to ``ev_W``, from ``kernels.arrivals``."""
+        from grounding.align.exact.kernels import arrivals
+
+        U = self.U
+        Est, Amv, Pc, S_, evt = ev
+        Pst, Pmv = WV[0][t], WV[1][t]
+        ic = (1.0 / torch.maximum(Pst.amax(1), Pmv.amax(1)).clamp(min=1e-30)).float().contiguous()
+        an_p, ae_p = stored[t - 1]
+        arr, col, Zp = arrivals(self._T, an_p, ae_p, bn, be, Est, Amv, Pc, S_, ic, s0, s1, evt)
+        sc = real[t].float() / Zp.clamp(min=1e-38)
+        acc[1].add_(((col * sc[None])[: 2 * U]) @ z)
+        from grounding.align.exact.kernels import add_arrivals
+
+        add_arrivals(arr, sc, ev_W)
+
+    def _table_sums_fused(self, t, ev, stored, bn, be, Pst, Pmv, c_, tk, real, s0, s1):
+        """(exact EM, fused) ``_table_sums`` from the kernels' sums (``kernels.table_sums``)."""
+        from grounding.align.exact.kernels import table_sums
+
+        U, fs, T = self.U, self.fs, self._T
+        Est, Amv, Pc, _S, evt = ev
+        ic = (1.0 / c_).float().contiguous()
+        if t == 0:
+            w_state = self.G.pi0[:, None] * bn
+            Z = (w_state * Est * ic[None]).sum(0)
+            to_dst = torch.zeros_like(w_state)
+            dcg = torch.zeros(T.PC, bn.shape[1], device=bn.device)
+        else:
+            an_p, ae_p = stored[t - 1]
+            w_state, to_dst, dcg, Z = table_sums(
+                T, an_p, ae_p, bn, be, Est, Amv, Pc, ic, s0, s1, evt
+            )
+        Z = Z.clamp(min=1e-300)
+        r_st = Pst[:, :U] * (fs.T @ w_state).T
+        r_mv_s = s0 * Pmv[:, :U] * (fs.T @ to_dst).T
+        r_mv_c = s1 * Pmv[:, U:] * dcg.T
+        r_mv = torch.cat([r_mv_s, r_mv_c], 1) / Z[:, None]
+        r = torch.cat([r_st, torch.zeros_like(r_mv_c)], 1) / Z[:, None] + r_mv
+        return tk[t], r, r_mv, real[t]
+
     def _table_sums(self, t, ev, stored, bn, be, WV, tk, real):
         """(exact EM) Add sentence t's expected responsibilities to the word tables' sums (as
         estep.exact_counts, from this pass's own messages; their per-column scales cancel)."""
         G, U, K = self.G, self.U, self.K
         src, dst, q, Tval, dev = G.src, G.dst, G.q, G.Tval, self.dev
         qn, loop, fs = self.qn, self.self_loop, self.fs
-        Est, Emv, Esty, _ = ev
         s0, s1 = (self.f.sig / self.f.sig.sum()).tolist()
         Pst, Pmv = WV[0][t], WV[1][t]
         c_ = torch.maximum(Pst.amax(1), Pmv.amax(1)).clamp(min=1e-300)  # per episode (cancels)
         Pst, Pmv = Pst / c_[:, None], Pmv / c_[:, None]
+        if len(ev) == 5:  # (fused) the node-sized evidence; the kernels do the rest
+            return self._table_sums_fused(t, ev, stored, bn, be, Pst, Pmv, c_, tk, real, s0, s1)
+        Est, Emv, Esty, _ = ev
         Est, Emv, Esty = Est / c_[None], Emv / c_[None], Esty / c_[None]
         B = bn.shape[1]
         if t == 0:
@@ -677,5 +783,4 @@ class Decoder:
         r_mv_c = s1 * Pmv[:, U:] * dcg.T
         r_mv = torch.cat([r_mv_s, r_mv_c], 1) / Z[:, None]
         r = torch.cat([r_st, torch.zeros_like(r_mv_c)], 1) / Z[:, None] + r_mv
-        ok = real[t]
-        return tk[t][ok], r[ok], r_mv[ok]
+        return tk[t], r, r_mv, real[t]

@@ -64,6 +64,8 @@ Status is **Decided** (code follows it), **Proposed** (current plan, not yet con
 | 56 | The held-out score chooses between matchings only, by a margin; the schedule is fixed | Decided |
 | 57 | The exact engine's speed-ups: exact ones by default, the sampler and fused kernels tested like method changes | Proposed |
 | 58 | A sentence arriving by a change reads that change's own effect on the summary | Proposed |
+| 59 | Exact EM: the word tables and event effects from expected sums, not sampled histories | Proposed |
+| 60 | Training speed-ups: compiled, graphed, packed summary decoder; the frame model alongside | Proposed |
 
 ## 1. Python 3.15, PyTorch, uv
 
@@ -620,11 +622,14 @@ likelihood. Its noise on 128 held-out episodes is about 0.02 for a difference be
 
 - A comparison is decided only when the difference exceeds 3 standard errors of that comparison's
   own paired difference (bootstrap over held-out episodes), so the margin keeps its meaning on worlds
-  with different noise. A closer call keeps the current matching and is logged as undecided: such
+  with different noise. A closer call is logged as undecided (such
   calls fall where the world's structure is ambiguous, and are reported with the confusion matrices
-  for H3.
+  for H3) and settled by a fair coin seeded by the pair, the two slots and the two names: it picks
+  which name the first slot holds, so the swap rate can't depend on the order names were listed in,
+  and a later pass asking the same question gets the same answer rather than undoing it.
 - The schedule (8 untied words-only rounds, then 3 joint rounds; refits 1 and 1) is fixed by accuracy
   on the tuning pairs (decision 24) and frozen; there is no likelihood-based stopping rule. A swap's refits are 1 words-only round and 1 joint round: in a contest on both tuning pairs (the true matching as base, every swap the search would test), they rejected every clearly wrong swap (8 of 8; 2 and 2 rounds missed one, leaving it undecided and leaning wrong) in about 45% less time. Both schedules sometimes called the agents' exact symmetry with confidence, either way: the margin's standard error leaves out how much refits vary with their random draws, which is being measured to widen it.
+- **Settled swaps (proposed, `--settled 10`).** A later pass doesn't test again a swap an earlier pass rejected by more than 10 standard errors while both its slots still hold the same names: the same candidate, only other slots changed. Swaps touching a changed slot, and every undecided or kept swap, are tested again. On tuning pair 2 the second pass then tested one swap instead of five (the four skipped had been rejected at 19-34 standard errors), with the same result.
 
 ## 57. The exact engine's speed-ups: exact ones by default, the sampler and fused kernels tested like method changes
 
@@ -636,6 +641,12 @@ Measured on a main-sized batch, where the time goes decides what changes. Two ki
   - *Fused forward pass (Triton).* One sentence's forward step in three GPU kernels instead of about 25 passes over the changes; each change's evidence read from its list of flipped facts (at most 7) instead of a dense 79-column matrix; messages carried unnormalised, each column's scale divided out by the next step. Log-likelihoods agree to about 1e-8 relative.
 - **Training (language model; off by default until tested downstream):** fused AdamW, one GPU kernel for the update (a quarter less time a step on the main worlds, which are launch-bound); and the packed step recorded as a CUDA graph per bucket of 256 tokens (a padding episode fills the bucket; its targets are ignored), its sentence ends drawn on the computer's side as decision 47's graphed step does.
 - **Found on the way (not yet adopted):** the package's emission cache held about 4 GB per batch of episodes on the main worlds and pushed the GPU into shared memory (one batch's sampling pass 420 s; without the cache, exact, 19 s); and storing the forward messages in 16 bits loses the many tiny probabilities of the main worlds' graph (posterior sums 15% off a 32-bit reference; bfloat16 storage, the same size, 0.02%).
+- **Exact EM's sums, fused (rounding).** The word tables' expected sums and the event effects' sums (decision 59) were dozens of small operations over every change at every sentence; each is now four Triton kernels, every sum read from a fixed list (incoming changes, outgoing changes, each fact column's changes) rather than added atomically. They match the plain path to about 1e-5 (tiny pair). With them, tuning-pair searches took 26-40% less time with the same decisions and accuracy (pair 1 79.2%, pair 2 86.25%).
+- **A defect they exposed.** The fused path's PyTorch fallback read a sentence staying after a change with the change's event factor, which only an arrival carries (the kernels and the plain path read it without). It reached the exact event sums of every fused run with exact EM: 4-9% off on the tiny pair; on the tuning pairs, fixing it moved accuracy by 0.15-0.3 points with the same decisions. Fixed, with a regression test.
+- **Waits removed (exact).** The exact counts picked each sentence's real rows with a boolean mask, which makes the CPU wait for the GPU, at every sentence; they are now picked once per batch of episodes, and the posterior kernel is skipped when nothing reads it. Bit-identical. A swap test on pair 2: about 130 s to about 102 s.
+- **Every episode column at once (main worlds).** Profiled at the main worlds' size the passes are limited by the GPU's own work, not by launches. The kernels now handle a state's or a change's columns together, reading each incoming or outgoing change's index, and each change's flipped facts, once rather than once per column; a fact column's list is summed in spans in parallel; a sentence's node-sized evidence is made once per batch rather than three times; the event effects' per-change sums are read from each fact's fixed list of changes (sorted index additions had taken 5.7 of 13 GPU seconds per two batches); the posterior sums are one product per batch; and the staying weight reads each state's one staying change instead of all its outgoing ones. Per sentence step on the main world: exact counts 14.6 to 4.5 ms, joint posterior sums 10.1 to 2.9 ms, forward 4.2 to 1.4 ms. All within 2e-7 relative of the earlier code (most outputs identical to the bit; the log-likelihoods identical); the plain path keeps the prototype's order of additions (decision 53).
+- **Considered and dropped:** both cavity re-estimates in one decode (double the columns): a decode with 8 columns is slower on the main worlds than two with 4 (memory-bound), so it would cost time.
+- **Reproducible on the GPU with `deterministic: true`.** The tables' update adds in a fixed order only with the config's `deterministic` option (on in the main configs; tuning pair 2's config lacked it, so its reruns differed in the last digits, margins by a few per cent of their size, decisions unchanged), and the event effects' per-change sums now go through the same fixed-order addition.
 - **Dependency.** Triton on Windows is the `triton-windows` package. With Python 3.15 it needs MSVC as its C compiler (the bundled one can't read 3.15's headers); `kernels.py` finds it. Fused multiply-adds are switched off (`TRITON_DEFAULT_FP_FUSION=0`) so that rounding stays plain.
 
 ## 58. A sentence arriving by a change reads that change's own effect on the summary
@@ -646,3 +657,20 @@ Each test's rule was set before its run (at least the baseline, no fact more tha
 
 Considered and not adopted: the cavity step for every thing's facts (pair 1 +10.5 points with the event summary, but pair 2 -2.5): variants under test. An interventional summary model (each matched word swapped with the others of its kind, the language model's response measured): no effect at one observation per intervention.
 
+
+## 59. Exact EM: the word tables and event effects from expected sums, not sampled histories
+
+Each round refits the word tables from which fact each sentence's words describe, and the event effects (decision 58) from which change each sentence arrived by. Both were computed from sampled histories (8 per episode), so a fit's end point depended on its random draws: over three seeds on tuning pair 1 the held-out score spread by 0.17. Exact EM computes the same sums as expectations under the posterior (Baum-Welch), inside the decoder's own pass: no samples, no seed. Two fits from different seeds then agree to 0.002 (the GPU's atomic additions, decision 57), and the search's wrong swaps are rejected by margins two to three times wider (pair 1's stone and apple: a near-tie sampled, -0.75 exact).
+
+End to end on the tuning pairs (search included, no truth in the method), with decisions 57's kernels and 56's settled swaps: pair 1 finds the true matching (79.2%), pair 2 the true matching up to its agents' exact symmetry (86.4%), in 25 and 17 minutes (49 and 43 the night before, without the fused sums and settled swaps). Proposed as the method's default once the main world confirms it (`--estep exact`).
+
+## 60. Training speed-ups: compiled, graphed, packed summary decoder; the frame model alongside
+
+The same models, schedules and settings (50,000 steps, batches of 32, 16 sentence ends per episode for the summary), trained faster. Fewer steps, larger batches and fewer sentence ends were considered and not adopted: each would change what the summary learns (two 24,000-step models lost hunger downstream).
+
+- **Language model** (`configs/lang-v4.yaml`): the packed step recorded as a CUDA graph (decision 47) with fused AdamW, and the transformers compiled (`torch.compile`): 60.8 to 52.6 ms a step in a short benchmark, 44 ms over a full run; 50,000 steps in 35.9 minutes (about 51 before), validation loss 0.8970 against 0.8971.
+- **Frame model** (`configs/grid-frame-model-v2.yaml`): bfloat16, the joint head on real frames only, fused AdamW, compiled: 20,000 steps in 5.5 minutes (9.7 before), validation loss 0.00895 against 0.00896.
+- **Validation in training's precision and packing** (`fast_eval`), read off the GPU once per evaluation.
+- **Language model, further** (`configs/lang-v5.yaml`): the summary's decoder run only on each sentence end's real next tokens, packed, not on padding past the episode's end (about a tenth of its work; the same loss in float64, gradients to 5e-16, and identical on the GPU in bfloat16), and the whole planned loss compiled: 52.6 to 45.6 ms a step in the short benchmark.
+- **Considered and dropped:** the frame model trained alongside the language model rather than after it (the language model keeps the GPU busy: about a minute saved a pair).
+- PyTorch's deterministic mode (decision 46) costs nothing measurable here, so it stays.

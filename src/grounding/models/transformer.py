@@ -196,17 +196,24 @@ class LanguageModel(nn.Module):
             cols.append(ends)
         return torch.cat(rows), torch.cat(cols)
 
-    def loss_planned(self, flat, tgt, pos, cu, starts, tokens, rows, cols, longest: int):
+    def loss_planned(self, flat, tgt, pos, cu, starts, tokens, rows, cols, *fplan, longest: int):
         """``loss_packed`` from inputs planned on the computer's side, in fixed shapes for a
         recorded CUDA graph (``train.plan_packed``): the packed tokens with their targets and
         positions (a padding episode last, whose targets are ignored), episode bounds ``cu``, each
         episode's start, the padded batch ``tokens`` (episodes x the longest episode) for the
         summary's future targets, and the sentence ends ``rows``, ``cols`` (dummy ones, whose
-        futures are all padding, fill a fixed count)."""
+        futures are all padding, fill a fixed count). ``fplan``: the summary decoder's runs packed
+        (``train.plan_future``), or nothing for the padded decoder."""
         h = self.backbone.forward_packed(self.embed(flat), pos, cu, longest)
         loss = F.cross_entropy(self.head(h), tgt, ignore_index=self.pad)
         if not self.future:
             return loss
+        if fplan:
+            fa, fj, ftok, ftgt, is_sum, fcu = fplan
+            s_ = self.up(self.down(h[starts[rows] + cols]))
+            x = torch.where(is_sum[:, None], s_[fa], self.future_embed(ftok))
+            hf = self.future_decoder.forward_packed(x, fj, fcu, self.future)
+            return loss + F.cross_entropy(self.future_head(hf), ftgt, ignore_index=self.pad)
         padded = F.pad(tokens, (0, self.future), value=self.pad)
         fut = padded[rows[:, None], cols[:, None] + 1 + torch.arange(self.future, device=h.device)]
         x = torch.cat(

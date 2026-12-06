@@ -148,3 +148,47 @@ def test_joint_frame_model_trains_and_reloads(pair, tmp_path):
     assert model.joint is not None
     h = model.context(torch.zeros(1, 3, model.frame_size))[:, -1]
     assert model.sample_next(h).shape == (1, model.frame_size)
+
+
+def test_packed_summary_decoder_gives_the_padded_loss(monkeypatch):
+    """The summary decoder run on each sentence end's real next tokens only, packed
+    (``plan_future``), gives the padded decoder's loss and gradients: float64, on the CPU, with a
+    plain per-run causal attention standing in for the GPU's packed kernel."""
+    import numpy as np
+    import torch.nn.functional as F
+
+    import grounding.models.transformer as TR
+    from grounding.models.train import plan_packed
+
+    def ref_varlen(q, k, v, cq, ck, mq, mk, window_size=None):
+        out = torch.empty_like(q)
+        c = cq.tolist()
+        for a, b in zip(c[:-1], c[1:], strict=True):
+            if b > a:
+                qq, kk, vv = (z[a:b].transpose(0, 1) for z in (q, k, v))
+                out[a:b] = F.scaled_dot_product_attention(qq, kk, vv, is_causal=True).transpose(
+                    0, 1
+                )
+        return out
+
+    monkeypatch.setattr(TR, "varlen_attn", ref_varlen)
+    torch.manual_seed(0)
+    vocab, anchor, longest, future = 12, 3, 90, 8
+    host = torch.full((4, 80), vocab, dtype=torch.int64)
+    for i, n in enumerate((80, 61, 40, 17)):
+        host[i, :n] = torch.randint(0, vocab, (n,))
+        host[i, 5:n:6] = anchor  # sentence ends
+    cfg = TR.ModelConfig(layers=1, width=32, heads=4, future=future, summary=8, future_layers=1,
+                         context=longest)  # fmt: skip
+    m = TR.LanguageModel(vocab, cfg, anchor=anchor).double()
+    L = int((host != vocab).sum(1).max())
+    _, ins1 = plan_packed(host, vocab, anchor, longest, np.random.default_rng(5))
+    _, ins2 = plan_packed(host, vocab, anchor, longest, np.random.default_rng(5), future=future)
+    l1 = m.loss_planned(*ins1, longest=L)
+    l2 = m.loss_planned(*ins2, longest=L)
+    assert torch.allclose(l1, l2, rtol=1e-12)
+    g1 = torch.autograd.grad(l1, list(m.parameters()), allow_unused=True)
+    g2 = torch.autograd.grad(l2, list(m.parameters()), allow_unused=True)
+    for a, b in zip(g1, g2, strict=True):
+        if a is not None:
+            assert torch.allclose(a, b, rtol=1e-9, atol=1e-12)

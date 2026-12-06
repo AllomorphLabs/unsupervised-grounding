@@ -20,16 +20,16 @@ taught us.
 
 ## Where we are now
 
-*(Updated as the work moves on. Last updated after experiment 128.)*
+*(Updated as the work moves on. Last updated after experiment 133.)*
 
-**The exact engine (entries 126-128).** A new decipherer: exact inference over a graph of the world's
-states built from the frame model, with the matching chosen by count mismatch and a search over the
-few swaps it can't resolve. From a cold start (no fit from the old method), under the true matching:
-pair 1 75.0%, pair 2 87.2%, main 83.5% (the old method's best fits: 74.4%, 80.7%, 85.6%). On equal
-footing its own held-out score ranks the true matching above every wrong candidate tried (8 of 8).
-Open: the broken glass's place on pair 1 (0.86), the search's end-to-end validation (running), the
-controls with the new engine, and main-size cost. The method's path is in `grounding.align.exact`,
-identical to the prototype to the bit.
+**The exact engine, end to end (entries 126-133).** A decipherer that infers exactly over a graph of
+the world's states built from the frame model, chooses the matching by count mismatch and resolves
+the few swaps it can't by refitting each on equal footing, with an event-aware summary and exact
+EM. With no truth in the method it finds the true matching up to the world's exact symmetries on
+both tuning pairs (pair 1 79.2%, pair 2 86.4%) and on the main world (86.1%, above the 83.4% of a fit
+given the true matching). Open: the agents' lean on pair 1 (to measure again after a fixed
+defect), pair 2's gap to its fit under the truth (92.2%), the glass on pair 1 (0.88), one method
+config for every world, and the main search's time (3.2 hours before the kernel work of entry 133).
 
 **Phase 3, grid video and state vectors with nothing hand-written (entries 56-106).**
 - Both observation formats find their structure from their own statistics, and the words'
@@ -3797,3 +3797,66 @@ trained models, none tuned on or looked at.
   runner), each module tested against the prototype on a tiny pair and identical to the bit (13
   tests); the runner writes the decipher scorer's format with the run record. An emission cache is
   exact but only 1% faster on the CPU.
+
+**129. The event-aware summary, and what didn't stack with it (5 December).**
+- *Event-aware summary* (decision 58): a sentence arriving by a change reads the state's summary
+  plus that change's own effect. Each world's rule was set before its run, and all three passed,
+  under the true matching: pair 1 79.2% (75.0% before), pair 2 92.2% (90.4%), main 83.4% (79.0%).
+  On by default.
+- *The cavity step for every thing's facts:* pair 1 89.7% with the event summary, but pair 2 fell
+  to 89.7% from 92.2%. Not adopted.
+- *Messages stored in bfloat16* on main: 80.4% against 83.4%. Not adopted.
+- *A language model trained for 24,000 steps* (old schedule) on main: 62.5%, hunger collapsed to
+  0.81/0.82. Not adopted.
+
+**130. The refits, how much fits vary, and exact EM (5-6 December).**
+- *Refits of a swap:* one words-only round and one joint round reject every clearly wrong swap on
+  both tuning pairs (8 of 8), in about 45% less time than two and two (decision 56).
+- *How much a fit varies with its random draws:* over six independent runs on pair 1, the margins'
+  spread was 4-12 times the standard error the margin test used, growing with the effect.
+- *Two defects found and fixed:* the word tables' update read a step to an unchanged frame as a
+  stay where the decoder read a move (fixing it lifted pair 1's held-out score by about 0.4 nats a
+  sentence); and refits kept the old names' event effects, tilting contests towards the starting
+  labelling.
+- *Exact EM* (decision 59): the tables and event effects from expected sums instead of sampled
+  histories. Pair 1 held-out score 20.31 with a spread of 0.002 over seeds (sampled EM: 20.45,
+  spread 0.17); wrong swaps rejected by margins 2-3 times wider.
+- *The two-way contest* (each swap tested from both labellings, so the data's preference and the
+  procedure's own lean separate): pair 1's agents showed a lean of +0.068 towards the candidate (9
+  standard errors), pair 2's none (+0.003). This ran before entry 131's defect was fixed: to be
+  measured again.
+
+**131. The search end to end on both tuning pairs, with no truth in the method (6 December, night).**
+- Pair 1 found the true matching: 78.9%. Pair 2 found it up to the agents' exact symmetry: 86.1%.
+  Every wrong swap was rejected by a clear margin; pair 1's coin took a wrong step on a near-tie in
+  pass 1, which pass 2 undid (+1.00).
+- *A defect:* the fused path's exact event sums read a sentence staying after a change with the
+  event factor, which only an arrival carries (4-9% off on the tiny pair). Fixed, with a test. Run
+  again: pair 1 79.2%, pair 2 86.25%, the same decisions, 29.5 and 31.6 minutes (49 and 43 before:
+  the exact sums also moved into fused kernels).
+- Pair 2's gap to its fit under the true matching (92.2%) is not this defect: still open.
+
+**132. An annealed 24,000-step language model: not adopted (6 December).**
+Two models trained the same way agreed on the cancellation matrix no better than differently
+trained ones (top-3 overlap 59.7%, rank correlation 0.667; the rule needed more than 60% and 0.67).
+The matrix varies between training runs of the same recipe: it adds variance between pairs.
+
+**133. The speed block, and the first end-to-end search on the main world (6 December).**
+- *Training* (decision 60): the language model's 50,000 steps in 35.9 minutes (about 51 before),
+  validation loss 0.8970 against 0.8971; the frame model in 5.5 minutes (9.7), 0.00895 against
+  0.00896. Two further changes (the whole loss compiled; the summary's decoder on real tokens only)
+  take about 13% more off a step, the same loss up to rounding. Training both models side by side
+  saved about a minute a pair: dropped.
+- *Search* (decisions 56, 57): settled swaps aren't tested again; a per-sentence wait for the GPU
+  removed. Pair 2 86.4% in 16.6 minutes (31.6), pair 1 79.2% in 24.9 (29.5), the same decisions.
+- *Main, end to end, with freshly trained models:* the true matching up to the agents' and the
+  coin and bell's exact symmetries, **86.1%** (every fact 0.96 or better), against 83.4% for a fit
+  given the true matching. The search took 3.2 hours. Pass 1 rejected swapping coin and bell, an
+  exact symmetry, at 12 standard errors (a tiny margin with a tiny error): at the main worlds' size
+  an exact symmetry is decided confidently by the sample's quirks, so "undecided" can't be what
+  marks a swap.
+- *Then, at the main worlds' size:* the kernels rewritten to handle every episode column at once
+  and to read every sum from fixed lists. Per sentence step, exact counts 14.6 to 4.5 ms, joint
+  posterior sums 10.1 to 2.9 ms. The undecided coin is now seeded by the pair, the slots and the two
+  names, so a later pass asking the same question gets the same answer (on main, the agents' coin had
+  flipped twice, forcing a further 24-minute fit). A timed run with all of it: entry 134.

@@ -184,16 +184,28 @@ def swap(m, i, j):
 
 
 def search(
-    P: Pair, top: int = 32, passes: int = 2, margin_z: float = 3.0, seed: int = 0, log=print, **kw
+    P: Pair,
+    top: int = 32,
+    passes: int = 2,
+    margin_z: float = 3.0,
+    seed: int = 0,
+    log=print,
+    settled_z: float | None = None,
+    **kw,
 ):
     """The matching search; returns (matching, its fit, decoder, summary model, a log of
-    decisions)."""
+    decisions).
+
+    ``settled_z``: a later pass does not test again a swap an earlier pass rejected by more than
+    this many standard errors, if the two slots still hold the same names (the same candidate;
+    only other slots' names have changed since). None: every swap is tested in every pass."""
     D = P.D
     ranked = sorted(D.matchings(), key=D.count_mismatch)
     best, pool = ranked[0], set(ranked[:top])
     n_th = len(best.things)
     n_slots = n_th + len(best.places)
     decisions = []
+    settled = {}  # (i, j, name at i, name at j) -> rejected by this many standard errors
     f = dec = g = None
     for p in range(passes):
         swaps = [
@@ -203,7 +215,18 @@ def search(
         if not swaps:
             break
         kept, controls = [], {}
+        names = list(best.things) + list(best.places)
         for i, j in swaps:
+            key = (i, j, names[i], names[j])
+            if settled_z is not None and settled.get(key, 0.0) > settled_z:
+                decisions.append(
+                    {"pass": p + 1, "swap": (i, j), "verdict": "settled", "z": settled[key]}
+                )
+                log(
+                    f"pass {p + 1} swap {i}<->{j}: settled (rejected earlier by "
+                    f"{settled[key]:.0f} SE; both slots unchanged)"
+                )
+                continue
             rt = tuple(s for s in (i, j) if s < n_th)
             rp = tuple(s - n_th for s in (i, j) if s >= n_th)
             if (rt, rp) not in controls:
@@ -217,11 +240,14 @@ def search(
             verdict = "keep" if win else ("undecided" if d > -margin_z * se else "reject")
             if verdict == "undecided":
                 # a near-tie: the data can't choose (exact symmetries fall here), so a fair coin
-                # does, seeded from the pair (reproducible); the swap rate then can't depend on the
-                # arbitrary order the names were listed in (decision 56)
-                coin = np.random.default_rng([seed, p, i, j]).random() < 0.5
-                verdict = "undecided: swapped" if coin else "undecided: kept"
-                win = coin
+                # does, seeded from the pair, the two slots and the two names (reproducible); it
+                # picks which name the first slot holds, so the swap rate can't depend on the
+                # arbitrary order the names were listed in, and a later pass asking the same
+                # question gets the same answer instead of undoing it (decision 56)
+                lo, hi = sorted((names[i], names[j]))
+                first = np.random.default_rng([seed, i, j, lo + 1, hi + 1]).random() < 0.5
+                win = names[i] != (lo if first else hi)
+                verdict = "undecided: swapped" if win else "undecided: kept"
             decisions.append(
                 {
                     "pass": p + 1,
@@ -234,6 +260,8 @@ def search(
                 }
             )
             log(f"pass {p + 1} swap {i}<->{j}: {d:+.4f} (SE {se:.4f}) -> {verdict}")
+            if verdict == "reject" and se > 0:
+                settled[key] = -d / se
             if win:
                 kept.append((i, j))
         used, new = set(), best

@@ -39,6 +39,9 @@ class ExactSettings:
     sampler: str = "v1"  # sampled histories: v1, or v2 (incoming-change table; decision 57)
     fused: bool = False  # the forward and backward passes in fused GPU kernels (decision 57)
     estep: str = "sampled"  # the word tables' E-step: sampled histories, or "exact" (estep.py)
+    # a later pass skips a swap rejected earlier by more than this many standard errors, both slots
+    # unchanged (None: test every swap in every pass)
+    settled_z: float | None = None
 
 
 def run_exact(
@@ -67,6 +70,7 @@ def run_exact(
         top=settings.top,
         passes=settings.passes,
         margin_z=settings.margin_z,
+        settled_z=settings.settled_z,
         seed=root,
         log=log,
         kappa=settings.kappa,
@@ -120,6 +124,9 @@ def main(argv=None):
     ap.add_argument("--no-cache", action="store_true", help="don't keep each sentence's evidence")
     ap.add_argument("--support", type=Path, default=None, help="the world graph's support cache")
     ap.add_argument("--cancel", type=Path, default=None, help="a saved cancellation matrix")
+    ap.add_argument(
+        "--settled", type=float, default=None, help="skip swaps rejected earlier by this many SE"
+    )
     a = ap.parse_args(argv)
     t0 = time.time()
 
@@ -127,7 +134,12 @@ def main(argv=None):
         print(f"[{time.time() - t0:6.0f}s] {s}", flush=True)
 
     settings = ExactSettings(
-        top=a.top, sampler=a.sampler, fused=a.fused, estep=a.estep, cache=not a.no_cache
+        top=a.top,
+        sampler=a.sampler,
+        fused=a.fused,
+        estep=a.estep,
+        cache=not a.no_cache,
+        settled_z=a.settled,
     )
     cancel = torch.load(a.cancel, weights_only=False) if a.cancel else None
     run_exact(

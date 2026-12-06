@@ -98,16 +98,21 @@ def test_sampler_v2_draws_from_the_exact_posterior(fitted):
     assert many < 0.5 * new  # and closing in with more samples (1/sqrt(16) of the error)
 
 
+def _move(x, dev):
+    """Every tensor, however nested, to ``dev`` (a save-and-load round trip)."""
+    buf = io.BytesIO()
+    torch.save(x, buf)
+    buf.seek(0)
+    return torch.load(buf, map_location=dev, weights_only=False)
+
+
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="the fused kernels need a GPU")
 def test_fused_kernels_match_the_pytorch_pass(fitted):
     D, G, f, P, bt = fitted
     dev = "cuda"
 
-    def move(x):  # every tensor, however nested, to the GPU (a save-and-load round trip)
-        buf = io.BytesIO()
-        torch.save(x, buf)
-        buf.seek(0)
-        return torch.load(buf, map_location=dev, weights_only=False)
+    def move(x):
+        return _move(x, dev)
 
     Gc = type(G)(**{k: move(v) for k, v in G.__dict__.items()})
     bt_c = type(bt)(**{k: move(v) for k, v in bt.__dict__.items()})

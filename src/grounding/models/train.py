@@ -77,6 +77,16 @@ class TrainConfig:
     # Another independent training run of the same pair (0: the pair's own training seed). Used to
     # measure how much what the method reads from a model varies between training runs.
     seed_offset: int = 0
+    # The transformers' forward passes compiled (torch.compile: layer norms, activations, biases and
+    # residual additions fused into fewer kernels). The same model up to rounding.
+    compile: bool = False
+    # Validation losses in training's precision and packing, read off the GPU once per evaluation
+    # (the same losses up to rounding; the held-out loss at the end is computed as before).
+    fast_eval: bool = False
+    # (graphed + packed) the summary's decoder run on each sentence end's real next tokens, packed
+    # end to end, not on padding past the episode's end (about a tenth of its work): the same loss
+    # up to rounding (plan_future).
+    pack_future: bool = False
 
 
 @dataclass(frozen=True)
@@ -232,8 +242,54 @@ class GraphedStep:
 PACK_BUCKET = 256  # graphed packed steps pad each batch's token count to a multiple of this
 
 
+def plan_future(lens, rows, cols, fixed, pad: int, future: int):
+    """(packed summary decoder) Each sentence end's next ``future`` tokens, cut to those inside its
+    episode and packed end to end, then padding up to the next multiple of ``PACK_BUCKET`` in a
+    fixed number of runs (each at least one token, none longer than ``future``: 6 for 48), so the
+    shapes are fixed per bucket. A sentence end with no tokens after it keeps one position, whose
+    target is padding. Causal attention and ignored padding targets make this the padded decoder's
+    loss up to rounding. Returns (total, (anchor of each position, its position in the run, input
+    token, target token, whether it is the run's summary position, run bounds))."""
+    A = len(rows)
+    padded = F.pad(fixed, (0, future), value=pad)
+    fut = padded[rows[:, None], cols[:, None] + 1 + torch.arange(future)]  # A x future
+    n_i = (lens[rows] - cols - 1).clamp(min=0, max=future).clamp(min=1)
+    tot = int(n_i.sum())
+    # padding of nseg to nseg + PACK_BUCKET - 1 tokens, in nseg runs of 1 to ``future`` tokens
+    nseg = -(-(PACK_BUCKET - 1) // max(future - 1, 1))
+    n_pad = -(-(tot + nseg) // PACK_BUCKET) * PACK_BUCKET
+    extra = n_pad - tot
+    seg = torch.full((nseg,), extra // nseg, dtype=torch.int64)
+    seg[: extra % nseg] += 1
+    fa = torch.zeros(n_pad, dtype=torch.int64)
+    fa[:tot] = torch.repeat_interleave(torch.arange(A), n_i)
+    starts = torch.cumsum(n_i, 0) - n_i
+    fj = torch.cat(
+        [torch.arange(tot) - torch.repeat_interleave(starts, n_i)]
+        + [torch.arange(int(k)) for k in seg]
+    )
+    real = torch.arange(n_pad) < tot
+    ftok = torch.full((n_pad,), pad, dtype=torch.int64)
+    ftgt = torch.full((n_pad,), pad, dtype=torch.int64)
+    a_r, j_r = fa[:tot], fj[:tot]
+    ftgt[:tot] = fut[a_r, j_r]
+    later = j_r > 0
+    ftok[:tot][later] = fut[a_r[later], j_r[later] - 1]
+    is_sum = real & (fj == 0)
+    fcu = torch.cat([torch.zeros(1, dtype=torch.int64), torch.cumsum(torch.cat([n_i, seg]), 0)]).to(
+        torch.int32
+    )
+    return n_pad, (fa, fj, ftok, ftgt, is_sum, fcu)
+
+
 def plan_packed(
-    host: torch.Tensor, pad: int, anchor: int, longest: int, rng, per_episode: int = 16
+    host: torch.Tensor,
+    pad: int,
+    anchor: int,
+    longest: int,
+    rng,
+    per_episode: int = 16,
+    future: int = 0,
 ):
     """A packed batch planned on the computer's side, in shapes fixed per bucket of total length
     (``LanguageModel.loss_planned``): the episodes' tokens end to end, then a padding episode up
@@ -258,6 +314,9 @@ def plan_packed(
     fixed = torch.full((b, longest), pad, dtype=torch.int64)
     fixed[:, :t] = host
     rows, cols = graphed_anchors(fixed, anchor, longest, rng, per_episode)
+    if future:  # (packed summary decoder) its runs too; the key gains their bucket
+        f_pad, fplan = plan_future(lens, rows, cols, fixed, pad, future)
+        return (n_pad, f_pad), (flat, tgt, pos, cu, starts, fixed, rows, cols, *fplan)
     return n_pad, (flat, tgt, pos, cu, starts, fixed, rows, cols)
 
 
@@ -310,6 +369,20 @@ class GraphedPackedStep:
         return loss
 
 
+def compile_model(model) -> None:
+    """Compile each transformer's forward passes in place (training's hot path); the weights and
+    the saved state are untouched."""
+    for name in ("backbone", "future_decoder"):
+        bb = getattr(model, name, None)
+        if bb is not None:
+            # (dynamic: the token count changes with every batch; one compiled version serves all)
+            bb.forward = torch.compile(bb.forward, dynamic=True)
+            bb.forward_packed = torch.compile(bb.forward_packed, dynamic=True)
+    joint = getattr(model, "joint", None)
+    if joint is not None:  # the frame model's joint head: most of its step's work
+        joint.forward = torch.compile(joint.forward, dynamic=True)
+
+
 def _lr(step: int, cfg: TrainConfig) -> float:
     if step < cfg.warmup:
         return cfg.lr * (step + 1) / cfg.warmup
@@ -319,15 +392,32 @@ def _lr(step: int, cfg: TrainConfig) -> float:
 
 
 @torch.no_grad()
-def mean_loss(model, data: Batches, spans_all: list[tuple[int, int]], batch_size: int) -> float:
-    """Mean loss over ``spans_all``, batch by batch, weighted by batch size."""
+def mean_loss(
+    model, data: Batches, spans_all: list[tuple[int, int]], batch_size: int, tc=None
+) -> float:
+    """Mean loss over ``spans_all``, batch by batch, weighted by batch size. With ``tc`` (training's
+    config) and ``tc.fast_eval``: in training's precision and packing (the same losses up to
+    rounding), each batch's loss kept on the GPU and read once at the end."""
     model.eval()
-    total, n = 0.0, 0
+    fast = tc is not None and tc.fast_eval and data.device.type == "cuda"
+    total, n = (torch.zeros((), device=data.device, dtype=torch.float64) if fast else 0.0), 0
     for i in range(0, len(spans_all), batch_size):
         spans = spans_all[i : i + batch_size]
-        total += model.loss(*data.batch(spans)).item() * len(spans)
+        batch = data.batch(spans)
+        if fast:
+            with torch.autocast("cuda", dtype=torch.bfloat16, enabled=tc.amp):
+                if tc.packed and data.stream == "lang":
+                    loss = model.loss_packed(*batch)
+                elif tc.packed:
+                    loss = model.loss(*batch, packed=True)
+                else:
+                    loss = model.loss(*batch)
+            total += loss.double() * len(spans)
+        else:
+            total += model.loss(*batch).item() * len(spans)
         n += len(spans)
     model.train()
+    total = float(total)
     return total / n if n else float("nan")
 
 
@@ -362,6 +452,12 @@ def train(
     model_cfg = ModelConfig(**{**asdict(cfg.model), "context": data.longest})
     model = data.make_model(model_cfg).to(dev)
     tc = cfg.train
+    if tc.compile and dev.type == "cuda":
+        compile_model(model)
+        if tc.graphed and tc.packed and stream == "lang":
+            # the whole planned loss too: the glue around the transformers (gathers, embeddings,
+            # joins, cross-entropy) fused with them
+            model.loss_planned = torch.compile(model.loss_planned, dynamic=True)
     graphed = tc.graphed and dev.type == "cuda" and stream == "lang"
     gpacked = graphed and tc.packed
     if gpacked:  # (graphed + packed) a CUDA graph per bucket of packed length (decision 57)
@@ -412,7 +508,14 @@ def train(
             host = torch.full((len(spans), t), data.vocab, dtype=torch.int64)
             for i, (a, b) in enumerate(spans):
                 host[i, : b - a] = data.data[a:b]
-            key, ins = plan_packed(host, data.vocab, data.anchor, data.longest, arng)
+            key, ins = plan_packed(
+                host,
+                data.vocab,
+                data.anchor,
+                data.longest,
+                arng,
+                future=model.future if tc.pack_future else 0,
+            )
             ins = [x.pin_memory().to(dev, non_blocking=True) for x in ins]
             loss = pstep.eager(ins) if step < warm else pstep(key, ins)
         elif graphed:
@@ -460,7 +563,7 @@ def train(
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             opt.step()
         if step % tc.eval_every == 0 or step == tc.steps - 1:
-            val = mean_loss(model, data, data.validation, tc.batch_size)
+            val = mean_loss(model, data, data.validation, tc.batch_size, tc)
             if val < best["validation_loss"]:
                 state = {k: v.detach().clone() for k, v in model.state_dict().items()}
                 best = {"step": step, "validation_loss": val, "state": state}

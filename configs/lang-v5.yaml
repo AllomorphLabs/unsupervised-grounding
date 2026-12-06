@@ -1,0 +1,28 @@
+# Language config v5: v4 (configs/lang-v4.yaml) with the summary decoder run on each sentence end's real next
+# tokens only, packed (pack_future), and, the step being compiled and graphed, the whole planned loss compiled
+# (the 6 Dec add-ons B and C): about 13% less time a step; the same loss up to rounding (float64: identical).
+model:
+  layers: 6
+  width: 256
+  heads: 8
+  dropout: 0.0
+  future: 48  # predictive-state head: the summary predicts the next 48 tokens (decision 17)
+  summary: 64
+  future_layers: 2
+train:
+  deterministic: true  # PyTorch's deterministic algorithms: training reproduces bit for bit (decision 46)
+  steps: 50000
+  schedule_steps: 150000
+  batch_size: 32
+  lr: 0.001
+  warmup: 1000
+  weight_decay: 0.1
+  eval_every: 2000
+  max_minutes: 1000  # a guard only: never reached
+  amp: true
+  packed: true
+  graphed: true
+  fused: true
+  compile: true
+  fast_eval: true
+  pack_future: true

@@ -1,0 +1,24 @@
+# The grid frame model (configs/grid-frame-model.yaml) with the training speed-ups switched on (the 6 Dec speed
+# block): bfloat16 mixed precision, the joint head on real frames only (packed), fused AdamW, the transformer and
+# joint head compiled, validation in training's precision and packing. Same model and schedule; differs by rounding.
+model:
+  layers: 4
+  width: 128
+  heads: 4
+  dropout: 0.0
+  joint: true
+  joint_hidden: 1024
+train:
+  deterministic: true  # PyTorch's deterministic algorithms: training reproduces bit for bit (decision 46)
+  steps: 20000
+  batch_size: 32
+  lr: 0.0003
+  warmup: 200
+  weight_decay: 0.1
+  eval_every: 500
+  max_minutes: 1000  # a guard only: never reached
+  amp: true
+  packed: true
+  fused: true
+  compile: true
+  fast_eval: true

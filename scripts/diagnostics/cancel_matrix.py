@@ -54,7 +54,7 @@ print(
 )
 
 # contexts: random episodes cut after ctx_sent sentences
-rng = np.random.default_rng(0)
+rng = np.random.default_rng(int(opt.get("ctx_seed", 0)))  # (ctx_seed=N) other contexts
 ctxs = []
 for e in rng.permutation(use):
     t = lang.episode(e)

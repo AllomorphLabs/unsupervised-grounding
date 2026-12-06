@@ -7,7 +7,9 @@
 
 import copy
 import dataclasses
+import os
 
+import pytest
 import torch
 
 from grounding.align.exact.decode import Decoder
@@ -167,3 +169,74 @@ def test_exact_em_with_the_event_summary_does_not_depend_on_the_seed(fitted):  #
         out.append((fx.t.cs.clone(), fx.t.cc.clone(), g.Wb.clone(), fx.VB.clone()))
     for a, b in zip(out[0], out[1], strict=True):
         assert torch.equal(a, b)
+
+
+@pytest.mark.skipif(
+    not torch.cuda.is_available() and os.environ.get("TRITON_INTERPRET") != "1",
+    reason="the fused kernels need a GPU (or Triton's interpreter: TRITON_INTERPRET=1)",
+)
+def test_fused_exact_sums_match_the_pytorch_ones(fitted):  # noqa: F811
+    from grounding.align.decipher import make_fit
+    from tests.align.test_exact_speed import _move
+
+    D, G, f, P, bt = fitted
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    Gc = type(G)(**{k: _move(v, dev) for k, v in G.__dict__.items()})
+    bt_c = type(bt)(**{k: _move(v, dev) for k, v in bt.__dict__.items()})
+    fc = make_fit(D, D.matchings()[0])
+    fc.__dict__.update({k: _move(v, dev) for k, v in f.__dict__.items() if k != "D"})
+    fc.D = _with_paths(D, 8)
+    fc.D.dev = dev  # (the update allocates its sums on the fit's device)
+    out = {}
+    for fused in (False, True):
+        dec = Decoder(Gc, fc, chunk=8, kappa=0.2, fused=fused)
+        acc = exact_counts(dec, [bt_c])
+        out[fused] = acc
+    for k in ("c0", "cT", "lamc", "sigc"):
+        a, b = out[False][k], out[True][k]
+        assert float((a - b).abs().max() / a.abs().max()) < 1e-4, k
+
+
+@pytest.mark.skipif(
+    not torch.cuda.is_available() and os.environ.get("TRITON_INTERPRET") != "1",
+    reason="the fused kernels need a GPU (or Triton's interpreter: TRITON_INTERPRET=1)",
+)
+def test_fused_event_sums_match_the_pytorch_ones(fitted):  # noqa: F811
+    """The fused path's event sums, from the kernels and from its PyTorch fallback, match the plain
+    pass's. (The fallback once read staying after a change with the event factor, which only an
+    arrival carries: 4-9% off on this pair.)"""
+    from grounding.align.decipher import make_fit
+    from grounding.align.exact.summary import SummaryFitter
+    from tests.align.test_exact_speed import _move
+
+    D, G, f, P, bt = fitted
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    Gc = type(G)(**{k: _move(v, dev) for k, v in G.__dict__.items()})
+    bt_c = type(bt)(**{k: _move(v, dev) for k, v in bt.__dict__.items()})
+    fc = make_fit(D, D.matchings()[0])
+    fc.__dict__.update({k: _move(v, dev) for k, v in f.__dict__.items() if k != "D"})
+    g = _move(P["gauss"], dev)
+    sf = SummaryFitter(Gc, [bt_c], g.pairs)
+    M = sf.Phi @ g.Wb
+    torch.manual_seed(0)
+    vb = 0.3 * torch.randn(2 * D.U, bt.z.shape[-1], device=dev)
+    U2, dz = 2 * D.U, bt.z.shape[-1]
+    out = {}
+    for name, fused, kern in (
+        ("plain", False, True),
+        ("kernels", True, True),
+        ("fallback", True, False),
+    ):
+        dec = Decoder(Gc, fc, chunk=8, kappa=0.2, fused=fused)
+        dec.fused_sums = kern
+        dec.VB = vb
+        dec.set_summary(g, sf.Phi)
+        acc = (torch.zeros(U2, U2, device=dev), torch.zeros(U2, dz, device=dev), M)
+        st = (torch.zeros(Gc.K, device=dev), torch.zeros(Gc.K, dz, device=dev))
+        dec.decode(bt_c, st, preds=False, event_acc=acc)
+        out[name] = acc
+    for name in ("kernels", "fallback"):
+        for i in (0, 1):
+            a, b = out["plain"][i], out[name][i]
+            err = float((a - b).abs().max() / a.abs().max())
+            assert err < 1e-4, (name, i, err)
