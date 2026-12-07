@@ -495,7 +495,10 @@ read as a code for a hidden plain text. No labels or paired examples are used. T
    another highly ranked reading is tried: the two names' learned wordings are cleared and briefly
    refitted, and the result is compared with an equally treated control. A swap is accepted or
    rejected if the difference exceeds three standard errors. Otherwise both readings are fitted from
-   scratch, and the one with the better selection score is kept. The search makes up to two passes.
+   scratch, and the one with the better selection score is kept. Swaps accepted in the same pass are
+   applied together only if the combined reading, fitted from scratch, scores better than the pass's
+   starting point; otherwise they are tried one at a time. The search stops when a pass changes
+   nothing, after at most four passes.
 5. **Selection score.** Each fit is scored by how well it predicts 128 language episodes set aside
    from fitting, in nats per sentence. These come from the training split, never from the held-out
    episodes used for scoring. The reading the search ends with is the pair's answer. It is scored
@@ -759,10 +762,15 @@ Three further observations from development shaped the design:
   draw; the fresh pairs checked before registration train their own models and will show what is
   typical.
 
-Every figure in this section is recorded in the project's experiment log (entries 134-139).
+Every figure in this section is recorded in the project's experiment log (entries 134-140).
 
-The co-occurrence and lookup-table controls of the current method have so far been run only on tiny
-test pairs [TBD: both, on both tuning pairs, before registration].
+On the development pairs the current method's co-occurrence control reached 3.5%, 40.0% and 12.0%,
+and its lookup-table control 5.8% and 80.8% on the two tuning pairs (entry 140). Run end to end with
+freshly trained models, the frozen pipeline selected the true reading on tuning pair 2 (92.3%) but a
+wrong one on pair 1 (6.0%), though the true reading scored far higher when fitted from scratch: the
+search applied swaps that had each been tested alone all at once, and never checked its final move.
+Each pass's move is now checked by a fit from scratch, and both pairs select the true reading (87.3%
+and 92.3%).
 
 ### 8.4 Lessons that shaped the design
 

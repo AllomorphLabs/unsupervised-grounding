@@ -50,6 +50,9 @@ class ExactSettings:
     # GPU's ordinary additions vary in their last digits, and a fit can then end in a different
     # optimum depending on what ran before it in the process (log entry 138)
     torch_deterministic: bool = False
+    # a pass's combined move is kept only if its fit from scratch scores higher than the pass's
+    # starting reading (otherwise its swaps one at a time, strongest first); log entry 140
+    verify: bool = False
 
     @classmethod
     def from_yaml(cls, path: Path) -> ExactSettings:
@@ -114,6 +117,7 @@ def run_exact(
         passes=settings.passes,
         margin_z=settings.margin_z,
         settled_z=settings.settled_z,
+        verify=settings.verify,
         seed=root,
         log=log,
         kappa=settings.kappa,
@@ -148,7 +152,7 @@ def run_exact(
             }
         ],
         "selected": 0,
-        "decisions": [dict(d, swap=list(d["swap"])) for d in decisions],
+        "decisions": [dict(d, swap=list(d["swap"])) if "swap" in d else d for d in decisions],
         "seconds": round(time.time() - t0),
     }
     (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
@@ -174,6 +178,8 @@ def main(argv=None):
     ap.add_argument(
         "--settled", type=float, default=None, help="skip swaps rejected earlier by this many SE"
     )
+    ap.add_argument("--passes", type=int, default=None, help="search passes (at most)")
+    ap.add_argument("--verify", action="store_true", default=None, help="check each pass's move")
     ap.add_argument("--lang-model", default=None, help="the pair's language model (models/<name>)")
     ap.add_argument("--frame-model", default=None, help="the pair's frame model (models/<name>)")
     a = ap.parse_args(argv)
@@ -187,7 +193,8 @@ def main(argv=None):
     except ValueError:  # (an older config with no "exact:" section: the class's defaults)
         settings = ExactSettings()
     given = {"top": a.top, "sampler": a.sampler, "fused": a.fused, "estep": a.estep,
-             "settled_z": a.settled, "cache": False if a.no_cache else None}  # fmt: skip
+             "settled_z": a.settled, "cache": False if a.no_cache else None,
+             "passes": a.passes, "verify": a.verify}  # fmt: skip
     settings = replace(settings, **{k: v for k, v in given.items() if v is not None})
     cancel = torch.load(a.cancel, weights_only=False) if a.cancel else None
     cfg = DecipherConfig.from_yaml(a.config)

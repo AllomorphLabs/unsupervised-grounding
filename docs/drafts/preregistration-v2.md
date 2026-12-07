@@ -999,9 +999,12 @@ stronger cipher solver could do better), and is not itself a test.
    the summaries). It is compared with a control given the same treatment without the swap. A swap
    is accepted if it wins by more than three standard errors (a paired bootstrap over the
    held-aside episodes) and rejected if it loses by more. Otherwise both readings are fitted from
-   scratch and the one with the better selection score is kept. The search makes up to two passes. A
-   swap rejected by more than ten standard errors is not tried again while its two names stay where
-   they were.
+   scratch and the one with the better selection score is kept. The swaps accepted in a pass were
+   each tested alone, so they are applied together only if the combined reading, fitted from
+   scratch, has a better selection score than the pass's starting reading; otherwise they are tried
+   one at a time, strongest first, and the first that improves the score is taken. The search stops
+   when a pass changes nothing, after at most four passes. A swap rejected by more than ten standard
+   errors is not tried again while its two names stay where they were.
 6. **Selection score.** A fit's log-likelihood of 128 language episodes set aside from fitting,
    averaged per sentence, in nats. They come from the training split, never from the held-out
    episodes used for scoring.
@@ -1068,9 +1071,16 @@ The state-vector run used the current tie rule. Development checks with the froz
 registration:
 
 - the frozen pipeline end to end, with the registered training configurations, on tuning pairs 1 and
-  2 [TBD];
+  2 (entry 140): pair 2 selected the true reading (92.3%); pair 1 selected a wrong reading (6.0%),
+  although its true reading, fitted from scratch, scored far higher (87.3%). The search had applied
+  swaps tested one by one all together, and never checked its last move. Each pass's move is now
+  checked by a fit from scratch (Section 6.1, step 5); with that, both pairs select the true reading
+  (87.3% and 92.3%), each faster than before;
 - the co-occurrence and lookup-table controls on tuning pairs 1 and 2, and the co-occurrence control
-  on the earlier rehearsal pair, which set the H2 margin (Section 5.2) [TBD];
+  on the earlier rehearsal pair, which set the H2 margin (Section 5.2): co-occurrence 3.5%, 40.0% and
+  12.0%, lookup table 5.8% and 80.8% (entry 140; run with the search before the check was added, and
+  being repeated with it [TBD]);
+- the frozen pipeline at the main worlds' size on the earlier rehearsal pair [TBD];
 - the score differences between equally right readings (Section 5.3, (a2); experiment log,
   entries 135-136): 0.0016 on tuning pair 1, 0.029 on tuning pair 2 and 0.041-0.061 on the spent
   rehearsal pair, against at least 0.29 for every wrong reading tested (on the rehearsal pair a

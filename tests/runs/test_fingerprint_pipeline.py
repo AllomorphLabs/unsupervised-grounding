@@ -36,8 +36,8 @@ SEARCH = replace(
     TINY, recent_change=True, update_wait_moves=True, deterministic=True, inverse_support=True
 )
 SETTINGS = ExactSettings(
-    top=4, passes=2, chunk=8, cancel_n=12, cancel_ctx=6, cancel_sent=3, cache=False,
-    sampler="v2", fused=False, estep="exact", settled_z=10.0,
+    top=4, passes=4, chunk=8, cancel_n=12, cancel_ctx=6, cancel_sent=3, cache=False,
+    sampler="v2", fused=False, estep="exact", settled_z=10.0, verify=True,
 )  # fmt: skip
 GOLDEN = Path(__file__).resolve().parents[1] / "golden" / "pipeline-cpu.json"
 

@@ -13,7 +13,7 @@ exact:
   kappa: 0.2          # the language model's summaries' weight against the words
   chunk: 4            # episodes decoded at once (speed only)
   top: 32             # candidate readings, ranked by count mismatch, whose single swaps are tested
-  passes: 2           # search passes
+  passes: 4           # search passes at most (the search stops when a pass changes nothing)
   margin_z: 3.0       # a brief refit decides a swap only by more than this many standard errors
   settled_z: 10.0     # a later pass skips a swap rejected by more than this, both slots unchanged
   cancel_n: 100       # the language model's swap prior: candidate sentences,
@@ -24,6 +24,7 @@ exact:
   fused: true         # the fused GPU kernels (decision 57)
   estep: exact        # exact EM: expected counts, not sampled histories (decision 59)
   torch_deterministic: true  # PyTorch's deterministic algorithms: a fit independent of what ran before it (log entry 138)
+  verify: true        # a pass's combined move kept only if its fit from scratch scores higher (log entry 140)
 
 # Which data a fit reads
 lang_model: lang      # each pair's models, as the pipeline names them (models/lang, models/obs)

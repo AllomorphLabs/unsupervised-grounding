@@ -201,6 +201,7 @@ def search(
     seed: int = 0,
     log=print,
     settled_z: float | None = None,
+    verify: bool = False,
     **kw,
 ):
     """The matching search; returns (matching, its fit, decoder, summary model, a log of
@@ -208,7 +209,15 @@ def search(
 
     ``settled_z``: a later pass does not test again a swap an earlier pass rejected by more than
     this many standard errors, if the two slots still hold the same names (the same candidate;
-    only other slots' names have changed since). None: every swap is tested in every pass."""
+    only other slots' names have changed since). None: every swap is tested in every pass.
+
+    ``verify``: a pass's swaps, each tested alone from the same reading, are applied together only
+    if the combined reading's fit from scratch scores higher on the held-out episodes than the
+    pass's own (the rule decision 56 uses for near-ties); otherwise the pass's winning swaps are
+    tried one at a time, strongest first, and the first whose fit from scratch scores higher is
+    taken; if none does, the search stops. Without it, swaps that each help alone could conflict
+    when applied together, and the last pass's move was never checked (log entry 140). The fit that
+    wins starts the next pass, so a check that succeeds costs nothing extra."""
     D = P.D
     ranked = sorted(D.matchings(), key=D.count_mismatch)
     best, pool = ranked[0], set(ranked[:top])
@@ -289,13 +298,34 @@ def search(
             if verdict == "reject" and se > 0:
                 settled[key] = -d / se
             if win:
-                kept.append((i, j))
-        used, new = set(), best
-        for i, j in kept:
+                kept.append((i, j, d / se if se > 0 else float("inf")))
+        used, new, applied = set(), best, []
+        for i, j, _z in kept:
             if i in used or j in used:
                 continue
             used |= {i, j}
             new = swap(new, i, j)
+            applied.append((i, j))
+        if verify and new != best:
+            base = cold_score(best, (f, dec, g))
+            if cold_score(new) > base:
+                log(f"pass {p + 1}: combined move checked ({cold[new] - base:+.4f})")
+            else:
+                log(
+                    f"pass {p + 1}: combined move loses ({cold[new] - base:+.4f}); "
+                    "one swap at a time"
+                )
+                new, applied = best, []
+                for i, j, _z in sorted(kept, key=lambda k: -k[2]):
+                    cand = swap(best, i, j)
+                    if cold_score(cand) > base:
+                        log(f"pass {p + 1}: swap {i}<->{j} alone ({cold[cand] - base:+.4f})")
+                        new, applied = cand, [(i, j)]
+                        break
+            for k in [k for k in reuse if k != new]:
+                del reuse[k]  # only the next pass's starting fit is kept (GPU memory)
+            # the swaps this pass applied (what the scoring stage's replay follows)
+            decisions.append({"pass": p + 1, "verify": True, "applied": [list(s) for s in applied]})
         if new == best:
             break
         best = new

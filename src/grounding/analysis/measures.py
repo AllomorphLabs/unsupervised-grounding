@@ -289,9 +289,16 @@ def replay(ranked: list, decisions: list, passes: int) -> list[tuple[GridMatchin
         if not here:
             out.append((best, []))
             break
+        checks = [d for d in here if d.get("verify")]
+        here = [d for d in here if not d.get("verify")]
         tested = [tuple(d["swap"]) for d in here if d["verdict"] != "settled"]
         out.append((best, tested))
-        kept = [tuple(d["swap"]) for d in here if d["verdict"] in ("keep", "undecided: swapped")]
+        if checks:  # (verified passes) the swaps the pass applied after its check
+            kept = [tuple(s) for s in checks[0]["applied"]]
+        else:
+            kept = [
+                tuple(d["swap"]) for d in here if d["verdict"] in ("keep", "undecided: swapped")
+            ]
         used, new = set(), best
         for i, j in kept:
             if i in used or j in used:

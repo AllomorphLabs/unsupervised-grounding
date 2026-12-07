@@ -20,7 +20,7 @@ taught us.
 
 ## Where we are now
 
-*(Updated as the work moves on. Last updated after experiment 139.)*
+*(Updated as the work moves on. Last updated after experiment 140.)*
 
 **The exact engine, end to end (entries 126-135).** A decipherer that infers exactly over a graph of
 the world's states built from the frame model, chooses the matching by count mismatch, tests the few
@@ -30,7 +30,9 @@ it finds the true matching up to the world's exact symmetries on both tuning pai
 the spent rehearsal pair at the main worlds' size (84.9%, 53 minutes) and on state vectors (lured pair 0,
 69.7%). The search shows no lean (entry 135). Fits reproduce bit for bit whatever ran before them
 (entry 138). The language model's prior now trusts only endings the corpus shows after their onsets,
-which gains 2-5 points under the truth on every development fit (entry 139). Next: the frozen pipeline and both controls on the tuning
+which gains 2-5 points under the truth on every development fit (entry 139). The frozen pipeline
+exposed a flaw in the search (swaps applied together unchecked); each pass's move is now checked by a
+fit from scratch, and both tuning pairs end on the true reading, faster (entry 140). Next: the frozen pipeline and both controls on the tuning
 pairs, then freezing, then the checks on fresh pairs and on the new calibration and rehearsal worlds
 before registration.
 
@@ -4045,3 +4047,49 @@ The matrix varies between training runs of the same recipe: it adds variance bet
   meant to alter results). Two tests (`tests/align/test_exact_support.py`).
 - *Not yet known:* the effect on the full search (the development checks' frozen-pipeline runs on
   both tuning pairs, now running with it), and on fresh pairs, which the confirmation checks will show.
+
+**140. The development checks, and a flaw in the search they exposed: a pass's swaps are now applied together only if the combined reading wins a fit from scratch (7 December).**
+- *Why:* the checks of pre-registration §6.3 before the freeze: the co-occurrence and lookup-table
+  controls on the development pairs, and the frozen pipeline end to end (`grounding.runs.pair`: corpora,
+  both models trained by the registered recipes, the search and the scoring stage) on both tuning pairs,
+  with entry 139's support check on.
+- *Controls* (the search of that morning, two passes, no check): co-occurrence 3.5% on tuning pair 1,
+  40.0% on tuning pair 2, 12.0% on the spent rehearsal pair (41, 13 and 42 minutes); lookup-table frame
+  model 5.8% on pair 1 and 80.8% on pair 2 (8.8% exact: a symmetric image of the truth). The learned
+  frame model's contribution varies widely between pairs.
+- *Frozen pipeline:* pair 2 selected the true reading, **92.3%** (models 44 + 5 minutes, search 18).
+  Pair 1 selected a wrong reading, **6.0%**: the things right, two places exchanged (54-minute search).
+- *Diagnosis, pair 1:* fitted from scratch with the pipeline's own models, the true reading scores
+  18.740 per sentence on the selection episodes (87.3%, pair 1's best fit under the truth; 85.5% without
+  entry 139's check, 18.616) and the selected one 17.305 (6.0%). The models and the selection score are
+  sound; the search missed. Each pass tested every swap alone from the same reading, then applied every
+  winner together: pass 1 applied four (the agents, things 2-3, places 5-6 and places 7-8, the last a
+  gain of 1.15); pass 2, from that combined reading, applied 2-3, 5-6 and 7-8 again, undoing the two
+  wrong moves and the right one, and the search ended after its second pass on a reading it never
+  compared with where it began. The flaw was in the search all along; earlier runs did not trigger it.
+- *The change:* **verified passes** (`verify` in the method config's `exact:` section; at most 4 passes,
+  stopping when a pass changes nothing). A pass's combined move is kept only if its fit from scratch
+  scores higher on the selection episodes than the pass's starting reading's (decision 56's rule for
+  near-ties); otherwise the pass's winning swaps are tried one at a time, strongest first, and the first
+  whose fit from scratch scores higher is taken; if none does, the search stops. A successful check
+  costs nothing extra: its fit starts the next pass. Rule fixed before the runs: pair 1 ends on the true
+  reading up to symmetry, and pair 2 on a reading at least as good as its unverified pipeline's.
+- *Result* (the pipelines' own models and priors):
+
+  | Tuning pair | Unverified search | Verified search |
+  |---|---|---|
+  | 1 | wrong places, 6.0%, 54 min | **the true reading, 87.3%, 29 min** |
+  | 2 | the true reading, 92.3%, 17.6 min | **the true reading, 92.3% (same score), 12.7 min** |
+
+  On pair 1 the combined move lost by 0.197; places 7-8 alone gained 1.920; pass 2 rejected every other
+  swap by 39-51 standard errors and pass 3 changed nothing. On pair 2 the only move, the agents' exact
+  symmetry, lost its check by 0.058 and the search stopped. Fits reproduce bit for bit (pass 1 on pair 1
+  repeated the unverified run's decisions exactly).
+- *Adopted:* `verify: true`, `passes: 4` in both method configs. With it off the code is bit-identical
+  (the golden fingerprint unchanged); the golden pipeline now runs with it on and its record was remade.
+  The scoring stage replays a verified search from the swaps each pass applied.
+- *Still to run:* the frozen pipeline at the main worlds' size on the spent rehearsal pair (its lead
+  over the co-occurrence control, and the cost per pair with the verified search), and the three
+  co-occurrence controls again with the adopted search, which set the H2 margin. A recipe-or-seed
+  comparison of the language model (entry 137's two models differ in recipe as well as seed: lang-v4
+  without the summary decoder's packing, lang-v5-seed1 with it) is also running.
