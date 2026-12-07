@@ -439,9 +439,9 @@ several times as many pairs, beyond the compute budget.
 The within-pair measure is reported beside the across-pair one. With one reading selected per pair it
 carries little extra information, so no power is claimed for it.
 
-None of these simulations models the variance that each pair's own language-model training adds (two
-training runs of the registered recipe differ by about 8 points of accuracy under the true reading;
-Section 6.3), so the stated powers may be somewhat optimistic.
+None of these simulations models the variance that each pair's own language-model training adds
+(language models trained the same way differ by up to about 10 points of accuracy under the true
+reading; Section 6.3), so the stated powers may be somewhat optimistic.
 
 **Other conditions (10 pairs each).** Power analyses were run only for H2 and H3 (a1) and (b). Every
 other condition has 10 pairs, the floor the proposal sets per condition. Each of their tests below
@@ -928,7 +928,7 @@ stronger cipher solver could do better), and is not itself a test.
   `--control cooccurrence` or `--control lookup`, which change only the models used.
 - **H1:** the grammar-only condition's corpora by `python -m grounding.data.make
   configs/conditions/grammar-only.yaml --pairs 0-9`, its language models by `python -m
-  grounding.models.train runs/grammar-only/pair-<k> --stream lang --config configs/lang-v5.yaml`
+  grounding.models.train runs/grammar-only/pair-<k> --stream lang --config configs/lang-v4.yaml`
   (only the language model is needed); then, on every pair whose language model H1 reads (overlap
   level 1, the scrambled world and grammar only), `python -m grounding.analysis.h1
   runs/<condition>/pair-<k>`.
@@ -948,7 +948,7 @@ stronger cipher solver could do better), and is not itself a test.
   episode by episode), at the main worlds' size as on a small test pair, since the method runs with
   PyTorch's deterministic algorithms (entry 138).
 - **Model training,** each for a fixed number of steps, in PyTorch's deterministic mode:
-  `configs/lang-v5.yaml` (the language model, 50,000 steps), `configs/grid-frame-model-v2.yaml` (the
+  `configs/lang-v4.yaml` (the language model, 50,000 steps), `configs/grid-frame-model-v2.yaml` (the
   grid world model, 20,000 steps) and `configs/state-frame-model.yaml` (the state-vector world model,
   20,000 steps, unchanged: the grid model's speed settings were validated on grid video only); sha256
   [TBD], [TBD] and `325ec350a5bd0fcff165575fa8b8c4e0e355c7d4f3663cd95ec6ecc4ed86788a`.
@@ -1094,16 +1094,22 @@ registration:
   across pairs, but it can decide a pair's naming.
 
 The language model's training run is a large source of variance between pairs (entry 137): two
-models of the registered recipe, differing only in their training seed, fitted under the true reading
-of the spent rehearsal pair gave 80.3% and 69.4%, about two thirds of the gap through the prior. The
+models with almost equal validation losses, fitted under the true reading of the spent rehearsal pair,
+gave 80.3% and 69.4%, about two thirds of the gap through the prior. The
 prior was not noisy (built from four times as many contexts, each model's gave the same result), but
 the weaker model's chose endings that cannot follow their onsets, measured on insertions the data
 never contain. The method now counts an ending only if the corpus shows it directly after the onset
 (entry 139): the two models then give 82.5% and 74.2%, and the tuning pairs, fitted under the true
 reading, rise from 79.2% to 82.3% and from 88.9% to 92.8%. Two softer changes were tested first and
-rejected by a rule set before the runs. The remaining variance adds noise, not bias, since each pair trains its own
-model; the design absorbs it by using the pair as the unit. The power analyses of Section 3.3 did not
-model it.
+rejected by a rule set before the runs. The two models also came from two versions of the training
+recipe, which compute the same loss and differ only in how the summary's targets are laid out.
+Two further models separated recipe from seed (entry 141): the
+earlier recipe gave 82.5% and 82.7% with two seeds, the later 72.8% and 74.2%, with equal losses on
+both parts of their training objective. No defect was found, but at the main worlds' size the earlier
+recipe read better with both seeds, so it is registered (`configs/lang-v4.yaml`). Validation loss
+does not predict which model the method reads well. The variance adds noise, not bias, since each pair trains its
+own model; the design absorbs it by using the pair as the unit. The power analyses of Section 3.3 did
+not model it.
 
 ### 6.4 Confirmation and calibration of the frozen method
 

@@ -38,7 +38,9 @@ from grounding.models.train import ModelsConfig, train
 
 CONFIGS = Path(__file__).resolve().parents[3] / "configs"
 METHOD = {"grid": CONFIGS / "exact-method.yaml", "state": CONFIGS / "exact-method-state.yaml"}
-LANG = CONFIGS / "lang-v5.yaml"
+# the language model's registered recipe: v4, not v5 (log entry 141: on the main-size rehearsal pair
+# v5's models read about 9 points worse under the true reading, with two seeds each)
+LANG = CONFIGS / "lang-v4.yaml"
 FRAMES = {"grid": CONFIGS / "grid-frame-model-v2.yaml", "state": CONFIGS / "state-frame-model.yaml"}
 LANG_NAME, FRAME_NAME = "lang", "obs"
 

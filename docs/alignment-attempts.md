@@ -20,7 +20,7 @@ taught us.
 
 ## Where we are now
 
-*(Updated as the work moves on. Last updated after experiment 140.)*
+*(Updated as the work moves on. Last updated after experiment 141.)*
 
 **The exact engine, end to end (entries 126-135).** A decipherer that infers exactly over a graph of
 the world's states built from the frame model, chooses the matching by count mismatch, tests the few
@@ -32,7 +32,9 @@ the spent rehearsal pair at the main worlds' size (84.9%, 53 minutes) and on sta
 (entry 138). The language model's prior now trusts only endings the corpus shows after their onsets,
 which gains 2-5 points under the truth on every development fit (entry 139). The frozen pipeline
 exposed a flaw in the search (swaps applied together unchecked); each pass's move is now checked by a
-fit from scratch, and both tuning pairs end on the true reading, faster (entry 140). Next: the frozen pipeline and both controls on the tuning
+fit from scratch, and both tuning pairs end on the true reading, faster (entry 140). The language
+model's registered recipe is v4: at the main size v5's models read about 9 points worse with two
+seeds each, for no cause found (entry 141). Next: the frozen pipeline and both controls on the tuning
 pairs, then freezing, then the checks on fresh pairs and on the new calibration and rehearsal worlds
 before registration.
 
@@ -4093,3 +4095,37 @@ The matrix varies between training runs of the same recipe: it adds variance bet
   co-occurrence controls again with the adopted search, which set the H2 margin. A recipe-or-seed
   comparison of the language model (entry 137's two models differ in recipe as well as seed: lang-v4
   without the summary decoder's packing, lang-v5-seed1 with it) is also running.
+
+**141. Recipe or seed: the language model's v5 recipe reads about 9 points worse than v4 on the main-size rehearsal pair; v4 registered (7 December).**
+- *Why:* entry 137's two language models differed in recipe as well as seed. lang-v4 (82.5% under the
+  true reading with entry 139's check) was trained with `configs/lang-v4.yaml`; lang-v5-seed1 (74.2%)
+  with `configs/lang-v5.yaml`, the registered recipe, which adds only the summary decoder run on each
+  sentence end's real next tokens, packed (decision 60: the same loss in float64).
+- *How:* two more 50,000-step models on the spent rehearsal pair, filling a 2x2 (v5 with the first
+  seed, v4 with the second), each fitted under the true reading with its own summaries and prior and
+  entry 139's check (`prior_variant.py`), scored up to symmetry.
+- *Result:*
+
+  | Recipe | First seed | Second seed |
+  |---|---|---|
+  | v4 | 82.5% (validation loss 0.8970) | **82.7%** (0.8973) |
+  | v5 | **72.8%** (0.8961) | 74.2% (0.8988) |
+
+  The seeds agree within each recipe (0.2 and 1.4 points); the recipes differ by about 9.
+- *Not a defect in v5's training, as far as can be found.* Reading the code: the packed decoder sees
+  the same inputs, positions, causal attention, targets and dtypes as the padded one, and the graph keys
+  fix every buffer's shape. Splitting each model's held-out loss (`scripts/diagnostics/loss_parts.py`, 256
+  held-out episodes, eager float32): next-token 0.4413, 0.4414, 0.4416, 0.4419 and the summary's
+  prediction of the next 48 tokens 0.4580, 0.4572, 0.4569, 0.4585 (v4 first seed, v4 second, v5 first,
+  v5 second). The v5 models are as good at everything they are trained on; the difference shows only
+  in how the method reads their summaries. The cause is not known; with two models a cell, chance is
+  not excluded (the top two of four fall in one cell one time in three by chance alone).
+- *Against it:* on the tuning pairs, v5 models gave the best fits under the truth so far (87.3% and
+  92.3%, entry 140), with no v4 model there to compare.
+- *Adopted:* the registered pipeline trains the language model with `configs/lang-v4.yaml`
+  (`grounding.runs.pair.LANG`): at the main worlds' size, the only size where both were tested, it read
+  better with both seeds, and it costs about 13% more training time (about 5 minutes a pair). The frozen
+  pipeline at the main size on the rehearsal pair, with v4, is queued; it is a fresh sample of the
+  recipe registered.
+- *A lesson:* validation loss does not predict which model the method reads well (the lowest loss
+  here, 0.8961, gave the lowest accuracy).

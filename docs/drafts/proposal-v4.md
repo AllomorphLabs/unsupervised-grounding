@@ -747,22 +747,26 @@ Three further observations from development shaped the design:
   fitted from scratch differ by only 0.0016. Since each pair's starting reading is random with
   respect to the truth, such a lean cannot bias swap rates across pairs, but it can decide a pair's
   naming without full fits.
-- **The language model's training run matters.** Two language models trained by the registered
-  recipe, differing only in their training seed and with almost equal validation losses, were each
-  fitted under the true reading of the rehearsal pair: 80.3% and 69.4%. About two thirds of the gap
-  came through the model's prior, the rest through its summaries. The prior was not noisy: built from
+- **The language model's training run matters.** Two language models with almost equal validation
+  losses were each fitted under the true reading of the rehearsal pair: 80.3% and 69.4%. About two
+  thirds of the gap came through the model's prior, the rest through its summaries. The prior was not noisy: built from
   four times as many contexts, each model's prior gave the same result. The weaker model's prior
   chose endings that cannot follow their onsets (that B "took" the vase ends B holding it), because
   the prior inserts sentences where the data never put them. The method now counts an ending only if
   the corpus shows it directly after the onset at least once. With that, the two models give 82.5%
-  and 74.2%, and the tuning pairs rise from 79.2% to 82.3% and from 88.9% to 92.8% (entry 139). The
-  remaining gap of about 8 points is a large source of variance between pairs. It adds noise, not bias, since
-  each pair trains its own model, and the design absorbs it by using the pair as the unit. Every
-  result of the current method on the rehearsal pair used the first model, which may be the better
-  draw; the fresh pairs checked before registration train their own models and will show what is
-  typical.
+  and 74.2%, and the tuning pairs rise from 79.2% to 82.3% and from 88.9% to 92.8% (entry 139).
+  The two models had also been trained by two versions of the recipe, which differ only in how the
+  summary's training targets are laid out in memory and compute the same loss. Two more models
+  separated recipe from seed (entry 141): the earlier recipe gave 82.5% and 82.7% with two seeds, the
+  later one 72.8% and 74.2%, though all four have equal losses on both parts of what they are trained
+  on. No defect was found and the cause is not known, but at the main worlds' size the earlier recipe
+  read better with both seeds, so it is the one registered (about 5 minutes more training a pair).
+  Validation loss does not predict which model the method reads well. The variance that remains
+  between models adds noise, not bias, since each pair trains its own model, and the design absorbs
+  it by using the pair as the unit; the fresh pairs checked before registration train their own
+  models.
 
-Every figure in this section is recorded in the project's experiment log (entries 134-140).
+Every figure in this section is recorded in the project's experiment log (entries 134-141).
 
 On the development pairs the current method's co-occurrence control reached 3.5%, 40.0% and 12.0%,
 and its lookup-table control 5.8% and 80.8% on the two tuning pairs (entry 140). Run end to end with
@@ -865,8 +869,8 @@ positive ones. Further limits of this design:
   far as the flow mirror shows grading and the co-occurrence control rules out frequency elsewhere.
 - Whether every kind of entity shares one curve is tested with coarse resolution. The study can
   detect one kind lying off the curve by a large factor, but not small differences between kinds.
-- The method's accuracy depends strongly on the language model's training run (two runs of the
-  registered recipe differ by about 8 points under the true reading). This widens the spread between
+- The method's accuracy depends strongly on the language model's training run (models trained the
+  same way differ by up to about 10 points under the true reading). This widens the spread between
   pairs, which the power analyses did not model, so the registered tests may have somewhat less power
   than stated.
 - The language model has no count-based replacement, so what it contributes is measured only by
