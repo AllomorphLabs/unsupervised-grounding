@@ -486,7 +486,9 @@ read as a code for a hidden plain text. No labels or paired examples are used. T
    also learns how the language model's sentence summaries depend on the world state, and on the
    change that just happened. Entities of the same kind, such as two agents, share one wording model.
    A prior comes from the language model itself: which sentences, inserted after another in real
-   contexts, undo that sentence's effect on its summary (as a drop undoes a take). It seeds how the end
+   contexts, undo that sentence's effect on its summary (as a drop undoes a take). Only sentences the
+   corpus shows directly after the other count, so the model is never asked about sequences its data
+   never contain. It seeds how the end
    of each fact is worded. The fit runs a fixed schedule: eight rounds on the words alone, then three that also use
    the summaries.
 4. **Search.** The best-ranked reading is fitted first. Then each swap of two names that leads to
@@ -546,8 +548,8 @@ whose hashes are registered, and every pair runs through one command.
 Every run records its configuration, seeds and code commit. From those alone it is meant to
 reproduce exactly, on the same GPU and software (registered with the pre-registration): the corpora,
 the trained models (training runs in PyTorch's deterministic mode), the search and the scores. This
-is verified on small pairs. At the main worlds' size two development scripts disagreed on one
-pair's fits, and the cause is to be found and removed before the method is frozen. A test runs a small pair
+holds at the main worlds' size too: with PyTorch's deterministic algorithms switched on, a fit
+reproduces bit for bit whatever ran before it in the process, at no cost in speed. A test runs a small pair
 through the whole pipeline and compares a fingerprint of its results with one recorded at
 registration, so later code changes can be checked against it.
 
@@ -731,7 +733,8 @@ Three further observations from development shaped the design:
 - **Equally right readings can differ in score.** Fitted from scratch, the two namings of an exact
   symmetry differ by 0.0016 and 0.029 nats per sentence on the two tuning pairs, and by 0.041-0.061
   on the rehearsal pair. Every wrong reading tested trails the truth by at least 0.29 (0.29-1.96).
-  (A second script gave 0.013-0.081 on the rehearsal pair; that discrepancy is being tested.) The first numbers are the
+  (A second script gave 0.013-0.081 on the rehearsal pair: before the method ran with PyTorch's
+  deterministic algorithms, a fit shifted by about 0.01 depending on what had run before it.) The first numbers are the
   method's resolution in a single pair, and they are comparable to the ideal evidence at the most
   strongly broken near-symmetries (0.10-0.25 per sentence; Section 4.3). So even strongly broken
   near-symmetries may often be confused, which the graded test measures.
@@ -741,13 +744,22 @@ Three further observations from development shaped the design:
   fitted from scratch differ by only 0.0016. Since each pair's starting reading is random with
   respect to the truth, such a lean cannot bias swap rates across pairs, but it can decide a pair's
   naming without full fits.
-- **The language model's swap prior matters.** Fitted under the true reading on the rehearsal pair,
-  with only the prior exchanged, priors from two language models trained for the registered 50,000
-  steps gave 80.3% and 79.3%; priors from two trained for 24,000 steps, a recipe that was not
-  adopted, gave 67.4% and 75.5%. Priors vary between training runs, which adds variance between
-  pairs; the design absorbs it by using the pair as the unit [TBD: a further 50,000-step model].
+- **The language model's training run matters.** Two language models trained by the registered
+  recipe, differing only in their training seed and with almost equal validation losses, were each
+  fitted under the true reading of the rehearsal pair: 80.3% and 69.4%. About two thirds of the gap
+  came through the model's prior, the rest through its summaries. The prior was not noisy: built from
+  four times as many contexts, each model's prior gave the same result. The weaker model's prior
+  chose endings that cannot follow their onsets (that B "took" the vase ends B holding it), because
+  the prior inserts sentences where the data never put them. The method now counts an ending only if
+  the corpus shows it directly after the onset at least once. With that, the two models give 82.5%
+  and 74.2%, and the tuning pairs rise from 79.2% to 82.3% and from 88.9% to 92.8% (entry 139). The
+  remaining gap of about 8 points is a large source of variance between pairs. It adds noise, not bias, since
+  each pair trains its own model, and the design absorbs it by using the pair as the unit. Every
+  result of the current method on the rehearsal pair used the first model, which may be the better
+  draw; the fresh pairs checked before registration train their own models and will show what is
+  typical.
 
-Every figure in this section is recorded in the project's experiment log (entries 134-136).
+Every figure in this section is recorded in the project's experiment log (entries 134-139).
 
 The co-occurrence and lookup-table controls of the current method have so far been run only on tiny
 test pairs [TBD: both, on both tuning pairs, before registration].
@@ -845,6 +857,10 @@ positive ones. Further limits of this design:
   far as the flow mirror shows grading and the co-occurrence control rules out frequency elsewhere.
 - Whether every kind of entity shares one curve is tested with coarse resolution. The study can
   detect one kind lying off the curve by a large factor, but not small differences between kinds.
+- The method's accuracy depends strongly on the language model's training run (two runs of the
+  registered recipe differ by about 8 points under the true reading). This widens the spread between
+  pairs, which the power analyses did not model, so the registered tests may have somewhat less power
+  than stated.
 - The language model has no count-based replacement, so what it contributes is measured only by
   removing it, not against a simpler language model.
 - Partial overlap is tested only up to one missing object or kind of event per world, the size the

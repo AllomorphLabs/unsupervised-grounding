@@ -87,3 +87,24 @@ def cancellation_matrix(
         "counts": [cnt[s] for s in cands],
         "E1": E1.mean(1).cpu(),
     }
+
+
+def follows(lang, cands, n_episodes: int = 20000) -> torch.Tensor:
+    """How often each candidate sentence comes immediately after each other one in the corpus's own
+    episodes (the same training episodes the candidates are drawn from): F[i, j] counts s_j
+    directly after s_i. No labels: where F[i, j] is 0 the data never show s_j after s_i, so the
+    language model's response to that insertion is unconstrained by its training (log entry 139).
+    """
+    w = lang.words
+    stop, epi = w.index(STOP), w.index(EPISODE)
+    index = {tuple(s): k for k, s in enumerate(cands)}
+    F = torch.zeros(len(cands), len(cands))
+    for e in np.flatnonzero(~lang.held_out)[:n_episodes]:
+        t = lang.episode(e)
+        b, prev = 0, None
+        for x in np.flatnonzero(t == stop):
+            k = index.get(tuple(int(v) for v in t[b:x] if v != epi))
+            if prev is not None and k is not None:
+                F[prev, k] += 1
+            prev, b = k, x + 1
+    return F

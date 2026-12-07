@@ -46,6 +46,10 @@ class ExactSettings:
     # a later pass skips a swap rejected earlier by more than this many standard errors, both slots
     # unchanged (None: test every swap in every pass)
     settled_z: float | None = None
+    # PyTorch's deterministic algorithms for the whole process (warnings only): without them the
+    # GPU's ordinary additions vary in their last digits, and a fit can then end in a different
+    # optimum depending on what ran before it in the process (log entry 138)
+    torch_deterministic: bool = False
 
     @classmethod
     def from_yaml(cls, path: Path) -> ExactSettings:
@@ -58,6 +62,17 @@ class ExactSettings:
         if data is None:
             raise ValueError(f"{path} has no 'exact:' section")
         return cls(**data)
+
+
+def set_deterministic(settings: ExactSettings) -> None:
+    """Switch on PyTorch's deterministic algorithms if the method asks for them (warnings only, so
+    an operation with no deterministic version is reported, not refused), without their NaN fill of
+    new memory: a guard against reading memory never written, which no part of the method does (a
+    fit with the guard on came out the same, bit for bit) and which cost about 14% of a search's
+    time (log entry 138)."""
+    if settings.torch_deterministic:
+        torch.use_deterministic_algorithms(True, warn_only=True)
+        torch.utils.deterministic.fill_uninitialized_memory = False
 
 
 def save_prepared(P, out: Path) -> None:
@@ -82,6 +97,7 @@ def run_exact(
 ) -> dict:
     pair = Path(pair)
     out = pair / "align" / name
+    set_deterministic(settings)
     root = read_record(pair / "data").seed
     write_record(out, make_record({"exact": asdict(settings), "decipher": asdict(cfg)}, root))
     t0 = time.time()

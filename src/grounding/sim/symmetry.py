@@ -141,10 +141,21 @@ def is_automorphism(world: World, r: Relabel, kernels: dict[State, Kernel]) -> b
     return all(_kernel_at(world, kernels, r.state(s)) == r.kernel(k) for s, k in kernels.items())
 
 
+_GROUPS: dict[World, list[Relabel]] = {}
+
+
 def automorphisms(world: World, kernels: dict[State, Kernel] | None = None) -> list[Relabel]:
-    """The world's symmetry group, identity first."""
+    """The world's symmetry group, identity first. Computed once per world in a process (the check
+    visits every reachable state for every relabelling, which takes many minutes on a main world;
+    scoring a pair asks for it several times, and a condition's pairs share their world)."""
+    if kernels is None and world in _GROUPS:
+        return list(_GROUPS[world])
+    known = kernels is None
     kernels = explore_world(world) if kernels is None else kernels
-    return [r for r in candidates(world) if is_automorphism(world, r, kernels)]
+    group = [r for r in candidates(world) if is_automorphism(world, r, kernels)]
+    if known:
+        _GROUPS[world] = group
+    return list(group)
 
 
 def total_variation(p: Kernel, q: Kernel) -> Fraction:

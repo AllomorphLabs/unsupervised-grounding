@@ -20,7 +20,7 @@ taught us.
 
 ## Where we are now
 
-*(Updated as the work moves on. Last updated after experiment 136.)*
+*(Updated as the work moves on. Last updated after experiment 139.)*
 
 **The exact engine, end to end (entries 126-135).** A decipherer that infers exactly over a graph of
 the world's states built from the frame model, chooses the matching by count mismatch, tests the few
@@ -28,7 +28,9 @@ swaps it can't decide by brief refits, and settles close calls by fitting both r
 with an event-aware summary and exact EM. With no truth in the method (development versions, entry 134)
 it finds the true matching up to the world's exact symmetries on both tuning pairs (86.6%, 86.4%), on
 the spent rehearsal pair at the main worlds' size (84.9%, 53 minutes) and on state vectors (lured pair 0,
-69.7%). The search shows no lean (entry 135). Next: the frozen pipeline and both controls on the tuning
+69.7%). The search shows no lean (entry 135). Fits reproduce bit for bit whatever ran before them
+(entry 138). The language model's prior now trusts only endings the corpus shows after their onsets,
+which gains 2-5 points under the truth on every development fit (entry 139). Next: the frozen pipeline and both controls on the tuning
 pairs, then freezing, then the checks on fresh pairs and on the new calibration and rehearsal worlds
 before registration.
 
@@ -3940,3 +3942,106 @@ The matrix varies between training runs of the same recipe: it adds variance bet
   can end in a slightly different place from one process to the next. A test is queued: the same
   swapped reading fitted alone in two processes, after the contest's refits, and twice with
   PyTorch's deterministic algorithms on for the whole process (`scripts/diagnostics/repro_fit.py`).
+
+**137. Two language models of the registered recipe differ by 11 points under the truth, and the prior is not noisy (6 December, night).**
+- *Why:* entry 135's swap-prior check (four priors, 80.3%, 79.3%, 67.4%, 75.5%) left open how much two
+  50,000-step models of the registered recipe differ. Pre-set rule: within 2 points of 80.3%.
+- *How (all on the spent rehearsal pair, fitted under the true matching, accuracy up to symmetry):* a
+  second model, `configs/lang-v5.yaml` with another training seed (`lang-v5-seed1`; best validation loss
+  0.899, against 0.897), trained; its prior (cancellation matrix) built; fits with (i) lang-v4's summaries
+  and the new model's prior, and (ii) the new model's own summaries and own prior, as a real pair would
+  have them.
+- *Result:* (i) 72.9% (selection score 18.5897), against 80.3% (18.8020) with lang-v4's own prior; (ii)
+  **69.4%**. The rule fails: the two models differ by about 11 points under the truth, about two thirds
+  of it through the prior, the rest through the summaries; the losses are in hunger (0.90-0.92 against
+  0.94) and the fragile object's location (0.91-0.94 against 0.96). Rebuilt, lang-v4's prior reproduces
+  exactly (18.8020, 80.3%).
+- *Is the prior noisy?* Both priors rebuilt from 4 times the contexts (128 against 32; about 4 minutes
+  each against about 1): lang-v4's 18.8011, **80.32%** (against 80.3%); the new model's 18.5977,
+  **73.7%** (against 18.5897, 72.9%). Neither moves more than a point: 32 contexts estimate each model's prior well, and
+  the difference is in what the two models learned. Nothing is changed.
+- *Meaning:* the language model's training seed is a large source of variance between pairs (here 11
+  points of accuracy under the truth); it adds noise, not bias (each pair trains its own model). Every
+  result of the current method on this pair used lang-v4, which may be the better draw; the fresh
+  confirmation and rehearsal pairs, which train their own models, will show what is typical. Making the
+  method less sensitive to the prior is a candidate for later, unregistered work, not a change before the
+  freeze.
+- *A lesson:* `cancel_sensitivity.py` keeps every earlier fit in GPU memory; three fits at the main
+  worlds' size spilled into shared memory (the GPU idle, about 20 times slower), two do not.
+
+**138. Why two scripts disagreed: a fit depended on what ran before it in the process; PyTorch's deterministic algorithms remove it, at no cost (7 December, night).**
+- *Why:* entries 135-136: two scripts fitting the same swapped reading of the spent rehearsal pair (its
+  agents) from scratch, with the same models and config, gave 18.7207 and 18.7422.
+- *How* (`scripts/diagnostics/repro_fit.py`, the method config, one reading per run): the reading fitted
+  alone in a fresh process, after the truth's fit, or after the truth's fit and the swap's two brief
+  refits; with PyTorch's deterministic algorithms off or on (with and without their NaN fill of new
+  memory). Each run prints the selection score and hashes of its per-episode scores and its graph.
+- *Result, default mode:* alone 18.729042 twice, the hashes differing (the GPU's ordinary additions
+  vary in their last digits from run to run); after the refits 18.720727 (the contest script's
+  18.7207); after the truth's fit 18.7422 (the tie-bound script). So a fit's end point depended on
+  what ran before it in the process, by about 0.01 nats per sentence: last-digit differences tip one
+  of the fit's discrete choices.
+- *Ruled out on the way:* the plain (CPU) path carries nothing over (a fit alone and after another
+  reading identical to the bit, tiny pair); no shared state is written between fits; the kernels
+  use fixed block sizes and rebuild their tables per fit; no global precision setting.
+- *Result, deterministic mode:* **18.742188 with the same per-episode and graph hashes in every case**
+  (alone twice, after the truth's fit, after the refits). Its NaN fill of new memory changed nothing
+  (no part of the method reads memory it hasn't written) but cost time: with it, a fit alone took
+  about 495 s against 441-462 by default, and the refit sequence 1,244 s against 1,095; without it,
+  415 s and 1,076 s, no slower than the default.
+- *Adopted* (Shane's rule: only if it costs little speed): `torch_deterministic: true` in the method
+  config's `exact:` section switches on PyTorch's deterministic algorithms, without the fill, for the
+  search and the scoring stage's fits. Every fit at the main worlds' size now reproduces bit for bit
+  whatever ran before it; the score differences of entries 135-136 measured with the old setting
+  carry that 0.01 of noise.
+- *Also found:* the scoring stage computed each world's symmetry group (every relabelling checked
+  against every reachable state) two or three times per pair, which made the smoke test crawl; it is
+  now computed once per world in a process (exact: the same group).
+
+**139. The prior's endings must follow their onsets in the corpus: both language models and both tuning pairs gain, the two models' gap narrows (7 December, night).**
+- *Why:* entry 137: two language models of the same recipe differ by about 11 points under the true
+  matching on the spent rehearsal pair, two thirds of it through the interventional prior. Shane's
+  instruction: fix it before the freeze with a principled change that costs little speed.
+- *Static reading of the prior:* the endings are chosen by a softmax at temperature 0.05 over the
+  share of an onset's effect each candidate sentence leaves (clipped at 0), so a handful of entries
+  decide everything. Two variants were tested first, each against a rule fixed before the runs (on
+  the rehearsal pair, lang-v5-seed1's 69.4% rises by at least 4 points and lang-v4's 80.3% falls by
+  at most 1; each tuning pair falls by at most 1 against the method without it):
+  - *Softer (temperature 0.25):* lang-v4 75.6%, seed1 70.7%. Rejected.
+  - *No ending for a fact the world graph never switches off:* 80.3% and 69.4%, unchanged (every
+    fact with a seeded ending is switched off somewhere in the graph). Rejected.
+- *What the wrong seeds are* (`scripts/diagnostics/prior_seeds.py`: the truth fitted once, each
+  prior applied to a copy of the fitted tables, glossed with the spent pair's hidden key): seed1
+  seeds "B took the vase" (past tense) as ending "B holds the vase", "A drops the vase at ..." as
+  ending the vase's broken look, and "B goes to the barn" as ending "B eats at the barn" at strength
+  0.68 (lang-v4: 0.14). None can happen straight after its onset: a broken vase can't be dropped, and
+  B must be at the barn to eat there. The prior inserts sentences into random real contexts, so it
+  also measures the model's response to sequences its training data never contain, and there two
+  models of one recipe may answer anything.
+- *A third variant, rejected:* an ending must be read by the tables (best transition) as a change the
+  world graph allows as the fact switches off. It removed seed1's wrong seeds, but also lang-v4's right
+  ones ("B drops the vase" for a hold: a drop's best reading is the object's place). Seed1 67.0%.
+- *The change:* **support**. A candidate counts as an ending only if the pair's own corpus shows it
+  directly after the onset sentence at least once (`cancel.follows`: the same 20,000 training
+  episodes the candidates come from; no labels, no model, the same for every language model of a
+  pair; 27 s of CPU per pair). Every wrong seed above has count 0; the right ones 175-644.
+- *Result, under the true matching, one fit each (default GPU mode, as the baselines):*
+
+  | Fit | Without | With support |
+  |---|---|---|
+  | Rehearsal pair, lang-v5-seed1 | 69.4% | **74.2%** |
+  | Rehearsal pair, lang-v4 | 80.3% | **82.5%** |
+  | Tuning pair 1 | 79.2% | **82.3%** |
+  | Tuning pair 2 | 88.9% | **92.8%** |
+
+  Every condition of the rule holds, and every fit's selection score rises (rehearsal seed1 17.81 to
+  17.94, lang-v4 18.8020 to 18.8033, pair 1 20.31 to 20.52, pair 2 20.53 to 20.77). The gains are in
+  hunger (seed1 0.90 to 0.93) and the fragile object's location (pair 1 glass 0.88 to 0.91; pair 2
+  0.98 to 1.00). The two models' gap narrows from 10.9 to 8.3 points; it is not removed, and the
+  rest of it remains a source of variance between pairs.
+- *Adopted:* `inverse_support: true` in both method configs (`inverse_tau`, `inverse_graph` and
+  `inverse_compat` written out at their values). With it off the code is bit-identical (the golden
+  fingerprint unchanged); the golden pipeline now runs with it on and its record was remade (a change
+  meant to alter results). Two tests (`tests/align/test_exact_support.py`).
+- *Not yet known:* the effect on the full search (the development checks' frozen-pipeline runs on
+  both tuning pairs, now running with it), and on fresh pairs, which the confirmation checks will show.

@@ -177,6 +177,18 @@ class DecipherConfig:
     # Word counts added up in a fixed order on the GPU (decision 32). Its atomic additions finish
     # in any order, so without this a fit doesn't reproduce itself from the same seeds (entry 116).
     deterministic: bool = False
+    # The exact method's interventional prior (grounding.align.exact.inverse; log entries 137-138):
+    # the temperature of the softmax that picks the sentences ending each fact (0.05: nearly the
+    # single best); and "graph": no ending is seeded for a fact the world graph never switches off
+    # (a broken vase never mends, so no sentence can be its ending); and "compat": a sentence may
+    # seed a fact's ending only if the tables read it as a change the world graph allows as that
+    # fact switches off (log entry 139: one language model seeded "B took the vase" as ending
+    # "B holds the vase"); and "support": a sentence may seed an ending only if the corpus shows it
+    # directly after the onset sentence somewhere (log entry 139).
+    inverse_tau: float = 0.05
+    inverse_graph: bool = False
+    inverse_compat: bool = False
+    inverse_support: bool = False
     # How many of the leading finalists (by selection score) are fitted again from the next seed,
     # each keeping the fit its selection score prefers (decision 37).
     reseed_top: int = 0

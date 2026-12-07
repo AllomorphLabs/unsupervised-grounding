@@ -469,6 +469,9 @@ def measure_pair(
     summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
     record = read_record(folder).config
     exact = record["exact"]
+    if exact.get("torch_deterministic"):  # the same arithmetic as the search's own fits
+        torch.use_deterministic_algorithms(True, warn_only=True)
+        torch.utils.deterministic.fill_uninitialized_memory = False
     cfg = _decipher_config(folder)
     D = GridDecipherer(pair, cfg, device)
     lang_world, obs_world = _lang_world(pair), _obs_world(pair)

@@ -23,6 +23,7 @@ exact:
   sampler: v2         # the incoming-change table (decision 57)
   fused: true         # the fused GPU kernels (decision 57)
   estep: exact        # exact EM: expected counts, not sampled histories (decision 59)
+  torch_deterministic: true  # PyTorch's deterministic algorithms: a fit independent of what ran before it (log entry 138)
 
 # Which data a fit reads
 lang_model: lang      # each pair's models, as the pipeline names them (models/lang, models/obs)
@@ -63,3 +64,9 @@ update_paths: 8
 sampler_graph: true
 sampler_order: plain
 deterministic: true   # every sum on the GPU in a fixed order (decision 57)
+
+# The language model's prior on which sentences end each fact (grounding.align.exact.inverse)
+inverse_tau: 0.05      # the softmax temperature over candidate endings (nearly the single best)
+inverse_graph: false   # (tested, no effect; log entry 139)
+inverse_compat: false  # (tested, harmful; log entry 139)
+inverse_support: true  # an ending counts only if the corpus shows it directly after the onset (log entry 139)

@@ -12,7 +12,8 @@ scores:
   ``two_way_contest.py`` does), then the fit.
 
 ``det=1`` switches on PyTorch's deterministic algorithms for the whole process (warnings only, so an
-operation with no deterministic version is reported, not refused).
+operation with no deterministic version is reported, not refused); ``fill=0`` with it skips their
+NaN fill of new memory.
 
     uv run python scripts/diagnostics/repro_fit.py PAIR CONFIG "things;places" CANCEL i-j
         mode=alone [det=1] [lang=NAME frame=NAME]
@@ -32,6 +33,8 @@ opt = dict(a.split("=", 1) for a in sys.argv[1:] if "=" in a)
 if opt.get("det") == "1":
     torch.use_deterministic_algorithms(True, warn_only=True)
     warnings.simplefilter("always")
+    if opt.get("fill") == "0":  # no NaN fill of new memory (a guard only; training runs without it)
+        torch.utils.deterministic.fill_uninitialized_memory = False
 
 from grounding.align.decipher import DecipherConfig, GridDecipherer, GridMatching  # noqa: E402
 from grounding.align.exact.search import (  # noqa: E402

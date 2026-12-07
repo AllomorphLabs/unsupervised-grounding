@@ -76,7 +76,16 @@ class ExactFit:
         """What a fit applies after every change of its tables: the inverse prior, then the
         backgrounds."""
         if self.inverse is not None:
-            self.inverse.apply(self.f, self.D.U, beta=self.inv_beta, strength_on=self.inv_strength)
+            self.inverse.apply(
+                self.f,
+                self.D.U,
+                beta=self.inv_beta,
+                strength_on=self.inv_strength,
+                tau=self.D.cfg.inverse_tau,
+                graph=self.D.cfg.inverse_graph,
+                compat=self.D.cfg.inverse_compat,
+                support=self.D.cfg.inverse_support,
+            )
         self.backgrounds()
 
     def round(self, g0, it: int):

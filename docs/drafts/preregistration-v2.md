@@ -14,9 +14,8 @@ its own.*
 Section 6.3, the confirmation and calibration checks of Section 6.4, the costs that depend on them,
 the configuration hashes and the commit. **A number fixed by a rule written here:** the H2 margin
 (Section 5.2) is set by a rule stated below, from development measurements made before
-registration. **Two pieces of work before the method is frozen:** finding and removing the cause of
-two development scripts disagreeing on one pair (Section 5.3, (a2)), and recording a fingerprint at
-the main worlds' size (Section 7). Every rule is fixed now; only the measurements it reads are
+registration. **One piece of work before the method is frozen:** recording a fingerprint at the main
+worlds' size (Section 7). Every rule is fixed now; only the measurements it reads are
 pending. Nothing about the main conditions is decided after any of their data exist.*
 
 ## In brief
@@ -440,6 +439,10 @@ several times as many pairs, beyond the compute budget.
 The within-pair measure is reported beside the across-pair one. With one reading selected per pair it
 carries little extra information, so no power is claimed for it.
 
+None of these simulations models the variance that each pair's own language-model training adds (two
+training runs of the registered recipe differ by about 8 points of accuracy under the true reading;
+Section 6.3), so the stated powers may be somewhat optimistic.
+
 **Other conditions (10 pairs each).** Power analyses were run only for H2 and H3 (a1) and (b). Every
 other condition has 10 pairs, the floor the proposal sets per condition. Each of their tests below
 is chosen to be able to reach significance at that size, and its smallest attainable p-value is
@@ -675,11 +678,13 @@ readings fall. In development, fits from scratch of the two namings of an exact 
 by 0.0016 on tuning pair 1 and 0.029 on tuning pair 2 (agents), and by 0.041-0.061 on the spent
 rehearsal pair (agents, coin and bell, and a place mirror), while every reading tested that is not
 a symmetric image (nine in all) trailed the truth by at least 0.29 (experiment log, entries 135-136). On the
-rehearsal pair a second diagnostic script gave 0.081 and 0.013 for two of the same exchanges; the
-cause, suspected to be GPU arithmetic that is not yet fixed-order, is being tested [TBD: found and
-removed before freezing]. To rule this out in the study, every fit from scratch (in
-the search, the objective diagnostic and (a2)) goes through the search's own fitting code with the
-frozen configuration. On every pair of the strongest
+rehearsal pair a second diagnostic script gave 0.081 and 0.013 for two of the same exchanges: a fit's
+end point depended, by about 0.01 nats per sentence, on what had run before it in the process,
+because the GPU's ordinary additions vary in their last digits. The frozen method switches on
+PyTorch's deterministic algorithms, after which every fit reproduces bit for bit whatever ran
+before it (experiment log, entry 138); the development figures above carry about that much noise.
+Every fit from scratch in the study (in the search, the objective diagnostic and (a2)) goes through
+the search's own fitting code with the frozen configuration. On every pair of the strongest
 near-symmetry levels (ladder 4, flow 3, objects 3, intervention 3; 55 pairs), the true reading and
 its relabelled image are fitted from scratch in the same way, and their score gap is reported
 against the distribution of |*D*|: how far a broken symmetry's evidence, as the method sees it,
@@ -895,8 +900,7 @@ stronger cipher solver could do better), and is not itself a test.
   whether the swap direction follows the imbalances of the two streams. This tests whether the
   direction is set by sampling noise in the data.
 - **What decides an exact symmetry's naming.** Every source of randomness has its own seed and every
-  stage reproduces exactly on the same hardware and software (subject to the check in the opening
-  note), so they can be varied one at a time. On the first 4 exact-symmetry pairs
+  stage reproduces exactly on the same hardware and software , so they can be varied one at a time. On the first 4 exact-symmetry pairs
   by pair number, the pair is rerun twice with new training seeds (same corpora). The search has no
   random element, so given the trained models it makes the same choice every time. For each exact
   symmetry, we report how often retraining alone reverses the swap, compared with the 50% expected if
@@ -940,9 +944,9 @@ stronger cipher solver could do better), and is not itself a test.
   classification, within-pair naming, the screening record, graph coverage and, for the method's
   own run, the fits from scratch (the objective diagnostic and the resolution fits, on the pairs
   Section 5.3 (a2) lists). Its fits reuse the search's world graph and cancellation matrix, saved
-  with each search. On a small test pair they reproduce the search's own fit exactly (identical
-  held-aside scores, episode by episode); at the main worlds' size this is part of the check named
-  in the opening note.
+  with each search. They reproduce the search's own fits exactly (identical held-aside scores,
+  episode by episode), at the main worlds' size as on a small test pair, since the method runs with
+  PyTorch's deterministic algorithms (entry 138).
 - **Model training,** each for a fixed number of steps, in PyTorch's deterministic mode:
   `configs/lang-v5.yaml` (the language model, 50,000 steps), `configs/grid-frame-model-v2.yaml` (the
   grid world model, 20,000 steps) and `configs/state-frame-model.yaml` (the state-vector world model,
@@ -984,7 +988,9 @@ stronger cipher solver could do better), and is not itself a test.
    the world state, and on the change that just happened. Entities of the same kind, such as two
    agents, share one wording model; which of their appearances go together is decided by the words
    alone. A prior comes from the language model itself: which sentences, inserted after another in real
-   contexts, undo that sentence's effect on its summary (as a drop undoes a take). It seeds how the end
+   contexts, undo that sentence's effect on its summary (as a drop undoes a take). Only sentences the
+   corpus shows directly after the other count, so the model is never asked about sequences its data
+   never contain. It seeds how the end
    of each fact is worded. The schedule is fixed: eight rounds on the words alone, then three that also
    use the summaries.
 5. **Search.** The best-ranked reading is fitted from scratch. Then each swap of two names that leads
@@ -1001,10 +1007,11 @@ stronger cipher solver could do better), and is not itself a test.
    episodes used for scoring.
 
 Fitting uses expected counts rather than sampled histories, so a fit depends on its random seed only
-through rounding. The GPU sums whose order would otherwise vary between runs are taken in a fixed
-order, so that a run reproduces exactly on the hardware and software of Section 6.1. This is
-verified on small pairs; at the main worlds' size two development scripts disagreed, and the cause
-is to be found and removed before the method is frozen (the opening note).
+through rounding. The method's own GPU sums are taken in a fixed order, and PyTorch's deterministic
+algorithms are switched on for the rest (`torch_deterministic` in the method config), so a run
+reproduces bit for bit on the hardware and software of Section 6.1, whatever ran before it in the
+process. Without them, fits at the main worlds' size differed by about 0.01 nats per sentence
+depending on what had run before (experiment log, entry 138); with them, a fit is no slower.
 
 The zero-pair baseline's settings were fixed on the two tuning pairs, where it decoded 0.01-0.03% of
 held-out sentences up to symmetry (chance level) in each of three forms tried.
@@ -1031,6 +1038,8 @@ was declared used up when first used, and its sister pair 1 was never aligned an
   reading, with the pair's own summaries and only the prior exchanged, four priors gave 80.3%, 79.3%,
   67.4% and 75.5% (the first two from language models trained for the registered 50,000 steps, the
   others for 24,000);
+- the prior was changed to count only endings the corpus shows directly after their onsets (entry
+  139; Section 6.3);
 - the score differences between the two namings of its exact symmetries were measured (Section 5.3,
   (a2));
 - the method's speed was profiled and improved at this size; speed changes that alter results were
@@ -1065,7 +1074,7 @@ registration:
 - the score differences between equally right readings (Section 5.3, (a2); experiment log,
   entries 135-136): 0.0016 on tuning pair 1, 0.029 on tuning pair 2 and 0.041-0.061 on the spent
   rehearsal pair, against at least 0.29 for every wrong reading tested (on the rehearsal pair a
-  second script gave 0.013-0.081, a discrepancy under test);
+  second script gave 0.013-0.081: the noise of entry 138, since removed);
 - whether the search leans towards its starting reading, tested by trying each swap from both sides
   (entry 135): no lean on tuning pair 2 (0.6 standard errors) or the rehearsal pair (0.4 and -0.3).
   On tuning pair 1 the brief refits leaned towards the swapped agents by 8.3 standard errors, while
@@ -1074,10 +1083,17 @@ registration:
   starting reading is drawn at random with respect to the truth, such a lean cannot bias a swap rate
   across pairs, but it can decide a pair's naming.
 
-The language model's swap prior varied between training runs of a 24,000-step recipe that was not
-adopted (entry 132); for the registered 50,000-step recipe, two models' priors gave results within a
-point of each other [TBD: a further model from another seed]. Such variation adds variance between
-pairs, which the design absorbs by using the pair as the unit.
+The language model's training run is a large source of variance between pairs (entry 137): two
+models of the registered recipe, differing only in their training seed, fitted under the true reading
+of the spent rehearsal pair gave 80.3% and 69.4%, about two thirds of the gap through the prior. The
+prior was not noisy (built from four times as many contexts, each model's gave the same result), but
+the weaker model's chose endings that cannot follow their onsets, measured on insertions the data
+never contain. The method now counts an ending only if the corpus shows it directly after the onset
+(entry 139): the two models then give 82.5% and 74.2%, and the tuning pairs, fitted under the true
+reading, rise from 79.2% to 82.3% and from 88.9% to 92.8%. Two softer changes were tested first and
+rejected by a rule set before the runs. The remaining variance adds noise, not bias, since each pair trains its own
+model; the design absorbs it by using the pair as the unit. The power analyses of Section 3.3 did not
+model it.
 
 ### 6.4 Confirmation and calibration of the frozen method
 

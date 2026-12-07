@@ -31,7 +31,7 @@ from grounding.align.decipher import (
     sample,
     standardise,
 )
-from grounding.align.exact.cancel import cancellation_matrix
+from grounding.align.exact.cancel import cancellation_matrix, follows
 from grounding.align.exact.decode import Decoder
 from grounding.align.exact.graph import build_graph
 from grounding.align.exact.inverse import InversePrior
@@ -81,6 +81,8 @@ def prepare(
     if cancel is None and lm is not None:
         cancel = cancellation_matrix(D.lang, lm.eval(), dev=dev, **(cancel_args or {}))
     del lm
+    if cancel is not None and cfg.inverse_support and "follows" not in cancel:
+        cancel = {**cancel, "follows": follows(D.lang, cancel["cands"])}
     G = build_graph(D, load_obs(data), tau=tau, support_cache=support_cache, log=log)
     return Pair(
         D,
