@@ -44,7 +44,9 @@ def git_state(repo: Path | None = None) -> tuple[str | None, bool | None]:
 
     try:
         commit = git("rev-parse", "HEAD")
-        dirty = bool(git("status", "--porcelain"))
+        # only the code and the configs decide what a run computes; the results ledger and the
+        # docs change while runs go, and would otherwise mark every run dirty
+        dirty = bool(git("status", "--porcelain", "--", "src", "configs"))
     except OSError, subprocess.CalledProcessError:
         return None, None
     return commit, dirty

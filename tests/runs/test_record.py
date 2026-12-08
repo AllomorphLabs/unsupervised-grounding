@@ -39,7 +39,13 @@ def test_git_state_tracks_commit_and_changes(tmp_path):
     assert commit is not None and len(commit) == 40
     assert dirty is False
 
-    (tmp_path / "new.txt").write_text("change")
+    # the results ledger and the docs change while runs go: they don't make a run dirty
+    (tmp_path / "results").mkdir()
+    (tmp_path / "results" / "ledger.jsonl").write_text("{}\n")
+    assert git_state(tmp_path) == (commit, False)
+
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "new.py").write_text("change")
     assert git_state(tmp_path) == (commit, True)
 
 

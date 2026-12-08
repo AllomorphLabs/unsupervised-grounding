@@ -19,6 +19,7 @@ from __future__ import annotations
 import torch
 
 from grounding.align.decipher import Gauss
+from grounding.align.exact.decode import graph_features
 
 
 def agents_and_looks(units):
@@ -39,11 +40,30 @@ def agents_and_looks(units):
     return agents, looks
 
 
+def _regression_sums(Phi, st):
+    """The weighted regression's sums X'WX and X'WY, in double precision, from the features and
+    the posterior sums ``st``. (log entry 147) The features are converted to double here only, for
+    the sums themselves (kept, they held 1.6 GB at the main state-vector size through the cavity
+    decodes); and the allocator's cached blocks are handed back before and after, since these two
+    1.6 GB temporaries fit none of the decodes' blocks (the reserve grew from 5.5 to 8.6 GB and
+    spilled), nor the decodes theirs. The same numbers either way."""
+    cuda = Phi.is_cuda
+    if cuda:
+        torch.cuda.empty_cache()
+    Pd = Phi.double()
+    XtX = Pd.T @ (st[0].double()[:, None] * Pd)
+    XtY = Pd.T @ st[1].double()
+    del Pd
+    if cuda:
+        torch.cuda.empty_cache()
+    return XtX, XtY
+
+
 class SummaryFitter:
     def __init__(self, G, fitb, pairs: torch.Tensor | None):
         self.G, self.fitb, self.pairs = G, fitb, pairs
         self.U = G.views.shape[1]
-        self.Phi = Gauss.features(G.views, pairs)
+        self.Phi = graph_features(G, pairs)
         if fitb[0].z is None:  # (the co-occurrence control) no language model, so no summaries
             self.YtY, self.N, self.dz = None, 0, 0
             return
@@ -80,11 +100,9 @@ class SummaryFitter:
     def from_words(self, decoder) -> Gauss:
         """The first summary model, from the words' posteriors (no summary yet)."""
         st = self.stats(decoder, None)
-        Pd = self.Phi.double()
-        XtX = Pd.T @ (st[0].double()[:, None] * Pd)
-        XtY = Pd.T @ st[1].double()
+        XtX, XtY = _regression_sums(self.Phi, st)
         Wb = torch.linalg.solve(
-            XtX + 1e-2 * torch.eye(Pd.shape[1], device=Pd.device, dtype=torch.float64), XtY
+            XtX + 1e-2 * torch.eye(XtX.shape[0], device=XtX.device, dtype=torch.float64), XtY
         )
         return self._finish(Wb, XtX, XtY)
 
@@ -108,12 +126,10 @@ class SummaryFitter:
     def mstep(self, stats, g0: Gauss, decoder, units, cavity: bool = True, log=None) -> Gauss:
         """The summary model refitted to the joint posterior sums ``stats`` (from model ``g0``)."""
         U, Phi = self.U, self.Phi
-        Pd = Phi.double()
-        eye = torch.eye(Pd.shape[1], device=Pd.device, dtype=torch.float64)
+        eye = torch.eye(Phi.shape[1], device=Phi.device, dtype=torch.float64)
 
         def regress(st_):
-            XtX_ = Pd.T @ (st_[0].double()[:, None] * Pd)
-            XtY_ = Pd.T @ st_[1].double()
+            XtX_, XtY_ = _regression_sums(Phi, st_)
             return torch.linalg.solve(XtX_ + 1e-2 * eye, XtY_), XtX_, XtY_
 
         Wb, XtX, XtY = regress(stats)
@@ -129,11 +145,11 @@ class SummaryFitter:
                 agents = things
             mphi = ((stats[0] / stats[0].sum()) @ Phi).double()
             for a_ in agents:
-                rows = torch.zeros(Pd.shape[1], dtype=torch.bool, device=Pd.device)
-                la = torch.tensor(looks[a_], device=Pd.device)
+                rows = torch.zeros(Phi.shape[1], dtype=torch.bool, device=Phi.device)
+                la = torch.tensor(looks[a_], device=Phi.device)
                 rows[la] = True
                 if self.pairs is not None:
-                    ina = torch.zeros(U, dtype=torch.bool, device=Pd.device)
+                    ina = torch.zeros(U, dtype=torch.bool, device=Phi.device)
                     ina[la] = True
                     rows[U : U + self.pairs.shape[1]] = ina[self.pairs[0]] | ina[self.pairs[1]]
                 W_c = g0.Wb.double().clone()

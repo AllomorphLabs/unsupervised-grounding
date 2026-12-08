@@ -937,7 +937,7 @@ stronger cipher solver could do better), and is not itself a test.
 
 ### 6.1 Code and configurations
 
-- **Code:** commit [TBD], tagged `prereg-v1`, in
+- **Code:** commit [TBD: the commit tagged `prereg-v1`], tagged `prereg-v1`, in
   [github.com/AllomorphLabs/unsupervised-grounding](https://github.com/AllomorphLabs/unsupervised-grounding).
   The paths below are relative to that repository.
 - **One command per pair:** `python -m grounding.runs.pair configs/conditions/<condition>.yaml
@@ -956,7 +956,8 @@ stronger cipher solver could do better), and is not itself a test.
   statistics). The search's settings are in each file's `exact:` section; nothing is left to code
   defaults or command-line flags. Which settings the method reads was established by recording
   every setting read while the method ran, and by reading the code of the paths those runs did not
-  reach. sha256 [TBD].
+  reach. sha256 `04c642406228766cebe38bd3713f5fa12aecc6330caa945ddef8c93fd50839d8` (grid video)
+  and `ae9c680a4e974338da1f75036d0133df4dc3098787da6cb248dfcef1f1856d82` (state vectors).
 - **Scoring stage** (Section 2.2): `grounding.analysis.measures`, run by the same command after each
   pair is scored. It computes the true reading in the method's terms, each reading's swap
   classification, within-pair naming, the screening record, graph coverage and, for the method's
@@ -970,7 +971,8 @@ stronger cipher solver could do better), and is not itself a test.
   `configs/lang-v4.yaml` (the language model, 50,000 steps), `configs/grid-frame-model-v2.yaml` (the
   grid world model, 20,000 steps) and `configs/state-frame-model.yaml` (the state-vector world model,
   20,000 steps, unchanged: the grid model's speed settings were validated on grid video only); sha256
-  [TBD], [TBD] and `325ec350a5bd0fcff165575fa8b8c4e0e355c7d4f3663cd95ec6ecc4ed86788a`.
+  `f48e1cdfe5eff03c09d6a867b90fd364f152ed2d02910d09f34ac5d7c1744f0f`,
+  `4e2e08ebc8e8e12dfcf03a334db737480cacb55698374589f670b227f507004e` and `325ec350a5bd0fcff165575fa8b8c4e0e355c7d4f3663cd95ec6ecc4ed86788a`.
 - **Zero-pair baseline:** `configs/zero-pair-frozen.yaml`, sha256
   `9bc9a5078557ab4ed15b45451de4c038115408c277cae6ac812045240db1b5fe`.
 - **Cipher:** `configs/cipher.yaml`, sha256
@@ -1162,12 +1164,15 @@ reading, up to the world's exact symmetries, is selected on both pairs, and accu
 at least 50% on each (well below the development results, so that only a method that has stopped
 working fails).
 
-- Pairs 5 and 6: [TBD].
+- Pairs 5 and 6: **passed.** Both selected the true reading with the agents exchanged, an exact
+  symmetry of the world: 87.0% and 80.3% up to symmetry. The objective diagnostic classed both as an
+  image of the truth, not a search failure.
 
 **Calibration:** pairs 0-2 of the calibration world. *Passes* if the true reading up to symmetry is
 selected on at least 2 of the 3 pairs.
 
-- Pairs 0-2: [TBD].
+- Pairs 0-2: **passed, 3 of 3.** Pairs 0 and 1 selected the true reading itself (88.6%, 85.2% up to
+  symmetry); pair 2 selected it with the agents exchanged (81.7%).
 
 **Rehearsal at the main worlds' size:** pair 0 of the rehearsal world in each format. It checks the
 method's cost at that size, and that it reads such a world: the true reading up to symmetry is
@@ -1197,7 +1202,8 @@ rehearsal worlds and on fresh pairs, before registration.
   compares its fingerprint with one recorded at registration (`tests/runs/test_fingerprint_pipeline.py`).
   Any code change after registration must leave it unchanged. The small pair does not exercise every
   code path used at the main worlds' size, so a change that touches those paths is also checked on
-  [TBD: a main-size fingerprint, on the rehearsal pair] and is reported.
+  a main-size fingerprint (the earlier rehearsal pair, run twice with the frozen method: identical
+  decisions, matching and decoded frames) and is reported.
 - **Use of AI tools.** AI tools assisted with code, analysis and drafting. The author takes full
   responsibility for the content.
 - **Departures from the proposal's wording,** each decided before registration: consequences are

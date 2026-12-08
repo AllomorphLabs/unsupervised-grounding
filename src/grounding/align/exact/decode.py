@@ -24,6 +24,45 @@ from grounding.align.exact.graph import WorldGraph
 MERGE_FS = os.environ.get("GROUNDING_MERGE_FS", "1") != "0"
 
 
+def _on_off(G: WorldGraph):
+    """Each change's facts switched on and switched off (changes x U each)."""
+    v = G.views
+    return (v[G.dst] - v[G.src]).clamp(min=0), (v[G.src] - v[G.dst]).clamp(min=0)
+
+
+def graph_parts(G: WorldGraph) -> dict:
+    """What every decoder of graph ``G`` reads and nothing changes, made once and kept with the
+    graph (log entry 147): each state's fact weights, which changes stay, each state's stay weight;
+    later the kernels' tables, the event flip lists and the incoming-change table, on first use.
+    Before, each decoder made its own copies, and kept two changes x facts matrices that the fused
+    kernels never read: about 2 GB per decoder at the main state-vector size, where a search holds
+    two decoders (its fit and a refit)."""
+    p = getattr(G, "_decoder_parts", None)
+    if p is None:
+        views = G.views
+        lonely = torch.zeros(len(views), dtype=torch.bool, device=views.device)
+        p = {
+            "fs": views / views.sum(1, keepdim=True).clamp(min=1),
+            "self_loop": G.src == G.dst,
+            "qn": torch.where(lonely, 1.0, G.q),  # every state may stay or change
+        }
+        G._decoder_parts = p
+    return p
+
+
+def graph_features(G: WorldGraph, pairs) -> torch.Tensor:
+    """Each state's summary features (its facts, their pairs, a constant), made once per graph and
+    set of pairs and shared by every fit (log entry 147): nothing changes them, and at the main
+    state-vector size each copy is about 0.8 GB."""
+    p = graph_parts(G)
+    hit = p.get("phi")
+    if hit is None or not (
+        hit[0] is pairs or (pairs is not None and hit[0] is not None and torch.equal(hit[0], pairs))
+    ):
+        p["phi"] = (pairs, Gauss.features(G.views, pairs))
+    return p["phi"][1]
+
+
 class Decoder:
     def __init__(
         self,
@@ -43,20 +82,11 @@ class Decoder:
         self.fused = fused  # the forward pass in fused Triton kernels (kernels.py)
         self._T = None
         self._inc = None  # (sampler v2) each state's incoming changes, padded with -1
-        views, src, dst = G.views, G.src, G.dst
-        self.K, self.U = views.shape
-        self.fs = views / views.sum(1, keepdim=True).clamp(min=1)
-        on = (views[dst] - views[src]).clamp(min=0)
-        off = (views[src] - views[dst]).clamp(min=0)
-        self._onoff = (on, off) if fused else None
-        none = ((on.sum(1) + off.sum(1)) == 0).float()[:, None]
-        dc = torch.cat([on, off, none], 1)
-        self.dc = dc / dc.sum(1, keepdim=True)
-        self.self_loop = src == dst
-        lonely = torch.zeros(
-            self.K, dtype=torch.bool, device=self.dev
-        )  # every state may stay or change
-        self.qn = torch.where(lonely, 1.0, G.q)
+        # (log entry 147) what depends on the graph alone is made once per graph and shared by
+        # every decoder of it (``graph_parts``): the same values, so every fit is unchanged
+        self._parts = graph_parts(G)
+        self.K, self.U = G.views.shape
+        self.fs, self.self_loop, self.qn = (self._parts[k] for k in ("fs", "self_loop", "qn"))
         self.g, self.MA, self.mq = None, None, None
         # (event summary) each on/off fact's effect on the summary when a sentence arrives by a
         # change that switches it (2U x summary size; learned by ExactFit), and each change's
@@ -67,6 +97,30 @@ class Decoder:
         self.fused_sums = True
         self.resid = None  # (per-direction weights) residual sums, accumulated during an E-step
 
+    @property
+    def dc(self):
+        """Each change's switching facts as a normalised changes x (2U + 1) matrix (on u, off u,
+        none). Only the plain (unfused) path reads it, so it is made on first use: the fused
+        kernels read the short lists of ``EdgeTables`` instead (log entry 147)."""
+        p = self._parts
+        if "dc" not in p:
+            on, off = _on_off(self.G)
+            none = ((on.sum(1) + off.sum(1)) == 0).float()[:, None]
+            dc = torch.cat([on, off, none], 1)
+            p["dc"] = dc / dc.sum(1, keepdim=True)
+        return p["dc"]
+
+    def tables(self):
+        """(fused) The kernels' per-change tables, made once per graph."""
+        p = self._parts
+        if "T" not in p:
+            from grounding.align.exact.kernels import EdgeTables
+
+            p["T"] = EdgeTables(self.G, *_on_off(self.G), self.qn)  # on, off freed after
+            if self.dev.type == "cuda":  # (log entry 147) the build's freed blocks handed back
+                torch.cuda.empty_cache()
+        return p["T"]
+
     def set_summary(self, g: Gauss | None, Phi: torch.Tensor | None = None):
         """The summary model the evidence uses (None: words only)."""
         self.g = g
@@ -74,7 +128,7 @@ class Decoder:
             self.MA = self.mq = None
             return
         if Phi is None:
-            Phi = Gauss.features(self.G.views, g.pairs)
+            Phi = graph_features(self.G, g.pairs)  # (log entry 147) shared, not made again
         self.MA = Phi @ g.Wb @ g.A
         self.mq = 0.5 * (self.MA * self.MA).sum(1)
 
@@ -119,13 +173,12 @@ class Decoder:
         # event effects' sums; ``counts``: the word tables' sums (estep.py), from the posterior
         fused = self.fused
         if fused:
-            from grounding.align.exact.kernels import EdgeTables
             from grounding.align.exact.kernels import backward_step as bwd_step
             from grounding.align.exact.kernels import forward_step as fwd_step
             from grounding.align.exact.kernels import posterior as post_k
 
             if self._T is None:
-                self._T = EdgeTables(self.G, *self._onoff, self.qn)
+                self._T = self.tables()
             T = self._T
         backward = (
             preds
@@ -135,7 +188,7 @@ class Decoder:
         )
         G, U, K, dev = self.G, self.U, self.K, self.dev
         src, dst, Tval, q = G.src, G.dst, G.Tval, G.q
-        fs, dc, qn = self.fs, self.dc, self.qn
+        fs, qn = self.fs, self.qn
         s0, s1 = (self.f.sig / self.f.sig.sum()).tolist()
         g, MA, mq, kappa, KV = self.g, self.MA, self.mq, self.kappa, self.kappa_vec
         Tm, Be = bt.real.shape
@@ -146,6 +199,15 @@ class Decoder:
         # (per-direction weights) a constant of the decode, made once
         mkv = 0.5 * (MA * MA * KV).sum(1) if (MA is not None and KV is not None) else None
         for e0 in range(0, Be, self.chunk):
+            # (log entry 147) chunks of episodes sorted by length have arrays of different sizes,
+            # which fit few of the blocks the allocator keeps from earlier chunks: at the main
+            # state-vector size the reserve grew to 9 GB for 5.7 GB in use, and spilled. More than
+            # 1 GB kept unused is handed back before each chunk (the same numbers).
+            if (
+                dev.type == "cuda"
+                and torch.cuda.memory_reserved() - torch.cuda.memory_allocated() > 2**30
+            ):
+                torch.cuda.empty_cache()
             sl = slice(e0, min(Be, e0 + self.chunk))
             real = bt.real[:, sl]
             B = real.shape[1]
@@ -166,7 +228,9 @@ class Decoder:
             def emissions(t):  # (used only within this chunk's iteration)
                 Pst, Pmv = WV[0][t], WV[1][t]  # noqa: B023
                 Est = fs @ Pst[:, :U].T  # K x B
-                Emv = s0 * (fs @ Pmv[:, :U].T)[dst] + s1 * (dc @ Pmv[:, U:].T)
+                Emv = s0 * (fs @ Pmv[:, :U].T)[dst] + s1 * (
+                    self.dc @ Pmv[:, U:].T
+                )  # (made on first use)
                 Esty = torch.where(self.self_loop[:, None], Est[src], Emv)  # staying after a change
                 if MA is not None:
                     ZA = bt.z[t, sl] @ g.A  # noqa: B023
@@ -263,6 +327,10 @@ class Decoder:
                         ll_eps[e0 : e0 + B] += (llc * real[t]).to(ll_eps.dtype)
                     if not fwd_only:
                         stored.append((an, ae16))
+                    # (log entry 147) made again in the backward pass (the same numbers): kept,
+                    # every step's evidence stayed until the batch ended (0.7 GB at the main
+                    # state-vector size)
+                    small_memo.pop(t, None)  # noqa: B023
                     continue
                 Est, Emv, Esty, S = emissions(t)
                 if ecache is not None and not fwd_only:
@@ -410,6 +478,11 @@ class Decoder:
                 if self.resid is not None and g is not None:
                     pn_ = gam / gam.sum(0, keepdim=True).clamp(min=1e-38)
                     self.resid["pred"][t] = pn_.T @ self.resid["mean"]
+                # (log entry 147) step t + 1's evidence and step t's forward messages are not read
+                # again (step t - 1 reads its own and step t - 2's): freed as the pass goes
+                small_memo.pop(t + 1, None)
+                if samples is None:  # (the sampler, after this loop, reads every step's)
+                    stored[t] = None
             if st_w:
                 W_c = torch.cat(st_w, 1)
                 stats[0].add_(W_c.sum(1))
@@ -521,6 +594,8 @@ class Decoder:
     def _incoming(self):
         """Each state's incoming changes (staying included, as ``_ffbs``), a K x max-in-degree
         table padded with -1."""
+        if self._inc is None and "inc" in self._parts:  # (log entry 147) once per graph
+            self._inc = self._parts["inc"]
         if self._inc is None:
             G, K = self.G, self.K
             e = torch.arange(len(G.dst), device=self.dev)
@@ -532,7 +607,7 @@ class Decoder:
             slot = torch.arange(len(e), device=self.dev) - first[d]
             inc = torch.full((K, max(int(deg.max()), 1)), -1, dtype=torch.long, device=self.dev)
             inc[d, slot] = e
-            self._inc = inc
+            self._inc = self._parts["inc"] = inc
         return self._inc
 
     @torch.no_grad()
@@ -633,14 +708,14 @@ class Decoder:
         """Each change's switching facts (on: 0..U-1, off: U..2U-1) as a short list, padded with
         2U (no fact), as the prototype's ``EVF``."""
         if self._evf is None:
-            G, U = self.G, self.U
-            v = G.views
-            on = (v[G.dst] - v[G.src]).clamp(min=0)
-            off = (v[G.src] - v[G.dst]).clamp(min=0)
-            dcf = torch.cat([on, off], 1) > 0
-            nf = max(int(dcf.sum(1).max()), 1)
-            order = torch.argsort((~dcf).to(torch.int8), dim=1, stable=True)[:, :nf]
-            self._evf = torch.where(dcf.gather(1, order), order, torch.full_like(order, 2 * U))
+            p = self._parts  # (log entry 147) once per graph
+            if "evf" not in p:
+                U = self.U
+                dcf = torch.cat(_on_off(self.G), 1) > 0
+                nf = max(int(dcf.sum(1).max()), 1)
+                order = torch.argsort((~dcf).to(torch.int8), dim=1, stable=True)[:, :nf]
+                p["evf"] = torch.where(dcf.gather(1, order), order, torch.full_like(order, 2 * U))
+            self._evf = p["evf"]
         return self._evf
 
     def _event_terms(self):

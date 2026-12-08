@@ -4320,3 +4320,90 @@ The matrix varies between training runs of the same recipe: it adds variance bet
   Every other condition of the gate holds: the dress rehearsal passed, the fingerprint is identical,
   both final runs select the truth, and the method code is unchanged from 54587d3. The smoke failures
   are the open item (above), with noise-floor's word classes a real method issue for Shane to decide.
+
+**146. The frozen method passes its checks before registration (8 December).**
+
+- *What:* the checks of pre-registration Section 6.4, each run once with the method frozen at the
+  signed commit b17ef4a (entry 145's noise-floor fix included), from a clean worktree of that commit,
+  one GPU job at a time. Pass rules were fixed before any of these pairs was generated.
+- *Confirmation* (fresh pairs 5 and 6 of the lured grid world; both must select the true reading up
+  to symmetry, at 50% or more): **passed.**
+
+  | Pair | Reading selected | Up to symmetry | Objective diagnostic | Time |
+  |---|---|---|---|---|
+  | 5 | the truth, agents exchanged | 87.0% | image of the truth | 62 min (search 16) |
+  | 6 | the truth, agents exchanged | 80.3% | image of the truth (a tie: +0.005, SE 0.008) | 66 min (search 22) |
+
+- *Calibration* (pairs 0-2 of the second calibration world: five places on a branching path; 2 of 3
+  must select the true reading up to symmetry): **passed, 3 of 3.**
+
+  | Pair | Reading selected | Up to symmetry | Time |
+  |---|---|---|---|
+  | 0 | the truth | 88.6% | 73 min (search 29) |
+  | 1 | the truth | 85.2% | 74 min (search 30) |
+  | 2 | the truth, agents exchanged | 81.7% | 70 min (search 26) |
+
+- *What it means:* across five fresh pairs, none generated before, the frozen method found the true
+  reading up to the world's exact symmetries every time, at 80-89%, with no search failure. Three of
+  the five took the agent-exchanged image, which is the expected behaviour for an exact symmetry (the
+  two readings tie). The method is confirmed, unchanged.
+- *Still running:* the rehearsal world at the main size (pair 0, grid video and state vectors), which
+  measures the cost per pair and is not a test. [TBD]
+
+**147. The state vectors' memory, fixed with identical results (8 December, evening).**
+
+- *What happened:* the state-vector rehearsal pair (pair 0, main size) spilled 3.5 GB of GPU memory into
+  the computer's memory as soon as its search began, and had not reached its first swap decision after
+  20 minutes. Its world graph is about twice the grid pair's (240,014 states and 3.37 million changes,
+  against 123,723 and 1.36 million). The run was stopped; it is not a test (pre-registration §6.4).
+- *Where the memory went* (a fit measured phase by phase, `same_fit.py` and `mem_phases.py`):
+  - The memory a fit actually uses never passed about 6 GB. But building the graph and the prior left
+    5.9 GB of freed blocks held by PyTorch's allocator, cut to their own sizes; the fits needed others,
+    so the reserve grew to 9.7 GB, past the GPU's 8 GB, and spilled.
+  - Each decoder also built its own copies of tables that depend on the graph alone, and kept two
+    changes x facts matrices that the fused kernels never read (about 2 GB per decoder at this size,
+    with two decoders alive in a search: its fit and a refit). Each fit built its own copy of the
+    summary features (0.8 GB). The summary M-step kept its double-precision features (1.6 GB) through
+    the cavity decodes, which never read them. A decode kept every step's evidence and forward
+    messages until its batch ended.
+- *The changes* (memory only; no number computed differs):
+  - the allocator's freed blocks handed back after preparing a pair and after building the kernels'
+    tables (`torch.cuda.empty_cache()`);
+  - what depends on the graph alone (the kernels' tables, the event flip lists, the incoming-change
+    table, the fact weights, the summary features) made once per graph and shared
+    (`decode.graph_parts`, `decode.graph_features`); the plain path's change matrix made only if
+    that path runs;
+  - the M-step's double-precision features made for each regression only;
+  - in a decode, each step's evidence made again in the backward pass rather than kept, and each
+    step's forward messages freed once read (kept when a sampler follows, which reads them all).
+- *Identical results:* checked against the frozen commit b17ef4a on the same inputs.
+
+  | Check (main size) | Frozen code | New code |
+  |---|---|---|
+  | Grid pair: a fit and a refit beside it (two decoders), hashes of every held-out score | `481d63e5...`, `0ea16175...` | the same |
+  | State-vector pair: a word-count pass and a likelihood pass, hashes | `eb3e5ca4...`, `9995ddd1...` | the same |
+  | CPU golden fingerprint test | passes | passes |
+
+- *Memory and speed:*
+
+  | | Frozen code | New code |
+  |---|---|---|
+  | Grid fit and refit: peak in use | 5.39 GB | 2.74 GB |
+  | State vectors: reserve after the first pass | 9.73 GB (spills) | 5.52 GB |
+  | State vectors: one word-count pass | about 13 s | about 7 s |
+  | State vectors: word-count and likelihood passes (one decoder) | 12 s + 14 s | 6 s + 4 s |
+
+- *Where this leaves the registration:* the checks of entry 146 ran at b17ef4a. The code since differs in
+  memory only, with identical results (above), so they hold for it unchanged. The pre-registration cites
+  the commit that includes these changes, tagged `prereg-v1`; no frozen result is affected.
+- *Still to come:* the state-vector fit's whole peak, and the state-vector rehearsal's cost, with the new
+  code. [TBD]
+- *Also: the results ledger.* From now on every pair the pipeline finishes or fails adds a line to
+  `results/ledger.jsonl` (committed): its commit and tag, step times, GPU-hours, a hash per
+  fingerprint stage and its headline result; events (faults, reruns, code changes) are added by hand
+  (`python -m grounding.runs.ledger event`). `results/README.md` is the readable view: progress
+  against the 412 registered pairs, GPU-hours against the budget, and each condition's summary only
+  once all its pairs are done. Today's check pairs and events were backfilled from their folders.
+  Run records now count as changed code only changes under `src/` and `configs/`, so the ledger and
+  the docs changing don't mark runs dirty.
+

@@ -936,8 +936,6 @@ GPU-hours if every main pair were rerun) [TBD: confirmed against the measured co
 conditions]. The pre-registration fixes the order in which
 conditions would be rerun if the budget runs out.
 
-**People.** One researcher full-time [TBD: whether others contribute, and how they are credited].
-
 **Outputs.** Open-source simulator and renderers, the pre-registration, datasets, trained models,
 code and a paper, null results included.
 
