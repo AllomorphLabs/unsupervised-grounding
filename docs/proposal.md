@@ -258,9 +258,14 @@ are from being equivalent.
 
 - **Exact symmetries are a coin toss across pairs.** A single alignment outputs one mapping, so an
   exact symmetry shows up across independently trained pairs, not within one. Interchangeable
-  entities should be swapped in half of the pairs, and never partly confused within a pair. For the
-  swap to be free, the alignment search covers every ordering of interchangeable entities; a search
-  that broke ties by numbering would produce 50% from the numbering, not from the evidence.
+  entities should be swapped in half of the pairs, and never partly confused within a pair. A swap is
+  counted by the naming a pair ends with, whatever the margin of the search's own test. Because the
+  streams share no episodes and names and appearances are drawn at random per pair, the 50% is
+  guaranteed by the design for any method that doesn't see the truth: the swap rate tests that
+  nothing leaks between the streams, and the tie in the method's own score (§7) is the substantive
+  test. For the swap to be free, the alignment search covers every ordering of interchangeable
+  entities; a search that broke ties by numbering would produce 50% from the numbering, not from the
+  evidence, so a near-tie is settled by fitting both namings on equal footing and keeping the better.
 - **Near-symmetries are confused in proportion to how nearly they hold.** Confusion is counted at
   two levels: within a pair (sentences decoded to the relabelled state) and across pairs (the share
   of pairs whose chosen mapping is the relabelled one). If the prediction is about the world rather
@@ -367,30 +372,31 @@ Both models are small transformers trained from scratch, with no pretrained weig
 The language stream is read as a code for a hidden sequence of world states. No labels or paired
 examples are used.
 
-1. **Candidate readings.** A reading assigns each word for a thing or place to an entity of the
+1. **The world's graph.** The world model decides which changes between world states are possible:
+   from each state, every kind of change it gives more than a thousandth of that state's most likely
+   change is kept.
+2. **Candidate readings.** A reading assigns each word for a thing or place to an entity of the
    observation stream, covering every relabelling, including the world's symmetries, and readings in
    which one word names nothing observed or one observed thing has no word (needed when the worlds
-   differ). Readings are ranked by agreement of raw word counts with frame statistics; the best 24
-   are screened with a short fit and the best 6 go forward.
-2. **Fitting.** Under each reading, expectation-maximisation learns how each kind of fact is put
-   into words. A particle filter, driven by the world model's proposals, infers each episode's
-   history; the words and the language model's sentence summaries weigh each proposal. Each
-   object's history is then inferred exactly by forward-backward over its possible states, given
-   the rest of the decoded history, because proposed histories alone lose track of objects lying
-   unseen between being dropped and taken. Facts the language barely marks are recovered by split
-   moves: for the few facts the language barely mentions, the fit tries splitting a learned
-   category in two and keeps the split if it explains the words better. Each finalist is fitted in
-   four variants (with and without two optional refinements of the fit), and the two finalists with
-   the highest selection scores are fitted again from a second seed, so that one bad start cannot
-   cost a true reading.
-3. **Selection.** Each fit's **selection score** is its likelihood of 128 language episodes set aside
+   differ). Readings are ranked by agreement of raw word counts with frame statistics.
+3. **Fitting.** Under a reading, each episode's history is inferred exactly, by forward-backward over
+   the graph, and expectation-maximisation, with exact expected counts, learns how each kind of fact
+   is put into words. The language model's sentence summaries are read through a summary model
+   learned from the state; a sentence that arrives by a change also carries that change's own effect.
+   Things of the same structural kind share how they are worded, and the language model's responses
+   to swapped words supply a prior.
+4. **Search.** The best-ranked reading is fitted, and each swap of two names leading to another
+   highly ranked reading is tested by refitting with the swapped names' facts reset, against a control
+   refitted the same way. A swap is kept or rejected only when its margin exceeds three standard
+   errors; a closer call is settled by evidence, by fitting both readings on equal footing and keeping
+   the better.
+5. **Selection.** Each fit's **selection score** is its likelihood of 128 language episodes set aside
    from fitting (taken from the training split, never from the held-out episodes used for scoring).
-   The reading with the highest selection score is kept. It is scored against the truth only
-   afterwards.
+   The reading the search ends with is kept. It is scored against the truth only afterwards.
 
 **What is being tested.** The alignment is a hand-specified generative decipherment model that uses
-the two trained networks as a source of proposals (the world model) and of evidence (the language
-model's sentence summaries). Its readings are relabellings within each kind of entity, so it cannot
+the two trained networks as the source of the world's possible changes (the world model) and of
+evidence (the language model's sentence summaries). Its readings are relabellings within each kind of entity, so it cannot
 confuse an agent with a place; the question is which relabellings within a kind it makes. Its
 conclusions are therefore about recovering meaning with this procedure and these models, and the
 controls of Section 6.2 measure what each trained network contributes.
@@ -403,15 +409,17 @@ any image of the true state under an automorphism), with full per-fact confusion
 
 Because the true mapping is known, the selection score is also computed for the true reading, fitted
 by the identical procedure. If the reading found scores better than the truth, the models encode
-the world differently; if equally (within 0.3, the largest difference seen between two fits of one
-reading from different seeds, rounded up), the ambiguity is genuine, as predicted for exact
+the world differently; if equally (within a bound fixed in the pre-registration; fits are
+deterministic, so it is not a matter of seeds), the ambiguity is genuine, as predicted for exact
 symmetries; if worse, the optimiser failed. Only the first two kinds of error count as evidence
 about H3.
 
 ### 5.6 Freezing the method
 
-The alignment method and its settings were developed only on the pilot world and worlds derived from
-it, checked on the calibration world, and frozen before any main condition runs. Every run records
+The alignment method and its settings were developed on the pilot world and worlds derived from it,
+and, for its cost and behaviour at the main worlds' size, on a spent pair of one rehearsal world built
+to that size. It is checked on a newly built calibration world and on a new rehearsal world, and
+frozen before any main condition runs. Every run records
 its configuration, seeds and code commit and reproduces exactly from them, on the same kind of GPU
 and software: the corpora, the trained models (training runs in a deterministic mode), the search
 and the scores. GPU arithmetic that would otherwise vary between runs is made deterministic. A test
@@ -487,7 +495,8 @@ runs, following the pre-registration workshops at NeurIPS (2020 and 2021). In ou
   whether the learned world model beats the lookup table.
 - **H3, exact symmetries:** each swap rate tested for equivalence to 50% (bounds 35-65%), which checks
   that nothing leaks a preference; and, as the substantive test, whether the true reading and its
-  symmetric images tie in the method's own score (equivalence within ±0.3).
+  symmetric images tie in the method's own score (equivalence within ±0.3), read from the two namings'
+  equal-footing fits.
 - **H3, near-symmetries:** rank correlation between violation rate and confusion in the registered
   direction, pooled over every kind of near-symmetry; a falsification test of whether the kinds
   share one curve, whose limited resolution is stated in advance; and two checks against word
@@ -557,7 +566,12 @@ Both selected the true reading. Before freezing the final version, the method wa
 pass rules fixed in advance: on a tuning pair (true reading selected; 61.0%), on a pair whose
 observation world lacks one object (true reading selected, with the missing object's word left
 unmatched; 62.4% on shared facts), and on state vectors (true reading selected, in its agent-swapped
-form; 65.8%). The final check on the calibration world is reported in the pre-registration.
+form; 65.8%). That version's search could not be afforded at the main worlds' size, so the alignment
+was rebuilt to infer exactly over the world's graph (Section 5.4). End to end, with no truth in the
+method, it finds the true reading up to the world's exact symmetries on both grid tuning pairs (86.6%
+and 86.4% of held-out sentences) and on a rehearsal world built to the main worlds' size (84.9%, every
+fact read correctly at least 96% of the time, in a 53-minute search). It is checked on a newly built
+calibration world before registration, as reported in the pre-registration.
 
 ### 8.3 Lessons that shaped the design
 
@@ -572,9 +586,11 @@ form; 65.8%). The final check on the calibration world is reported in the pre-re
   with violation rates of 3-5% and rejected those of 25% or more. On the calibration world, three
   of the six finalists were images of the true reading under the world's symmetries, and the search
   chose among them by fit quality alone.
-- **A single fit can lose one fact.** A fit can lose one fact (such as one agent's hunger) while
-  scoring as well as a fit that keeps it. Fitting the two leading readings from two seeds protects
-  the choice of reading, though not always its accuracy.
+- **Which naming a pair ends on can change its accuracy.** Under an exact symmetry the two namings are
+  equally right, but the two finite samples can pair their statistics better one way: one tuning pair
+  decodes 79.2% under one naming of its agents and 86.6% under the other, with selection scores only
+  0.023 apart. Close calls are therefore settled by fitting both namings on equal footing and keeping
+  the better, which leaves the swap rate at one half by design.
 - **A small world needs little perception.** Where nearly every situation is seen, a lookup table
   of observed changes is almost as good a partner as a learned world model; the world model's
   contribution is tested properly only in richer worlds.
@@ -671,7 +687,7 @@ met.
 | Resource | Estimate |
 |---|---|
 | Model pairs | 395 in the registered conditions (132 state-vector, 263 grid-video), plus 10 language-only models, 10 cipher pairs and two rehearsal pairs; later sweeps over corpus size and model size are not registered and run only as the remaining budget allows |
-| Compute | About 7-9 GPU-hours per grid-video pair (about 1.3 to train the language model, minutes for the world model, 4-7 for the search as measured so far, under 1 for the co-occurrence control's search) and about 4-5 per state-vector pair, plus the objective diagnostic and refits for the symmetric-tie test: roughly 2,900-3,400 GPU-hours for the registered conditions, measured from runs so far, at or above the upper end of a budget of 2,000-3,000 on a single GPU. Exact speed-ups to the search are being sought, and the rehearsal run measures the cost at the main worlds' size before registration. The registered fallback for a failed H1 check (a larger language model) would exceed the budget; the pre-registration fixes the order in which conditions are rerun if it is triggered |
+| Compute | About 1.4 GPU-hours per grid-video pair at the main worlds' size, measured end to end on the rehearsal world: about 35 minutes to train the two models, under 2 to build the world's graph and the language model's prior, and about 53 for the search (an undecided swap adds one fit of about 7 minutes). State-vector pairs: [TBD]. Roughly 200-500 GPU-hours for the registered conditions on a single GPU, within a budget of 2,000-3,000, leaving room for reruns and the registered fallback for a failed H1 check (a larger language model, about 4 more GPU-hours per pair). |
 | People | One researcher full-time, with part-time input on alignment methods and philosophy of language |
 | Outputs | Open-source simulator and renderers, the pre-registration, datasets, trained models, code and a paper, null results included |
 

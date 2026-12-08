@@ -4,8 +4,8 @@ Each of the ring world's three symmetries (agent swap, place mirror, object swap
 renderers: rendering a relabelled episode gives the original output with only the entities'
 words or colours exchanged, so neither renderer can tell the interchangeable entities apart. The
 same is checked for the richness ladder's smaller world (no pear) and richer world (a fifth place,
-the cairn, off the ford), the near-symmetry worlds (for their unbroken symmetries), and the
-rehearsal world.
+the cairn, off the ford), the near-symmetry worlds (for their unbroken symmetries), the rehearsal
+world, and the second calibration and rehearsal worlds (decision 61).
 """
 
 from collections import Counter
@@ -17,7 +17,7 @@ from grounding.render.grid.frames import EpisodeRenderer, GridKey, place_cells
 from grounding.render.lang.grammar import Language, make_vocab
 from grounding.sim.symmetry import Relabel
 from grounding.sim.world import sample_initial, step
-from grounding.sim.worlds import rehearsal, ring
+from grounding.sim.worlds import calibration_b, rehearsal, rehearsal_b, ring
 
 
 def _symmetries(objects: int, places: int) -> dict[str, Relabel]:
@@ -48,15 +48,33 @@ REHEARSAL = {
     "object swap": Relabel((0, 1), (0, 1, 3, 2), (0, 1, 2, 3)),
 }
 WORLDS["rehearsal"] = rehearsal
+# The second rehearsal world (a triangle with a tail: the chapel and the tavern mirror each other;
+# the button and the medal swap) and the second calibration world (a branched path: the forest and
+# the lake mirror each other; it has no object swap), decision 61.
+OWN = {
+    "rehearsal": REHEARSAL,
+    "rehearsal-b": {
+        "agent swap": Relabel((1, 0), (0, 1, 2, 3), (0, 1, 2, 3)),
+        "place mirror": Relabel((0, 1), (0, 1, 2, 3), (0, 1, 3, 2)),
+        "object swap": Relabel((0, 1), (0, 1, 3, 2), (0, 1, 2, 3)),
+    },
+    "calibration-b": {
+        "agent swap": Relabel((1, 0), (0, 1, 2), (0, 1, 2, 3, 4)),
+        "place mirror": Relabel((0, 1), (0, 1, 2), (4, 1, 2, 3, 0)),
+    },
+}
+WORLDS["rehearsal-b"] = rehearsal_b
+WORLDS["calibration-b"] = calibration_b
 CASES = [(w, s) for w in WORLDS for s in ("agent swap", "place mirror", "object swap")]
+CASES = [c for c in CASES if c != ("calibration-b", "object swap")]
 # In the flow and takes worlds one symmetry is broken by design; the renderers must keep the others.
 CASES = [c for c in CASES if c not in {("flow", "place mirror"), ("takes", "object swap")}]
 
 
 def _case(world_name: str, name: str):
     world = WORLDS[world_name]()
-    if world_name == "rehearsal":
-        return world, REHEARSAL[name]
+    if world_name in OWN:
+        return world, OWN[world_name][name]
     return world, _symmetries(len(world.objects), len(world.places))[name]
 
 

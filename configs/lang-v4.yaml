@@ -1,0 +1,28 @@
+# Language config v4: v3 (configs/lang-v3.yaml) with the training speed-ups switched on (the 6 Dec speed block):
+# the step recorded as a CUDA graph and replayed (graphed), fused AdamW, the transformers compiled, validation in
+# training's precision and packing. The same model and schedule; differs by rounding and by the graphed step's own
+# seeded choice of sentence ends.
+model:
+  layers: 6
+  width: 256
+  heads: 8
+  dropout: 0.0
+  future: 48  # predictive-state head: the summary predicts the next 48 tokens (decision 17)
+  summary: 64
+  future_layers: 2
+train:
+  deterministic: true  # PyTorch's deterministic algorithms: training reproduces bit for bit (decision 46)
+  steps: 50000
+  schedule_steps: 150000
+  batch_size: 32
+  lr: 0.001
+  warmup: 1000
+  weight_decay: 0.1
+  eval_every: 2000
+  max_minutes: 1000  # a guard only: never reached
+  amp: true
+  packed: true
+  graphed: true
+  fused: true
+  compile: true
+  fast_eval: true

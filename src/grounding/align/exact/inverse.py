@@ -12,6 +12,8 @@ it, scaled to the fact's own evidence (``beta``) and by how completely the best 
 onset (``strength``: share left 0 -> 1, 0.5 or more -> 0).
 
 The operations follow the prototype (``inverse_prior`` in ``scripts/diagnostics/joint_exact.py``).
+With ``support`` (the method's setting) a candidate counts as an ending only if the corpus shows it
+directly after the onset sentence at least once (log entry 139).
 """
 
 from __future__ import annotations
@@ -24,6 +26,8 @@ class InversePrior:
         """``cancel``: the cancellation matrix file's contents (candidate sentences, their
         words, R)."""
         self.cands, self.words, self.R = cancel["cands"], cancel["words"], cancel["R"].to(dev)
+        # (support) how often each candidate directly follows each other one in the corpus
+        self.F = cancel["follows"].to(dev) if "follows" in cancel else None
         views, src, dst, Tval = G.views, G.src, G.dst, G.Tval
         dl = views[dst] - views[src]
         ind = torch.cat([(dl > 0).float(), (dl < 0).float()], 1)  # changes x 2U (on u, off u)
@@ -39,6 +43,9 @@ class InversePrior:
         beta: float = 1.0,
         tau: float = 0.05,
         strength_on: bool = True,
+        graph: bool = False,
+        compat: bool = False,
+        support: bool = False,
         units=None,
         log=None,
     ):
@@ -55,6 +62,8 @@ class InversePrior:
         best_fact = post.argmax(1)
         added = []
         for u in range(U):
+            if graph and not bool(self.occ[U + u]):
+                continue  # the world graph never switches this fact off: no sentence can end it
             bundle = torch.nonzero((co[u] > 0.5) & (co[:, u] > 0.5)).flatten()
             bundle = torch.unique(torch.cat([bundle, torch.tensor([u], device=dev)]))
             inb = torch.zeros(2 * U, dtype=torch.bool, device=dev)
@@ -65,6 +74,21 @@ class InversePrior:
                 continue
             r = R[s_on].clone()
             r[inb[best_fact]] = float("inf")
+            if support:
+                # an ending counts only where the data show it directly after the onset: elsewhere
+                # the model's response to the insertion is unconstrained (log entry 139)
+                r[self.F[s_on] == 0] = float("inf")
+                if not bool(torch.isfinite(r).any()):
+                    continue
+            if compat:
+                # an ending must be a change the world graph allows as the fact switches off: each
+                # candidate's own reading (the tables' best transition) must accompany the fact's
+                # switching off, or be it (log entry 139)
+                ok = co[U + u] > 0
+                ok[U + u] = True
+                r[~ok[best_fact]] = float("inf")
+                if not bool(torch.isfinite(r).any()):
+                    continue
             w = torch.softmax((1 - r).clamp(min=0, max=1) / tau, 0)
             strength = float((1 - 2 * r.min()).clamp(min=0, max=1)) if strength_on else 1.0
             targets = [U + u] + [

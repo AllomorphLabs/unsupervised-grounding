@@ -232,6 +232,52 @@ def rehearsal() -> World:
     )
 
 
+def calibration_b() -> World:
+    """The second calibration world (technical decision 61): built new when the method was rebuilt
+    after the first calibration world had been used, to check the frozen exact method before the
+    main conditions. Used for nothing else.
+
+    Five places, a path with a branch: the forest and the lake both joined to the camp, the camp
+    to the field, the field to the farm; feeding at the farm. That leaves one symmetry of the
+    places, the forest with the lake. Three objects: the bottle breaks when dropped, the egg can
+    be eaten, the ball does neither. Two interchangeable agents.
+    """
+    forest, camp, field, farm, lake = range(5)
+    return World(
+        agents=("A", "B"),
+        places=("forest", "camp", "field", "farm", "lake"),
+        edges=((forest, camp), (camp, field), (field, farm), (camp, lake)),
+        objects=("bottle", "egg", "ball"),
+        fragile=frozenset({0}),
+        edible=frozenset({1}),
+        feeding=frozenset({farm}),
+    )
+
+
+def rehearsal_b() -> World:
+    """The second rehearsal world (technical decision 61): built to the main worlds' size and make-
+    up but to a shape no other world has, because the first rehearsal world was used to develop
+    the exact method. It checks the frozen method's cost and reading at that size before
+    registration. Used for nothing else.
+
+    Four places in a triangle with a tail: the dairy joined to the market, and the market, the
+    chapel and the tavern joined to each other; feeding at the dairy. Four objects: the cup
+    breaks when dropped, the cake can be eaten, the button and the medal have identical roles.
+    Two interchangeable agents. Its automorphisms: the agent swap, the chapel-tavern mirror and
+    the button-medal swap, in every combination.
+    """
+    dairy, market, chapel, tavern = range(4)
+    return World(
+        agents=("A", "B"),
+        places=("dairy", "market", "chapel", "tavern"),
+        edges=((dairy, market), (market, chapel), (market, tavern), (chapel, tavern)),
+        objects=("cup", "cake", "button", "medal"),
+        fragile=frozenset({0}),
+        edible=frozenset({1}),
+        feeding=frozenset({dairy}),
+    )
+
+
 WORLDS = {
     "pilot": pilot,
     "lured": lured,
@@ -240,6 +286,8 @@ WORLDS = {
     "calibration": calibration,
     "scrambled": scrambled,
     "rehearsal": rehearsal,
+    "calibration-b": calibration_b,
+    "rehearsal-b": rehearsal_b,
 }
 
 

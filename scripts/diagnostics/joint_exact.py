@@ -585,6 +585,12 @@ if "relabel_from" in opt:
                 Wr[-1] += mphi_r[rows_r] @ Wr[rows_r]
                 Wr[rows_r] = 0.0
                 f.gauss = Gauss(Wr, f.gauss.A, f.gauss.pairs)
+            if globals().get("VB_load") is not None:
+                # (event summary) the reset facts' event effects, switching on and off, start fresh
+                # too: learned under the old names, kept they would favour them
+                VB_load = VB_load.clone()
+                VB_load[ru] = 0.0
+                VB_load[U + ru] = 0.0
         del f0_
         say(
             f"differential refit: reset {len(reset_u)} facts (things {sorted(ch_things)}, places "
@@ -2047,6 +2053,9 @@ last_weights = [None]  # the previous E-step's posterior weights (for removing e
 # Each
 # intervention then counts as one more observation in the summary regression (c -> dz). No truth
 # used.
+# (sample_seed=N) every sampler generator offset by N x 1,000,000: the same fit with other random
+# draws, to measure how much a fit varies with its random numbers alone (0: unchanged)
+SAMPLE_SEED = 1_000_000 * int(opt.get("sample_seed", 0))
 CAUSAL = opt.get("causal") == "1"
 CAUSAL_EPS = int(
     opt.get("causal_eps", 32)
@@ -2233,7 +2242,9 @@ def em_once(g0, it):
                         "n": n_s,
                         "node": torch.zeros(Be_, n_s, Tm_, dtype=torch.long, device=dev),
                         "moved": torch.zeros(Be_, n_s, Tm_, dtype=torch.bool, device=dev),
-                        "gen": torch.Generator(device=dev).manual_seed(7000 + 100 * it + bi),
+                        "gen": torch.Generator(device=dev).manual_seed(
+                            7000 + 100 * it + bi + SAMPLE_SEED
+                        ),
                     }
                     if EVENT:
                         smp["kind"] = torch.zeros(Be_, n_s, Tm_, dtype=torch.long, device=dev)
@@ -2273,7 +2284,9 @@ def em_once(g0, it):
                             "moved": torch.zeros(Be_, n_s, Tm_, dtype=torch.bool, device=dev),
                             "kind": torch.zeros(Be_, n_s, Tm_, dtype=torch.long, device=dev),
                             "idx": torch.zeros(Be_, n_s, Tm_, dtype=torch.long, device=dev),
-                            "gen": torch.Generator(device=dev).manual_seed(5000 + 100 * it + bi),
+                            "gen": torch.Generator(device=dev).manual_seed(
+                                5000 + 100 * it + bi + SAMPLE_SEED
+                            ),
                         }
                         decode_batch_recent(bt, stats, samples=smp_ev)
                         mv_ = smp_ev["moved"] & (smp_ev["kind"] == 1)  # Be x n x Tm
@@ -2390,15 +2403,24 @@ def em_once(g0, it):
         return torch.linalg.solve(XtX_ + 1e-2 * eye, XtY_), XtX_, XtY_
 
     Wb, XtX, XtY = regress(stats)
-    if opt.get("cavity") in ("1", "all"):
+    if opt.get("cavity") in ("1", "all", "objects"):
         # Cavity EM: each agent's appearance effects (and every pair involving them) re-estimated
         # from posteriors computed WITHOUT them, so a fact's summary effect can't confirm itself;
         # the bias keeps the expected summary unchanged when they are removed. (cavity=all) the same
         # for EVERY thing and all its facts (place, appearance, carrying): pair 1's glass was
-        # credited
-        # with a summary effect the language model doesn't have, which then kept its posterior
-        # wrong.
+        # credited with a summary effect the language model doesn't have, which then kept its
+        # posterior wrong; but it cost pair 2 (the agents' places, which the language restates
+        # often). (cavity=objects) every OBJECT's facts (things that don't carry several others,
+        # from the units alone) plus the agents' appearances (as cavity=1).
         agents_, looks = agents_and_looks()
+        if opt.get("cavity") == "objects":
+            things_ = sorted({u[1] for u in D.units.units if u[0] in ("at", "looks", "gone")})
+            for t_ in things_:
+                if t_ not in agents_:
+                    looks[t_] = [
+                        j for j, u in enumerate(D.units.units) if u[0] != "with" and u[1] == t_
+                    ] + [j for j, u in enumerate(D.units.units) if u[0] == "with" and t_ in u[1:3]]
+            agents_ = list(agents_) + [t_ for t_ in things_ if t_ not in agents_]
         if opt.get("cavity") == "all":
             things_ = sorted({u[1] for u in D.units.units if u[0] in ("at", "looks", "gone")})
             looks = {

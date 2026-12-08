@@ -1,6 +1,9 @@
 # The cipher control (technical decision 27; grounding.align.cipher): a second language stream
-# over the same world, every token substituted, deciphered by EM against a bigram model of a plain
-# stream. Settings from the CPU mock-up on the tiny and lured worlds (experiment log, entry 118).
+# over the same world, every token substituted, deciphered by EM against a trigram model of a plain
+# stream, interpolated with a bigram. Settings from the CPU mock-up on the tiny and lured worlds
+# (experiment log, entry 118). Every setting the cipher reads is here.
+order: 3  # the n-gram model: a trigram, interpolated with the bigram
+mix: 0.9  # the trigram's weight against the bigram
 episodes: 300  # per stream
 held_out: 0.1  # ciphered episodes kept out of the fit, for scoring
 smooth: 0.1

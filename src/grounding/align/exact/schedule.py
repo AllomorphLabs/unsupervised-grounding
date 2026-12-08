@@ -20,7 +20,7 @@ inverse prior.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from grounding.align.exact.fit import ExactFit
 from grounding.align.exact.tying import kind_tie
@@ -32,11 +32,17 @@ class Stage:
     summary: bool  # a summary model in this stage (False: the words alone)
     kind: bool = False  # kind tying at the start of the stage
     inverse: bool = False  # the interventional inverse prior in this stage
-    cavity: bool = True
+    cavity: bool | str = True  # True: each agent's appearances; "all": every thing's facts
     kappa_dir: bool = False
+    event: bool = False  # the event-aware summary (a sentence arriving by a change)
 
 
-DEFAULT = (Stage(em=8, summary=False), Stage(em=3, summary=True, kind=True, inverse=True))
+# The joint stage reads the event-aware summary (technical decision 58): it passed its pre-set rule
+# on all three worlds (pair 1 +4.2, pair 2 +1.8, main +4.4 points).
+DEFAULT = (
+    Stage(em=8, summary=False),
+    Stage(em=3, summary=True, kind=True, inverse=True, event=True),
+)
 
 
 def cold_start(fit):
@@ -61,10 +67,17 @@ def run(
     kind_tol: float = 1e-4,
     log=print,
     after_round=None,
+    sample_seed: int = 0,
 ):
     """Run ``stages`` on ``fit`` (already cold-started or loaded); returns the final summary model.
     ``after_round(stage, it, g)``: called after every round (scoring, saving)."""
     g = getattr(fit, "gauss", None)
+    if fitb and fitb[0].z is None:
+        # (the co-occurrence control) no language model: no summaries, so every stage reads the
+        # words alone, and with no language model there is no interventional prior
+        stages = tuple(
+            replace(st, summary=False, event=False, inverse=False, kappa_dir=False) for st in stages
+        )
     for si, st in enumerate(stages):
         ef = ExactFit(
             D,
@@ -76,6 +89,8 @@ def run(
             inverse=inverse if st.inverse else None,
             kappa_dir=st.kappa_dir,
             cavity=st.cavity,
+            event=st.event and st.summary,
+            sample_seed=sample_seed,
             log=log,
         )
         if si > 0:  # what a fresh process does after loading this point's state

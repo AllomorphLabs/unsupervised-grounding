@@ -1,0 +1,16 @@
+# A MAIN CONDITION (pre-registration §2.3-2.4): H2; H3 (b): agents take the bead more readily than the pin, weight 9/4.
+# Pair k's seed is derived from this name and k (seed_namespace). Registered in grounding.runs.conditions.
+world: ring
+episodes: 50000
+min_len: 20
+max_len: 60
+held_out: 0.1
+recap: 0.1
+observation: grid
+world_args:
+  takes:
+  - 1
+  - 1
+  - 9/4
+  - 1
+seed_namespace: objects-2

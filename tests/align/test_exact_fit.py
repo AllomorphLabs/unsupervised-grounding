@@ -3,6 +3,7 @@ the
 cold start, and a joint round (summary from the words, split learning, cavity) from a saved
 state."""
 
+import dataclasses
 import subprocess
 import sys
 from dataclasses import asdict
@@ -18,6 +19,9 @@ from grounding.align.exact.graph import build_graph
 from grounding.align.exact.summary import SummaryFitter
 from grounding.data.load import load_obs
 from tests.align.test_decipher_grid import TINY, pair  # noqa: F401
+
+# the exact engine reads each sentence as its decoder does (ExactFit enforces both)
+TINY = dataclasses.replace(TINY, recent_change=True, update_wait_moves=True)
 
 ROOT = Path(__file__).resolve().parents[2]
 

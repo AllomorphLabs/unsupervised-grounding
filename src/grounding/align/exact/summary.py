@@ -44,6 +44,9 @@ class SummaryFitter:
         self.G, self.fitb, self.pairs = G, fitb, pairs
         self.U = G.views.shape[1]
         self.Phi = Gauss.features(G.views, pairs)
+        if fitb[0].z is None:  # (the co-occurrence control) no language model, so no summaries
+            self.YtY, self.N, self.dz = None, 0, 0
+            return
         Zf = torch.cat([bt.z[bt.real] for bt in fitb])
         self.YtY, self.N = Zf.T @ Zf, len(Zf)
         self.dz = Zf.shape[1]
@@ -59,7 +62,7 @@ class SummaryFitter:
         )
         try:
             for bt in self.fitb:
-                decoder.decode(bt, st)
+                decoder.decode(bt, st, preds=False)
         finally:
             decoder.g, decoder.MA, decoder.mq = keep
         return st
@@ -116,6 +119,14 @@ class SummaryFitter:
         Wb, XtX, XtY = regress(stats)
         if cavity:
             agents, looks = agents_and_looks(units)
+            if cavity == "all":  # every thing, and all its facts (place, appearance, carrying)
+                things = sorted({u[1] for u in units if u[0] in ("at", "looks", "gone")})
+                looks = {
+                    t_: [j for j, u in enumerate(units) if u[0] != "with" and u[1] == t_]
+                    + [j for j, u in enumerate(units) if u[0] == "with" and t_ in u[1:3]]
+                    for t_ in things
+                }
+                agents = things
             mphi = ((stats[0] / stats[0].sum()) @ Phi).double()
             for a_ in agents:
                 rows = torch.zeros(Pd.shape[1], dtype=torch.bool, device=Pd.device)
@@ -135,6 +146,4 @@ class SummaryFitter:
                     log(
                         f"  cavity: thing {a_}'s appearance effects re-estimated without themselves"
                     )
-            XtX = Pd.T @ (stats[0].double()[:, None] * Pd)
-            XtY = Pd.T @ stats[1].double()
-        return self._finish(Wb, XtX, XtY)
+        return self._finish(Wb, XtX, XtY)  # XtX, XtY: the joint sums' (regress(stats) above)

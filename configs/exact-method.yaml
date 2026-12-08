@@ -1,0 +1,72 @@
+# THE EXACT METHOD'S SETTINGS: every setting the method reads, and nothing else, so this file and
+# the code commit fix the method (pre-registration §6.1; technical decision 63). Run every pair with
+#     uv run python -m grounding.runs.pair configs/conditions/<condition>.yaml --pairs <range>
+# which reads this file; nothing is left to code defaults or command-line flags. The list of settings
+# read was found by recording every config field the engine reads in its tests (the grid pipeline and
+# both controls) and by reading the code of the paths they don't reach.
+
+# How the search runs (grounding.align.exact.run.ExactSettings)
+exact:
+  tau: 0.001          # a change is possible if the world model gives it at least this share of its state's likeliest
+  kappa: 0.2          # the language model's summaries' weight against the words
+  chunk: 4            # episodes decoded at once (speed only)
+  top: 32             # candidate readings, ranked by count mismatch, whose single swaps are tested
+  passes: 4           # search passes at most (the search stops when a pass changes nothing)
+  margin_z: 3.0       # a brief refit decides a swap only by more than this many standard errors
+  settled_z: 10.0     # a later pass skips a swap rejected by more than this, both slots unchanged
+  cancel_n: 100       # the language model's swap prior: candidate sentences,
+  cancel_ctx: 32      #   contexts,
+  cancel_sent: 12     #   and sentences per context
+  cache: false        # (speed only)
+  sampler: v2         # the incoming-change table (decision 57)
+  fused: true         # the fused GPU kernels (decision 57)
+  estep: exact        # exact EM: expected counts, not sampled histories (decision 59)
+  torch_deterministic: true  # PyTorch's deterministic algorithms: a fit independent of what ran before it (log entry 138)
+  verify: true        # a pass's combined move kept only if its fit from scratch scores higher (log entry 140)
+  tie_tests: 2        # a near-tie settled by fits from scratch at most twice per pair of names (log entry 143)
+
+# Which data a fit reads
+lang_model: lang      # each pair's models, as the pipeline names them (models/lang, models/obs)
+frame_model: obs
+train_episodes: 256   # language episodes a reading is fitted on
+select_episodes: 128  # held aside from fitting; the selection score
+score_episodes: 300   # held-out episodes scored against the truth
+batch: 64
+max_sentences: 100
+sentence_tokens: 0    # every word position (decision 55)
+sort_episodes: true   # fit and selection episodes batched by length: a fit 17% faster at the main size, accuracy unchanged (log entry 144)
+seed: 0
+
+# How the streams' structure is read (from each stream alone)
+structure: rules       # (grid video finds its structure from its own statistics whatever this says)
+grid_units: split
+word_kinds: classes
+class_kinds: false
+spare_words: true     # readings with one word naming nothing observed, or one thing with no word (decision 35)
+
+# The fit
+emission: sentence
+own_prior: 20.0
+smooth: 0.01
+freeze_mixture: 8
+summary_features: linear
+summary_from: 5
+summary_until: 0
+summary_ar: 0.0
+summary_memory: 0.0
+summary_soft: false
+count_memory: 0.0
+rate_prior: 0.0
+recent_change: true   # a sentence after a change still reads that change
+update_wait_moves: true  # a step to an identical frame is a move (the fit had set this itself at its start)
+particles: 32         # (the sampled paths some updates still draw)
+update_paths: 8
+sampler_graph: true
+sampler_order: plain
+deterministic: true   # every sum on the GPU in a fixed order (decision 57)
+
+# The language model's prior on which sentences end each fact (grounding.align.exact.inverse)
+inverse_tau: 0.05      # the softmax temperature over candidate endings (nearly the single best)
+inverse_graph: false   # (tested, no effect; log entry 139)
+inverse_compat: false  # (tested, harmful; log entry 139)
+inverse_support: true  # an ending counts only if the corpus shows it directly after the onset (log entry 139)

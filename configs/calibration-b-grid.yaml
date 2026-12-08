@@ -1,0 +1,11 @@
+# The second calibration world (decision 61) as grid video: pairs 0-2, used only to check the frozen
+# exact method before the main conditions (the first calibration world was used for the earlier
+# method, and the method changed completely after it).
+world: calibration-b
+episodes: 50000  # per stream
+min_len: 20
+max_len: 60
+held_out: 0.1
+recap: 0.1
+observation: grid
+seed_namespace: calibration-b-grid

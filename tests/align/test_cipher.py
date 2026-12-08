@@ -81,3 +81,18 @@ def test_the_trigram_is_a_proper_chain_and_order_2_is_the_bigram():
     two = ngram(pair.plain, v, CipherConfig(order=2))
     start, trans = bigram(pair.plain, v, CFG.smooth)
     assert np.array_equal(two.trans, trans) and np.array_equal(two.cur, np.arange(v))
+
+
+def test_a_main_condition_cipher_is_registered_and_seeded_from_its_own_namespace():
+    from pathlib import Path
+
+    from grounding.align.cipher import cipher_condition
+    from grounding.data.config import CorpusConfig
+    from grounding.runs.conditions import CONDITIONS
+
+    path = Path(__file__).resolve().parents[2] / "configs" / "conditions" / "cipher.yaml"
+    corpus = CorpusConfig.from_yaml(path)
+    assert cipher_condition(path, corpus) == "cipher" and CONDITIONS["cipher"] is True
+    assert corpus.pair_root(0) != 0 and corpus.pair_root(0) == corpus.pair_root(0)
+    dev = CorpusConfig(world="tiny", episodes=1)
+    assert cipher_condition(Path("configs/pilot-lured.yaml"), dev) == "pilot-lured-cipher"

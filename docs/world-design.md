@@ -151,7 +151,9 @@ automorphism check), and each pair's random colour key is equally likely under a
 1. Identical: (ring, ring).
 2. One-sided, a missing object: (ring, ring without the pin). The language describes an object the
    observer never sees.
-3. Two-sided, missing objects: (ring without the bead, ring without the pin). Each stream has an
+3. Two-sided, missing objects: (ring without the bead, ring without the pin). Replaced by (ring without
+   the pear, ring without the pin), decision 63: the bead and the pin have identical roles, so the
+   first pair had the same dynamics on both sides. Each stream has an
    object the other lacks.
 4. Two-sided, mixed: (ring without feeding, ring without breaking). The language lacks the "eat at
    the well" events; the observer lacks the "breaks when dropped" events. Chosen over the cairn world

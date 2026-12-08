@@ -3,6 +3,7 @@ on the
 held-out episodes) is the prototype engine's (tiny pair, CPU)."""
 
 import copy
+import dataclasses
 import re
 import subprocess
 import sys
@@ -22,6 +23,9 @@ from grounding.align.exact.search import REFIT, held_out, swap
 from grounding.align.exact.summary import SummaryFitter
 from grounding.data.load import load_obs
 from tests.align.test_decipher_grid import TINY, pair  # noqa: F401
+
+# the exact engine reads each sentence as its decoder does (ExactFit enforces both)
+TINY = dataclasses.replace(TINY, recent_change=True, update_wait_moves=True)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -108,14 +112,15 @@ def test_refit_matches_the_prototype(pair, tmp_path):  # noqa: F811
             ms(m1),
             f"{st}@fit",
             f"relabel_from={ms(m0)}",
+            "event_summary=1",  # the refit's joint stage reads the event summary (REFIT)
             "reset=1",
             "reset_things=0,1",
             "kind=1",
             "s1.summary=none",
-            "s1.em=2",
+            "s1.em=1",
             "s2.summary=fit",
             "s2.summary_init=words",
-            "s2.em=2",
+            "s2.em=1",
             "s2.tables_from=words",
             "s2.cavity=1",
             *inv,

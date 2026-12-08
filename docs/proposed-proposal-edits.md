@@ -409,3 +409,74 @@ qualifies the proposal's "with few or no pairs". H3 and the novelty claim are un
 
 The Word version would need the same changes; CLAUDE.md, the README and the website don't mention the
 blind-matching claim and need nothing.
+
+## 20. Exact symmetries: what the swap rate tests, how a swap is counted, and how a tie is settled
+
+**Accepted by Shane (6 December)**, the recommended option: ties settled by evidence (equal-footing
+cold fits of both namings), so decision 56's coin is replaced and §4.3 stands. **Applied (6 December)**
+to [proposal.md](proposal.md): §4.3's first bullet and §7's exact-symmetry bullet.
+
+**Evidence:** experiment log, entries 130 and 134.
+- The two streams come from independent episodes, and each pair draws its agents' colours (grid
+  channels), its places' positions and its invented word forms at random. Under an exact symmetry
+  nothing observable depends on which agent's word goes with which agent's colour, so the data under
+  the true naming and under the swapped one are equally likely, and any procedure that never sees the
+  truth ends on the true naming with probability exactly one half. The 50% swap rate therefore
+  follows from the design: no lean of the method can bias it, and what the test can detect is
+  information leaking between the streams (as §7 already says: "which checks that nothing leaks a
+  preference").
+- The method's own test of an exact symmetry is fragile at the main worlds' size: coin and bell were
+  rejected at 12 standard errors in one run and undecided (0.8 and 2) in a run that differed from it
+  only by rounding. Whether a swap's test was decided says little.
+- Which labelling a pair ends on changes its accuracy: tuning pair 1 decodes 79.2% under one naming of
+  its agents and 86.6% under the other (held-out score 0.023 apart, inside the margin), because the
+  two finite samples pair their statistics better one way. The method settles such near-ties with a
+  coin (decision 56), which keeps the rate at 50% but makes the 50% come from the coin.
+- §4.3 says "a search that broke ties by numbering would produce 50% from the numbering, not from the
+  evidence". A coin is not numbering, but it isn't evidence either.
+
+**Edits:**
+- *§4.3, first bullet,* after "never partly confused within a pair": add "A swap is counted by the
+  naming a pair ends with, whatever the margin of the search's test. Because the streams share no
+  episodes and names and appearances are drawn at random per pair, the 50% is guaranteed by the
+  design for any method that doesn't see the truth; the swap rate tests that nothing leaks between
+  the streams, and the tie in the method's own score (§7) is the substantive test."
+- *§4.3, same bullet,* "a search that broke ties by numbering would produce 50% from the numbering,
+  not from the evidence" stays, and the method is changed to match it (decision 56, to be revised):
+  when a swap's test is undecided, both namings are fitted from cold on equal footing and the one with
+  the higher held-out score is kept. That settles the tie by evidence, keeps the rate at 50% for exact
+  symmetries by the argument above, chooses the better-fitting naming (pair 1: 86.6% rather than
+  79.2%), and measures for every pair the score difference that §7's tie test (±0.3) needs. It costs
+  one cold fit per undecided swap (about 7 minutes on a main world).
+- *§7, H3 exact symmetries:* unchanged; add that the score tie is read from those two fits.
+
+The Word version would need the same changes.
+
+## 21. The proposal and the pre-registration describe the exact method
+
+**Applied (6 December)**, authorised by Shane.
+
+**Evidence:** experiment log, entries 126-134. The particle-filter decipherment frozen as v2 could not
+search a main-sized world, and was replaced by exact inference over the world's graph, with exact EM,
+an event-aware summary, swap tests by refits with a margin, and near-ties settled by equal-footing fits
+(edit 20). End to end it finds the true reading up to symmetry on both tuning pairs and on the
+rehearsal world, whose search takes 53 minutes.
+
+**Changes made:**
+- *Proposal §5.4* describes the exact method (the world's graph from the world model, candidate
+  readings, exact fitting, the search, selection); *§5.5* fixes the tie bound in the pre-registration,
+  since fits are deterministic and seeds no longer set it; *§5.6* says the method was also developed on
+  one rehearsal world at the main worlds' size, so a new calibration world and a new rehearsal world
+  check it; *§8* adds the exact method's results and replaces the two-seed lesson; the compute row
+  gives the measured cost (about 1.4 GPU-hours per main-size grid pair; 200-500 GPU-hours in all).
+- *Pre-registration:* §5.3 counts a swap by the reading a pair ends with, reads (a″)'s tie from
+  deterministic equal-footing fits (its ±0.3 bound to be re-derived), and redefines the screen for the
+  search; §4.2-4.3 and §5.7 drop finalists and search seeds; §5.6's fallback cost is re-estimated; §6
+  is rewritten for the exact method, with the earlier version's confirmations kept as history and new
+  calibration and rehearsal worlds marked [TBD].
+
+**Still open, before registration:** the exact method on state vectors (never run), the controls'
+configurations for it, the tie bound's justification, fresh-pair confirmation, the new calibration
+and rehearsal worlds, and the configs' hashes once frozen.
+
+The Word version of the proposal would need the same changes as §5.4-5.6, §8 and the compute row.

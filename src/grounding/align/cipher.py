@@ -347,28 +347,38 @@ def run_cipher(world: World, corpus: CorpusConfig, cfg: CipherConfig, root: int)
     }
 
 
+def cipher_condition(path: Path, corpus: CorpusConfig) -> str:
+    """The condition a cipher run belongs to: a main condition's config names its own (its
+    ``seed_namespace``, as ``configs/conditions/cipher.yaml``); a development world's cipher is
+    "<config>-cipher" (``pilot-lured-cipher``)."""
+    return corpus.seed_namespace or f"{Path(path).stem}-cipher"
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("corpus", type=Path, help="corpus config: the world and episode lengths")
-    p.add_argument("--pair", type=int, default=0, help="root seed")
+    p.add_argument(
+        "--pair", type=int, default=0, help="pair number (its seed: the corpus config's)"
+    )
     p.add_argument("--config", type=Path, default=Path("configs/cipher.yaml"))
     p.add_argument("--runs", type=Path, default=Path("runs"))
     args = p.parse_args()
 
-    condition = f"{args.corpus.stem}-cipher"
-    check_can_analyse(condition)  # it scores against the hidden key as it runs
     corpus = CorpusConfig.from_yaml(args.corpus)
+    condition = cipher_condition(args.corpus, corpus)
+    check_can_analyse(condition)  # it scores against the hidden key as it runs
     cfg = CipherConfig.from_yaml(args.config)
+    root = corpus.pair_root(args.pair)
     out = args.runs / condition / f"pair-{args.pair:03d}" / "cipher"
     if out.exists() and any(out.iterdir()):
         raise FileExistsError(f"{out} is not empty; refusing to overwrite")
     out.mkdir(parents=True, exist_ok=True)
 
     world = make_world(corpus.world, **corpus.world_args)
-    summary = run_cipher(world, corpus, cfg, args.pair)
+    summary = run_cipher(world, corpus, cfg, root)
     (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     config = {"corpus": corpus.as_dict(), "cipher": asdict(cfg), "condition": condition}
-    write_record(out, make_record(config, args.pair))
+    write_record(out, make_record(config, root))
     print(json.dumps(summary["result"], indent=2))
 
 

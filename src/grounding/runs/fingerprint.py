@@ -65,6 +65,7 @@ def _summary(path: Path) -> str:
     """A search summary without its timings, which vary from run to run."""
     s = json.loads(path.read_text(encoding="utf-8"))
     s.pop("minutes", None)
+    s.pop("seconds", None)  # (the exact method's runner records its time in seconds)
     return hashlib.sha256(json.dumps(s, sort_keys=True).encode()).hexdigest()
 
 
@@ -87,6 +88,8 @@ def fingerprint(pair: Path) -> dict:
             entry[f.name] = _npz(f)
         out["align"][folder.name] = entry
     for f in sorted((pair / "analysis").glob("score-*.json")):
+        out["scores"][f.name] = _file(f)
+    for f in sorted((pair / "analysis").glob("measures-*.json")):  # the scoring stage
         out["scores"][f.name] = _file(f)
     return out
 

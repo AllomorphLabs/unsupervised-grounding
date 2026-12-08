@@ -31,6 +31,17 @@ places:
   mill: {sense: omw-en-03316406-n}
   bridge: {sense: omw-en-02898711-n}
   pond: {sense: omw-en-09397391-n}
+  # The second calibration world (decision 61)
+  forest: {sense: omw-en-09284015-n}  # land covered with trees
+  camp: {sense: omw-en-02945161-n}  # temporary lodgings in the country
+  field: {sense: omw-en-08569998-n}  # cleared, enclosed land
+  farm: {sense: omw-en-03322099-n}  # where agents feed
+  lake: {sense: omw-en-09328904-n}
+  # The second rehearsal world (decision 61)
+  dairy: {sense: omw-en-03159535-n}  # where agents feed
+  market: {sense: omw-en-03461385-n}  # a marketplace
+  chapel: {sense: omw-en-03007130-n}
+  tavern: {sense: omw-en-04395875-n}
 
 objects:
   glass: {sense: omw-en-03438257-n}  # drinking glass
@@ -50,6 +61,15 @@ objects:
   bread: {sense: omw-en-07679356-n}
   coin: {sense: omw-en-13388245-n}
   bell: {sense: omw-en-02824448-n}
+  # The second calibration world (decision 61)
+  bottle: {sense: omw-en-02876657-n}
+  egg: {sense: omw-en-07840804-n}  # a hen's egg, as food
+  ball: {sense: omw-en-02778669-n}  # thrown or kicked in games
+  # The second rehearsal world (decision 61)
+  cup: {sense: omw-en-03147509-n}  # for drinking
+  cake: {sense: omw-en-07628870-n}  # the baked food
+  button: {sense: omw-en-02928608-n}  # a fastener
+  medal: {sense: omw-en-06706676-n}
 
 verbs:
   be: {sense: omw-en-02655135-v, extra: [is, are, was, were, been, am]}  # be somewhere

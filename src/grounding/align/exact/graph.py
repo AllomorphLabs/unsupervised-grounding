@@ -18,6 +18,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from grounding.align.decipher import COUNTS
+
 
 @dataclass
 class WorldGraph:
@@ -103,6 +105,25 @@ def build_graph(
     pi0 = torch.zeros(K, device=dev).index_add_(0, st, torch.ones(len(st), device=dev))
     pi0 = pi0 / pi0.sum()
 
+    if getattr(D.cfg, "frame_model", None) == COUNTS:
+        # (the lookup-table control) the changes seen between consecutive frames, with their
+        # counted frequencies, in place of the world model's; a state never seen to change stays
+        cnt = Tc.values()
+        loop = src == dst
+        has_loop = torch.zeros(K, dtype=torch.bool, device=dev)
+        has_loop[src[loop]] = True
+        add = torch.nonzero(~has_loop).flatten()
+        src = torch.cat([src, add])
+        dst = torch.cat([dst, add])
+        cnt = torch.cat([cnt, torch.zeros(len(add), device=dev)])
+        tot = torch.zeros(K, device=dev).index_add_(0, src, cnt)
+        cnt = torch.where((tot[src] == 0) & (src == dst), torch.ones_like(cnt), cnt)
+        tot = torch.zeros(K, device=dev).index_add_(0, src, cnt)
+        Tval = cnt / tot[src]
+        order = torch.argsort(src * K + dst)
+        src, dst, Tval = src[order], dst[order], Tval[order]
+        log(f"counted transitions (lookup table): {len(src)} changes")
+        return WorldGraph(views, rep_frames, src, dst, Tval, pi0, float(D.q), bits)
     if support_cache is not None and Path(support_cache).exists():
         g = torch.load(support_cache, map_location=dev, weights_only=False)
         src, dst, Tval = g["src"].to(dev), g["dst"].to(dev), g["Tval"].to(dev)

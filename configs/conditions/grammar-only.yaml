@@ -1,0 +1,11 @@
+# A MAIN CONDITION (pre-registration §2.3-2.4): H1 control: base-world syntax with every stem redrawn at random (language models only).
+# Pair k's seed is derived from this name and k (seed_namespace). Registered in grounding.runs.conditions.
+world: ring
+episodes: 50000
+min_len: 20
+max_len: 60
+held_out: 0.1
+recap: 0.1
+observation: grid
+grammar_only: true
+seed_namespace: grammar-only

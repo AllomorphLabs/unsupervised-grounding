@@ -1,0 +1,66 @@
+agent_orders: fixed
+batch: 64
+candidates: 4
+context_cache: true
+deterministic: true
+edit_proposals: false
+edit_things: all
+emission: sentence
+exact_objects: true
+exact_objects_from: 0
+exact_objects_kappa: 0.1
+fit_variants:
+- {}
+- edit_proposals: true
+  edit_things: movers
+- exact_objects_from: 16
+  iterations: 19
+- edit_proposals: true
+  edit_things: movers
+  exact_objects_from: 16
+  iterations: 19
+fork_variants: true
+frame_model: obs-joint
+freeze_mixture: 8
+grid_units: split
+iterations: 16
+lang_model: lang-ps
+max_sentences: 100
+own_prior: 20.0
+particles: 32
+rate_prior: 0.0
+recent_change: true
+reseed_top: 2
+sampler_graph: true
+sampler_order: plain
+score_episodes: 300
+screen: 24
+screen_episodes: 128
+screen_iterations: 4
+seed: 0
+select_episodes: 128
+sentence_tokens: 0  # every position (the longest sentence: 7)
+shortlist: 6
+smooth: 0.01
+sort_episodes: false
+spare_words: true
+split_at: 12
+split_judge: false
+split_looks: false
+split_orders: 3
+split_rounds: 2
+split_together: true
+split_weakest: 4
+structure: rules
+summary_features: linear
+summary_first: false
+summary_from: 5
+summary_paths: posterior
+summary_power: 0.5
+summary_ramp: 0
+summary_ramp_start: 0.1
+summary_soft: false
+train_episodes: 256
+update_paths: 8
+valid_only: true
+word_kinds: classes
