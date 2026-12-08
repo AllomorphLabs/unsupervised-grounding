@@ -112,8 +112,8 @@ def test_an_undecided_swap_is_settled_by_equal_footing_fits(monkeypatch):
         v = [d for d in dec if tuple(d["swap"]) == (0, 1)]
         assert v[0]["cold_tie"] == (1.0 if better == nxt else -1.0)
         assert all(x["verdict"] == "undecided: kept" for x in v[1:])  # later passes agree
-        # the candidate fitted once for the tie; if it wins, its fit is kept and starts the next pass
-        # rather than being fitted again (log entry 148; before, 2 fits when it won)
+        # the candidate fitted once for the tie; if it wins, its fit is kept and starts the next
+        # pass rather than being fitted again (log entry 149; before, 2 fits when it won)
         assert fitted.count(nxt) == 1
 
 
