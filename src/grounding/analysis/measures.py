@@ -576,7 +576,13 @@ def measure_pair(
 
         if selected != truth or k < BASELINE_PAIRS:
             c = compare(scores(selected), scores(truth), n)
-            c["search_failure"] = bool(c["difference"] < -FAIL_Z * c["se"])
+            # a reading that is the truth's image under the world's symmetry group is correct, so
+            # never a search failure, whatever its score (pre-registration §5.3 (d); log entry 145)
+            images = {_image(truth, things, places, g) for g in group}
+            c["image_of_truth"] = selected in images
+            c["search_failure"] = bool(
+                c["difference"] < -FAIL_Z * c["se"] and not c["image_of_truth"]
+            )
             out["objective_diagnostic"] = c
         res = []
         if condition in RESOLUTION and k in RESOLUTION[condition][0]:

@@ -2,7 +2,7 @@
 
 **Shane Armstrong**, Allomorph Labs
 
-Research proposal · Version 4 (draft) · 6 December 2026
+Research proposal · Version 4 (draft) · 8 December 2026
 
 *Draft. When accepted it replaces version 3 of 2 December 2026 ([`docs/proposal.md`](../proposal.md)),
 and the Word version on the website must be updated to match. The confirmatory tests are fixed in
@@ -723,7 +723,9 @@ worlds' size, so the alignment was rebuilt.
 ### 8.3 The current method (development data only)
 
 The rebuilt method, described in Section 5.4, infers exactly over the world's graph of possible
-changes. With its final settings and freshly trained models, run end to end with no truth used
+changes. With its final settings (all but length batching, which moved fits under the true reading
+by at most 0.1 points; entry 144) and freshly trained models (of the language model's earlier v5
+recipe on the tuning pairs, the registered v4 on the rehearsal pair), run end to end with no truth used
 inside the method, it selects the true reading up to the world's symmetries on all three grid-video
 development pairs: tuning pairs 1 and 2 at 87.3% and 92.3%, and the earlier rehearsal world (main
 size) at 73.3% (entries 140, 143). Its first end-to-end runs, with development versions of the tie
@@ -737,16 +739,18 @@ rule and settings, were:
 | Lured pair 0 (pilot-derived world) | state vectors | true | 69.7% | 43 min |
 
 These are development results, not held-out ones; the search times are those of the development
-versions (the final search took 4.3 hours on the main-size pair before the speed changes of entries
-143-144). The state-vector run used the current tie rule but predates the language model's support
+versions. With verified passes alone the main-size search took 4.3 hours; with the final rule of at
+most two tests per close call it ended on the same reading and score in 89 minutes (entry 143), before
+the exact speed-ups and length batching of entry 144. The state-vector run used the current tie rule but predates the language model's support
 rule and verified passes; state vectors are run again with the final method before registration
 (the rehearsal world, Section 5.6).
 
 Three further observations from development shaped the design:
 
-- **Equally right readings can differ in score.** Fitted from scratch, the two namings of an exact
-  symmetry differ by 0.0016 and 0.029 nats per sentence on the two tuning pairs, and by 0.041-0.061
-  on the rehearsal pair. Every wrong reading tested trails the truth by at least 0.29 (0.29-1.96).
+- **Equally right readings can differ in score.** Fitted from scratch by a development version of the
+  method (entries 135-136), the two namings of an exact symmetry differed by 0.0016 and 0.029 nats per
+  sentence on the two tuning pairs, and by 0.041-0.061 on the rehearsal pair (with the final method,
+  0.058 on tuning pair 2, entry 140). Every wrong reading tested trails the truth by at least 0.29 (0.29-1.96).
   (A second script gave 0.013-0.081 on the rehearsal pair: before the method ran with PyTorch's
   deterministic algorithms, a fit shifted by about 0.01 depending on what had run before it.) The first numbers are the
   method's resolution in a single pair, and they are comparable to the ideal evidence at the most
@@ -768,10 +772,10 @@ Three further observations from development shaped the design:
   and 74.2%, and the tuning pairs rise from 79.2% to 82.3% and from 88.9% to 92.8% (entry 139).
   The two models had also been trained by two versions of the recipe, which differ only in how the
   summary's training targets are laid out in memory and compute the same loss. Further models showed
-  the gap is not the recipe's (entries 141, 143): the earlier recipe gave 82.5%, 82.7% and 73.3%, the
-  later one 72.8% and 74.2%, all with equal losses on both parts of what they are trained on. Models
-  of either recipe read anywhere from about 73% to 83% under the true reading; the earlier recipe is
-  the one registered. Validation loss does not predict which model the method reads well. The variance that remains
+  the gap is not the recipe's (entries 141, 143-145): under the true reading the earlier recipe gave
+  82.5%, 82.7% and 70.5%, the later one 72.8% and 74.2% (the first four with equal losses on both parts
+  of what they are trained on). Models of either recipe read anywhere from about 70% to 83% under the
+  true reading; the earlier recipe is the one registered. Validation loss does not predict which model the method reads well. The variance that remains
   between models adds noise, not bias, since each pair trains its own model, and the design absorbs
   it by using the pair as the unit; the fresh pairs checked before registration train their own
   models.
@@ -802,10 +806,11 @@ and 92.3%).
   its search chose among them by fit quality alone.
 - **Which naming a pair ends on can change its accuracy.** Under an exact symmetry the two namings are
   equally right, but two finite samples can pair their statistics better one way. Tuning pair 1
-  decodes 79.2% under one naming of its agents and 86.6% under the other. So a close call is settled
-  by fitting both namings from scratch and keeping the one with the higher selection score, rather
-  than by a coin. That need not be the more accurate naming: on tuning pair 2 the higher-scoring
-  naming decodes 86.4% against 92.2%.
+  decoded 79.2% under one naming of its agents and 86.6% under the other with a development version
+  of the method (87.3% and 87.6% with the final one). So a close call is settled by fitting both
+  namings from scratch and keeping the one with the higher selection score, rather than by a coin.
+  That need not be the more accurate naming: with the development version, on tuning pair 2 the
+  higher-scoring naming decoded 86.4% against 92.2%.
 - **A small world needs little perception.** Where nearly every situation is seen, a lookup table of
   observed changes is almost as good a partner as a learned world model. The world model's
   contribution is tested properly only in richer worlds.
@@ -880,7 +885,7 @@ positive ones. Further limits of this design:
 - Whether every kind of entity shares one curve is tested with coarse resolution. The study can
   detect one kind lying off the curve by a large factor, but not small differences between kinds.
 - The method's accuracy depends strongly on the language model's training run (models trained the
-  same way differ by up to about 10 points under the true reading). This widens the spread between
+  same way differ by up to about 12 points under the true reading). This widens the spread between
   pairs, which the power analyses did not model, so the registered tests may have somewhat less power
   than stated.
 - The language model has no count-based replacement, so what it contributes is measured only by
@@ -915,11 +920,11 @@ pairs run before registration. Later sweeps over corpus size and model size are 
 remaining budget allows.
 
 **Compute.** On a single GPU (an NVIDIA RTX 3070 Ti laptop GPU), measured end to end on the earlier
-rehearsal world (main size) with the frozen method, running alone on the machine (a busy processor
-slowed a fit by about a third):
+rehearsal world (main size); searches run alone on the machine (a busy processor slowed a fit by
+about a third):
 
-- grid-video pair: training the two models about 42 minutes; the search [TBD: measured with the
-  frozen settings]; the scoring stage about 7.5 minutes before the speed changes of entries 143-144
+- grid-video pair: training the two models about 42 minutes; the search 67 minutes with the
+  frozen settings; the scoring stage about 7.5 minutes before the speed changes of entries 143-144
   [TBD: after them];
 - the registered grid-video pairs: [TBD];
 - state-vector pairs: [TBD, from the main-size state-vector check before registration];

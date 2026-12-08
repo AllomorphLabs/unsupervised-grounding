@@ -2,7 +2,7 @@
 
 **Shane Armstrong**, Allomorph Labs
 
-Pre-registration · Version 2 (draft) · 6 December 2026
+Pre-registration · Version 2 (draft) · 8 December 2026
 
 *Draft. When accepted it replaces version 1 ([`docs/preregistration.md`](../preregistration.md)). It is
 to be registered on the Open Science Framework before any main condition runs, with the code commit
@@ -409,10 +409,9 @@ if its true rate is 50%, and 0.81 for all three to pass if the three fall indepe
 entity's word is drawn independently, so they should). 100 pairs would give 0.81 for each but only
 0.53 for all three.
 
-**H2.** For the comparison with the co-occurrence control (the comparison with the scrambled-world
-control, with fewer pairs, has less power), simulated from the development leads (entry 142): 10
-pairs, an exact sign-flip permutation
-test of the leads over a 20-point margin, with the smallest lead so far (47.9 points) as the true mean.
+**H2.** Power for the comparison with the co-occurrence control was simulated from the development
+leads (entry 142); the comparison with the scrambled-world control, with fewer pairs, has less. The
+simulation: 10 pairs, an exact sign-flip permutation test of the leads over a 20-point margin, with the smallest lead so far (47.9 points) as the true mean.
 With a spread of 10 points between pairs, power is 1.00 even at Holm's strictest level (0.05/15); with
 15.8 points, the largest spread seen, 0.90 at the strictest and 1.00 at the loosest; with 25 points,
 0.46 at the strictest. The rehearsal pair's lead (62.6 points, entry 143) is larger, so these stand.
@@ -445,7 +444,7 @@ The within-pair measure is reported beside the across-pair one. With one reading
 carries little extra information, so no power is claimed for it.
 
 None of these simulations models the variance that each pair's own language-model training adds
-(language models trained the same way differ by up to about 10 points of accuracy under the true
+(language models trained the same way differ by up to about 12 points of accuracy under the true
 reading; Section 6.3), so the stated powers may be somewhat optimistic.
 
 **Other conditions (10 pairs each).** Power analyses were run only for H2 and H3 (a1) and (b). Every
@@ -639,9 +638,10 @@ smaller than 40 points on any of them. In that case the margin is half the small
 down to a whole point, and never below 5 points. The rule asks that a method working as it has on
 its development pairs would pass by a clear distance, while a small, practically meaningless
 advantage would not. Earlier versions of the method led their co-occurrence controls by 43-80 points;
-the current method's leads, with the search as registered (entry 142), are 47.9 points on tuning pair 1
-(87.3% against 39.4%) and 52.3 on tuning pair 2 (92.3% against 40.0%); the control reads 10.7% on the
-rehearsal pair, where the method reads 73.3%: a lead of 62.6 points (entry 143). Every lead is over
+the current method's leads (entries 140-143) are 47.9 points on tuning pair 1 (87.3% against 39.4%)
+and 52.3 on tuning pair 2 (92.3% against 40.0%), with language models of the recipe then registered
+(v5), and 62.6 on the rehearsal pair (73.3% against 10.7%), with the registered recipe (v4); none
+used length batching, which moves accuracy under the true reading by at most 0.1 points (entry 144). Every lead is over
 40 points, so **the margin is 20 points.**
 
 **Secondary: what the learned world model adds.** On the 10 ladder-level-1 pairs with the lookup-table
@@ -677,8 +677,9 @@ it. The search's standard error covers only the sampling of the held-aside episo
 source of variation between fits. In development, on the spent rehearsal pair, one exact symmetry was
 rejected at 12 standard errors in one run and left undecided in a run differing only in rounding.
 
-**Within each pair,** partial confusion is checked by within-pair consistency (Section 4.3). The
-within-pair prediction holds if at least 90% of the counted pairs are consistent.
+**Within each pair,** partial confusion is checked by within-pair consistency (Section 4.3). For each
+of the base world's three exact symmetries, over its counted pairs in the exact-symmetry condition,
+the within-pair prediction holds if at least 90% of those pairs are consistent; all three must hold.
 
 **(a2) Resolution: how far apart equally right readings fall (a measurement, not a test).** On 30
 grid-video pairs in which the agent swap is exact (the first 2 pairs of each ladder, flow and object
@@ -686,8 +687,9 @@ level, and the first 10 of overlap level 1), the true reading and its agent-swap
 fitted from scratch by the identical procedure, and the difference in their selection scores, *D*,
 is recorded (nats per sentence). By design *D* is centred on zero, so its average is not a test; its
 spread is the method's resolution in a single pair: how far apart in score two equally right
-readings fall. In development, fits from scratch of the two namings of an exact symmetry differed
-by 0.0016 on tuning pair 1 and 0.029 on tuning pair 2 (agents), and by 0.041-0.061 on the spent
+readings fall. In development (a development version of the method; entries 135-136), fits from
+scratch of the two namings of an exact symmetry differed by 0.0016 on tuning pair 1 and 0.029 on
+tuning pair 2 (agents; 0.058 with the final method, entry 140), and by 0.041-0.061 on the spent
 rehearsal pair (agents, coin and bell, and a place mirror), while every reading tested that is not
 a symmetric image (eleven in all) trailed the truth by at least 0.29 (experiment log, entries 135-136). On the
 rehearsal pair a second diagnostic script gave 0.081 and 0.013 for two of the same exchanges: a fit's
@@ -720,8 +722,9 @@ reported.
 - *Graded confusion (the confirmatory test).* Spearman's rank correlation between a pair's violation
   rate and its confusion, pooled over all counted pairs, is tested one-sided in the registered
   direction (confusion falls as violation rate rises) by a permutation test of the scores across
-  pairs. It is run with confusion measured across pairs (swapped or not) and within pairs (within-pair
-  confusion, Section 4.3; computed for every pair of these conditions, counted or not). This part is supported if either is
+  pairs. It is run with confusion measured across pairs (swapped or not; the counted pairs) and within
+  pairs (within-pair confusion, Section 4.3; every pair of these conditions, counted or not, each with
+  its own violation rate; a pair with no informative sentences is left out and reported). This part is supported if either is
   significant after Holm correction across the two. It is contradicted if the same test, one-sided in
   the opposite direction, is significant for either measure after the same correction. The same tests
   are reported for each kind of breaking separately, untested.
@@ -986,7 +989,8 @@ stronger cipher solver could do better), and is not itself a test.
 1. **Structure.** The observation stream's structure (which channels draw things, which patches are
    places, which appearances belong together) is found from the stream's own statistics, and grid
    frames are redrawn from the facts found in them. Word classes are found from the language stream
-   alone. No labels or pairs are used.
+   alone: words are clustered by their neighbours and cut at the largest jump in merge distance, or
+   at the next-largest where no reading fits the things and places found. No labels or pairs are used.
 2. **The world's graph.** Every kind of change the observation stream shows (which facts switch on
    and off) is considered wherever it could apply, and the world model scores each. From each state,
    a change is kept as possible if the world model gives it at least a thousandth of the probability
@@ -1081,8 +1085,9 @@ left unmatched, 62.4% on the shared facts), grid tuning pair 1 (61.0%) and state
 (65.8%, agent-swapped). It passed its check on the earlier calibration world (pairs 0 and 1, 78.5%
 each). Its search could not be afforded at the main worlds' size, so the alignment was rebuilt.
 
-**The current method, on its development pairs.** With its final settings and freshly trained models
-it selects the true reading up to symmetry on all three grid-video development pairs: 87.3% and
+**The current method, on its development pairs.** With its final settings (all but length batching,
+which moved fits under the true reading by at most 0.1 points; entry 144) and freshly trained models
+(of the v5 recipe on the tuning pairs, v4 on the rehearsal pair) it selects the true reading up to symmetry on all three grid-video development pairs: 87.3% and
 92.3% on tuning pairs 1 and 2 and 73.3% on the earlier rehearsal pair (entries 140, 143). Its first
 end-to-end runs, by development versions that predate the support rule, verified passes,
 deterministic algorithms and length batching (entries 138-144), were (no truth used inside the
@@ -1100,8 +1105,8 @@ used a development version of the tie rule (a seeded coin) and per-pair settings
 The state-vector run used the current tie rule. Development checks with the frozen settings, before
 registration:
 
-- the frozen pipeline end to end, with the registered training configurations, on tuning pairs 1 and
-  2 (entry 140): pair 2 selected the true reading (92.3%); pair 1 selected a wrong reading (6.0%),
+- the frozen pipeline end to end on tuning pairs 1 and 2 (entry 140; the language model's recipe then
+  registered, v5, and before length batching): pair 2 selected the true reading (92.3%); pair 1 selected a wrong reading (6.0%),
   although its true reading, fitted from scratch, scored far higher (87.3%). The search had applied
   swaps tested one by one all together, and never checked its last move. Each pass's move is now
   checked by a fit from scratch (Section 6.2, step 5); with that, both pairs select the true reading
@@ -1111,10 +1116,11 @@ registration:
   12.0%, lookup table 5.8% and 80.8% (entry 140, with the search before the check was added); the
   co-occurrence controls repeated with the registered search: 39.4%, 40.0% and 10.7% (entry 142);
 - the frozen pipeline at the main worlds' size on the earlier rehearsal pair (entry 143): the true
-  reading up to symmetry, 73.3%; training 42 minutes, search 4.3 hours, scoring 7.5 minutes, before
-  the speed changes of entry 143 [TBD: the cost with them];
+  reading up to symmetry, 73.3%; training 42 minutes, search 4.3 hours with verified passes alone (89
+  minutes with at most two tests per close call, the same reading and score), scoring 7.5 minutes,
+  before the speed changes of entries 143-144 [TBD: the cost with them];
 - the score differences between equally right readings (Section 5.3, (a2); experiment log,
-  entries 135-136): 0.0016 on tuning pair 1, 0.029 on tuning pair 2 and 0.041-0.061 on the spent
+  entries 135-136, a development version): 0.0016 on tuning pair 1, 0.029 on tuning pair 2 and 0.041-0.061 on the spent
   rehearsal pair, against at least 0.29 for every wrong reading tested (on the rehearsal pair a
   second script gave 0.013-0.081: the noise of entry 138, since removed);
 - whether the search leans towards its starting reading, tested by trying each swap from both sides
@@ -1135,10 +1141,10 @@ never contain. The method now counts an ending only if the corpus shows it direc
 reading, rise from 79.2% to 82.3% and from 88.9% to 92.8%. Two softer changes were tested first and
 rejected by a rule set before the runs. The two models also came from two versions of the training
 recipe, which compute the same loss and differ only in how the summary's targets are laid out.
-Further models showed the gap is not the recipe's (entries 141, 143): the earlier recipe gave 82.5%,
-82.7% and 73.3% with three seeds, the later 72.8% and 74.2% with two, all with equal losses on both
-parts of their training objective. Models of either recipe read anywhere from about 73% to 83% under
-the true reading. The earlier recipe is registered (`configs/lang-v4.yaml`; it costs no measurable
+Further models showed the gap is not the recipe's (entries 141, 143-145): under the true reading the
+earlier recipe gave 82.5%, 82.7% and 70.5% with three seeds, the later 72.8% and 74.2% with two (the
+first four with equal losses on both parts of their training objective). Models of either recipe
+read anywhere from about 70% to 83% under the true reading. The earlier recipe is registered (`configs/lang-v4.yaml`; it costs no measurable
 time). Validation loss does not predict which model the method reads well. The variance adds noise, not bias, since each pair trains its
 own model; the design absorbs it by using the pair as the unit. The power analyses of Section 3.3 did
 not model it.

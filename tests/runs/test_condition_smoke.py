@@ -38,6 +38,14 @@ def test_condition_runs_end_to_end(config, tmp_path, monkeypatch):
     )
     state = cfg.observation == "state"
     method = replace(SEARCH, structure="statistics") if state else SEARCH
-    out = run_pair(cfg, 999, tmp_path, device="cpu", method=method, lang=LANG, frames=FRAMES,
-                   settings=SETTINGS, condition=config.stem, say=lambda s: None)  # fmt: skip
+    # GROUNDING_SMOKE_DEVICE=cuda: on the GPU with the fused kernels, as the real runs (the CPU's
+    # plain path, the default, takes hours with the frozen search's passes)
+    device = os.environ.get("GROUNDING_SMOKE_DEVICE", "cpu")
+    # (and with the method's deterministic algorithms, as configs/exact-method.yaml: training leaves
+    # PyTorch's strict mode on, under which the prior's GPU median has no version)
+    settings = (
+        replace(SETTINGS, fused=True, torch_deterministic=True) if device == "cuda" else SETTINGS
+    )
+    out = run_pair(cfg, 999, tmp_path, device=device, method=method, lang=LANG, frames=FRAMES,
+                   settings=settings, condition=config.stem, say=lambda s: None)  # fmt: skip
     assert 0.0 <= out["modulo_symmetry"] <= 1.0

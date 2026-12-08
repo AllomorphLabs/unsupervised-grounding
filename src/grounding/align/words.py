@@ -10,7 +10,9 @@ grammar is assumed:
   linkage). Words that can stand in for each other, such as the names of two places, end up
   together.
 - The clustering is cut at its largest jump in merge distance, the natural break between words
-  that are interchangeable and words that are not.
+  that are interchangeable and words that are not. If no reading fits the classes cut there, the
+  next-largest jump is tried, and so on (``class_cuts``). In a world with no symmetries, words of
+  one kind are less alike, and the largest jump can fall above the merge of two kinds (entry 145).
 
 The result is a set of *classes*: groups of two or more tokens. Which classes name the things and
 the places seen in the frames is not decided here. ``role_options`` lists every way the classes
@@ -43,6 +45,13 @@ def _js(p: np.ndarray, q: np.ndarray) -> float:
 
 
 def word_classes(lang: LangStream, max_tokens: int = 3_000_000) -> WordClasses:
+    """The classes cut at the largest jump in merge distance."""
+    return next(class_cuts(lang, max_tokens))
+
+
+def class_cuts(lang: LangStream, max_tokens: int = 3_000_000):
+    """The classes cut at each jump in merge distance, largest jump first (ties in order of
+    height); the first is ``word_classes``."""
     per_token = np.repeat(lang.held_out, np.diff(np.append(lang.episode_start, len(lang.tokens))))
     toks = lang.tokens[~per_token][:max_tokens].astype(np.int64)
     V = len(lang.words)
@@ -84,13 +93,14 @@ def word_classes(lang: LangStream, max_tokens: int = 3_000_000) -> WordClasses:
 
     _, heights = linkage(None)
     h = np.array(heights)
-    jump = int(np.argmax(np.diff(h)))  # the largest gap between consecutive merges
-    cut = float(h[jump])
-    groups, _ = linkage(cut)
-    classes = tuple(
-        tuple(sorted(int(idx[i]) for i in g)) for g in sorted(groups, key=min) if len(g) > 1
-    )
-    return WordClasses(classes, tuple(heights), cut)
+    # the gaps between consecutive merges, largest first; a stable sort keeps argmax's choice first
+    for jump in np.argsort(-np.diff(h), kind="stable"):
+        cut = float(h[int(jump)])
+        groups, _ = linkage(cut)
+        classes = tuple(
+            tuple(sorted(int(idx[i]) for i in g)) for g in sorted(groups, key=min) if len(g) > 1
+        )
+        yield WordClasses(classes, tuple(heights), cut)
 
 
 @dataclass(frozen=True)

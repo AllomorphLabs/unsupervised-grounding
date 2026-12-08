@@ -176,21 +176,31 @@ def h3a_tie(diffs, bound: float) -> Result:
     return Result(float(d.mean()), (p_low, p_high, p_above, p_below), dec)
 
 
-def h3b_graded(violation, across, within) -> Result:
+def _within_pairs(violation, within, violation_within):
+    """The within-pair measure's own pairs (every pair of the conditions, counted or not), less
+    those with no informative sentences (NaN), which are left out and reported."""
+    v = np.asarray(violation if violation_within is None else violation_within, float)
+    w = np.asarray(within, float)
+    ok = ~np.isnan(w)
+    return v[ok], w[ok]
+
+
+def h3b_graded(violation, across, within, violation_within=None) -> Result:
     """(b) graded confusion: Spearman's correlation of violation rate with confusion, one-sided in
-    the registered direction (confusion falls as the violation rate rises), across pairs and within
-    pairs, Holm across the two; supported if either rejects."""
+    the registered direction (confusion falls as the violation rate rises), across pairs (counted
+    pairs, with ``violation``) and within pairs (every pair, with ``violation_within``), Holm across
+    the two; supported if either rejects."""
     r1, p1 = spearman_perm(violation, across, greater=False)
-    r2, p2 = spearman_perm(violation, within, greater=False)
+    r2, p2 = spearman_perm(*_within_pairs(violation, within, violation_within), greater=False)
     rej = holm({"across": p1, "within": p2})
     return Result(r1, (p1, p2), rej["across"] or rej["within"], f"within r={r2:.3f}")
 
 
-def h3b_opposite(violation, across, within) -> Result:
+def h3b_opposite(violation, across, within, violation_within=None) -> Result:
     """(b) contradicted: the same tests one-sided in the opposite direction (confusion rises with
     the violation rate), Holm across the two; True if either rejects."""
     _, p1 = spearman_perm(violation, across, greater=True)
-    _, p2 = spearman_perm(violation, within, greater=True)
+    _, p2 = spearman_perm(*_within_pairs(violation, within, violation_within), greater=True)
     rej = holm({"across": p1, "within": p2})
     return Result(0.0, (p1, p2), rej["across"] or rej["within"], "contradicts (b) if True")
 

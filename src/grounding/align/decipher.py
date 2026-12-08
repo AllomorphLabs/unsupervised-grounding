@@ -47,7 +47,7 @@ import yaml
 from grounding.align.run import ALIGN_PARTS
 from grounding.align.structure import FrameLayout, WordTypes, _transitions, frame_layout, word_types
 from grounding.align.units import UnitView, find_units, find_units_vector
-from grounding.align.words import Roles, role_options, word_classes
+from grounding.align.words import Roles, class_cuts, role_options
 from grounding.data.load import LangStream, load_lang, load_obs
 from grounding.data.tokens import EPISODE, STOP
 from grounding.models.train import load_model
@@ -2241,17 +2241,21 @@ class GridDecipherer(Decipherer):
         self.view = UnitView(self.units, device)
         n_things, n_places = len(self.units.things), self.units.places
         if cfg.word_kinds == "classes":
-            self.classes = word_classes(self.lang)
-            if cfg.spare_words:
-                self.roles = [
-                    r
-                    for extra in (0, 1, -1)
-                    for r in role_options(self.classes, n_things + extra, n_places)
-                ]
-            else:
-                self.roles = role_options(self.classes, n_things, n_places) or role_options(
-                    self.classes, n_things - 1, n_places
-                )  # allowing one thing that no word names, such as a mark of who acted (entry 66)
+            # the cut at the largest jump, or the next-largest where no reading fits (entry 145)
+            for wc in class_cuts(self.lang):
+                self.classes = wc
+                if cfg.spare_words:
+                    self.roles = [
+                        r
+                        for extra in (0, 1, -1)
+                        for r in role_options(wc, n_things + extra, n_places)
+                    ]
+                else:  # allowing one thing no word names, such as a mark of who acted (entry 66)
+                    self.roles = role_options(wc, n_things, n_places) or role_options(
+                        wc, n_things - 1, n_places
+                    )
+                if self.roles:
+                    break
         elif cfg.word_kinds == "rules":
             self.types: WordTypes = word_types(self.lang)
             t = self.types

@@ -116,3 +116,19 @@ def test_h1_overall_rule():
     assert good.decision and not bad.decision
     assert R.h1(probes, good, bad) == "supported"  # one scrambled-world measure is enough
     assert R.h1(probes, bad, bad) == "falsified"
+
+
+def test_graded_within_pairs_have_their_own_pairs_and_leave_out_empty_ones():
+    """(b): the within-pair measure has its own pairs (every pair, counted or not) and drops pairs
+    with no informative sentences (NaN) instead of failing (log entry 145)."""
+    from grounding.analysis.registered import h3b_graded, h3b_opposite
+
+    rng = np.random.default_rng(0)
+    v = np.linspace(0.01, 0.5, 30)
+    across = 0.6 - v + rng.normal(0, 0.02, 30)
+    v_all = np.linspace(0.01, 0.5, 40)
+    within = 0.6 - v_all + rng.normal(0, 0.02, 40)
+    within[[3, 17]] = np.nan
+    r = h3b_graded(v, across, within, violation_within=v_all)
+    assert r.decision and all(np.isfinite(r.p))
+    assert not h3b_opposite(v, across, within, violation_within=v_all).decision
