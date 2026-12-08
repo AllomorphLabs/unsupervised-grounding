@@ -4396,8 +4396,19 @@ The matrix varies between training runs of the same recipe: it adds variance bet
 - *Where this leaves the registration:* the checks of entry 146 ran at b17ef4a. The code since differs in
   memory only, with identical results (above), so they hold for it unchanged. The pre-registration cites
   the commit that includes these changes, tagged `prereg-v1`; no frozen result is affected.
-- *Still to come:* the state-vector fit's whole peak, and the state-vector rehearsal's cost, with the new
-  code. [TBD]
+- *Two more memory fixes found on the way* (both only hand blocks back to the GPU, so the same
+  numbers): the summary model's regressions made two 1.6 GB double-precision temporaries that fit
+  none of the decodes' blocks (the reserve went from 5.5 to 8.6 GB; it now stays at 3.4), and chunks
+  of episodes of different lengths left blocks of many sizes behind in a decode (9.1 GB reserved for
+  5.7 in use); more than 1 GB kept unused is now handed back before each chunk. The grid check
+  after both: the same hashes (`481d63e5...`, `0ea16175...`), peak 2.74 GB in use, 3.55 reserved.
+- *The state-vector rehearsal, with all of it* (pair 0, the models trained at b17ef4a, the alignment
+  rerun): **the true reading up to the world's exact symmetries** (the agents, the button and medal,
+  and the chapel and tavern exchanged together), **71.9%** up to symmetry; the search **2 h 32 min**
+  (9,104 s; 3 passes, 5 near-tie tests), scoring 27 s; no spill at any point. A state-vector pair costs
+  about 3.3 GPU-hours (training 37 + 8.5 minutes), against 1.9 for a grid pair; the main conditions
+  about 1,400 GPU-hours with their controls (the controls' cost at the main size estimated). The
+  drafts' costs are filled from these two pairs.
 - *Also: the results ledger.* From now on every pair the pipeline finishes or fails adds a line to
   `results/ledger.jsonl` (committed): its commit and tag, step times, GPU-hours, a hash per
   fingerprint stage and its headline result; events (faults, reruns, code changes) are added by hand

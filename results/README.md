@@ -1,12 +1,12 @@
 # Results ledger
 
 *Generated from `results/ledger.jsonl` by `python -m grounding.runs.ledger report`; don't edit by hand.*
-*Updated 2026-12-08T18:15:35+00:00.*
+*Updated 2026-12-08T20:15:07+00:00.*
 
 ## Progress
 
 - Registered pairs done: **0 of 412**.
-- GPU-hours used, every run in the ledger: **9.0** (budget 2,000-3,000).
+- GPU-hours used, every run in the ledger: **11.6** (budget 2,000-3,000).
 - Expected GPU-hours left for the registered pairs, at each condition's own mean so far (the controls not included): [TBD: no pair done yet].
 
 | Condition | Registered | Done | Failed | Controls done | Mean GPU-h per pair |
@@ -36,7 +36,7 @@
 | grammar-only | 10 | 0 | 0 |  |  |
 | cipher | 10 | 0 | 0 |  |  |
 
-Other runs in the ledger (not registered conditions): calibration-b-grid, pilot-grid-facts, rehearsal-b-grid.
+Other runs in the ledger (not registered conditions): calibration-b-grid, pilot-grid-facts, rehearsal-b-grid, rehearsal-b-state.
 
 ## Complete conditions
 
@@ -50,3 +50,4 @@ None yet.
 - 2026-12-08T07:35:00+00:00: method frozen at signed b17ef4a (noise-floor word-class fallback); checks of pre-registration §6.4 started from a clean worktree (log entry 145)
 - 2026-12-08T13:20:00+00:00: confirmation check passed (lured pairs 5-6) and calibration check passed (3 of 3) (log entry 146)
 - 2026-12-08T16:23:00+00:00: state-vector rehearsal stopped: GPU memory spilled 3.5 GB; memory fix with identical results (grid fit+refit and state-vector decode hashes match b17ef4a) (log entry 147)
+- 2026-12-08T20:15:07+00:00: state-vector rehearsal finished with the memory fix: the true reading up to symmetry, 71.9%; search 2 h 32 min, no spill [rehearsal-b-state 0] (log entry 147)
