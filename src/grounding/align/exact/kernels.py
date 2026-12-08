@@ -132,7 +132,12 @@ def _exp(lx, mx, real, old, iz, out, out16, psum, N, B: tl.constexpr, BP: tl.con
     v = tl.exp(tl.load(lx + ib, mask=m2, other=-3.0e38) - mxb)
     v = tl.where(m2, v, 0.0)
     r = tl.load(real + bb, mask=okb, other=0)[None, :]
-    keep = tl.load(old + ib, mask=m2, other=0.0) * tl.load(iz + bb, mask=okb, other=0.0)[None, :]
+    # (log entry 148) the previous message is read only where it is kept: columns with no sentence
+    # here (a real column takes v); every step of a full batch read it for nothing
+    keep = (
+        tl.load(old + ib, mask=m2 & (r == 0), other=0.0)
+        * tl.load(iz + bb, mask=okb, other=0.0)[None, :]
+    )
     w = tl.where(r != 0, v, keep)
     tl.store(out + ib, w, mask=m2)
     if out16 is not None:
@@ -270,8 +275,9 @@ def _emv(e, ok, bb, okb, d_, a_, lp, ki, flips, Pc, Amv, Est, s0, s1, Yp, EVC, e
         x = tl.load(Pc + bb[None, :] * PC + f[:, None], mask=on, other=0.0)
         dcp += tl.where((f >= 0)[:, None], ki[:, None] * x, 0.0)
     emv = s0 * tl.load(Amv + d_[:, None] * B + bb[None, :], mask=m2, other=0.0) + s1 * dcp
+    lpb = (lp != 0)[:, None]  # (log entry 148) read only at loops, the only changes that use it
     esty = tl.where(
-        (lp != 0)[:, None], tl.load(Est + a_[:, None] * B + bb[None, :], mask=m2, other=0.0), emv
+        lpb, tl.load(Est + a_[:, None] * B + bb[None, :], mask=m2 & lpb, other=0.0), emv
     )
     if HAS_EV:
         emv = emv * _event_factor(e, ok, bb, okb, flips, Yp, EVC, evs, NF, PC, BLOCK, BP)
@@ -291,26 +297,35 @@ def _node_blog(bn, S, ln, colmax, K, B: tl.constexpr, HAS_S: tl.constexpr, BLOCK
 
 
 @triton.jit
-def _edge_blog(be, dst, S, le, colmax, E, B: tl.constexpr, BP: tl.constexpr, HAS_S: tl.constexpr,
+def _edge_blog(be, dst, S, colmax, E, B: tl.constexpr, BP: tl.constexpr, HAS_S: tl.constexpr,
                BLOCK: tl.constexpr):  # fmt: skip
+    # (log entry 148) only each column's maximum: the log values were written for ``_edge_bmid`` to
+    # read back, and it now makes them again from ``be`` by the same operations (``_edge_blv``)
     e = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     ok = e < E
     bb = tl.arange(0, BP)
     okb = bb < B
     m2 = ok[:, None] & okb[None, :]
     eb = e[:, None] * B + bb[None, :]
-    lg = tl.log(tl.maximum(tl.load(be + eb, mask=m2, other=1.0), 1e-38))
-    if HAS_S:
-        d_ = tl.load(dst + e, mask=ok, other=0)
-        lg += tl.load(S + d_[:, None] * B + bb[None, :], mask=m2, other=0.0)
-    tl.store(le + eb, lg, mask=m2)
+    lg = _edge_blv(be, dst, S, e, ok, bb, eb, m2, B, HAS_S)
     tl.atomic_max(colmax + bb, tl.max(tl.where(m2, lg, -3.0e38), 0), mask=okb)
 
 
 @triton.jit
-def _edge_bmid(le, colmax, src, dst, loop, flips, kinv, QD, TW, Amv, Pc, Est, g, h, E, s0, s1,
+def _edge_blv(be, dst, S, e, ok, bb, eb, m2, B: tl.constexpr, HAS_S: tl.constexpr):
+    """A change's log backward message (plus the summary term of the state it arrives in)."""
+    lg = tl.log(tl.maximum(tl.load(be + eb, mask=m2, other=1.0), 1e-38))
+    if HAS_S:
+        d_ = tl.load(dst + e, mask=ok, other=0)
+        lg += tl.load(S + d_[:, None] * B + bb[None, :], mask=m2, other=0.0)
+    return lg
+
+
+@triton.jit
+def _edge_bmid(be, S, colmax, src, dst, loop, flips, kinv, QD, TW, Amv, Pc, Est, g, h, E, s0, s1,
                Yp, EVC, evs, NF: tl.constexpr, PC: tl.constexpr, B: tl.constexpr,
-               BP: tl.constexpr, HAS_EV: tl.constexpr, BLOCK: tl.constexpr):  # fmt: skip
+               BP: tl.constexpr, HAS_S: tl.constexpr, HAS_EV: tl.constexpr,
+               BLOCK: tl.constexpr):  # fmt: skip
     e = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     ok = e < E
     bb = tl.arange(0, BP)
@@ -326,7 +341,7 @@ def _edge_bmid(le, colmax, src, dst, loop, flips, kinv, QD, TW, Amv, Pc, Est, g,
                      PC, B, HAS_EV, BLOCK, BP)  # fmt: skip
     eb = e[:, None] * B + bb[None, :]
     cm = tl.load(colmax + bb, mask=okb, other=0.0)[None, :]
-    xe = tl.exp(tl.load(le + eb, mask=m2, other=-3.0e38) - cm)
+    xe = tl.exp(_edge_blv(be, dst, S, e, ok, bb, eb, m2, B, HAS_S) - cm)  # (stores masked below)
     tl.store(g + eb, tw * emv * xe, mask=m2)  # to the change's source state
     tl.store(h + eb, qd * esty * xe, mask=m2)  # staying on the change
 
@@ -400,19 +415,19 @@ def backward_step(T: EdgeTables, bn, be, Est, Amv, Pc, S, s0, s1, real_next, ev=
     dev = bn.device
     colmax = torch.full((B,), -3.0e38, device=dev)
     ln = torch.empty(K, B, device=dev)
-    le = torch.empty(E, B, device=dev)
     has_s = S is not None
     Sx = S.contiguous() if has_s else Est
     gk, ge = (triton.cdiv(K, BLOCK),), (triton.cdiv(E, BLOCK),)
     _node_blog[gk](bn, Sx, ln, colmax, K, B=B, HAS_S=has_s, BLOCK=BLOCK)
     _edge_blog[ge](
-        be, T.dst, Sx, le, colmax, E, B=B, HAS_S=has_s, BP=triton.next_power_of_2(B), BLOCK=BLOCK
+        be, T.dst, Sx, colmax, E, B=B, HAS_S=has_s, BP=triton.next_power_of_2(B), BLOCK=BLOCK
     )
     g, h = torch.empty(E, B, device=dev), torch.empty(E, B, device=dev)
     Yp, EVC, evs = ev if ev is not None else (Pc, T.kinv, 1.0)
-    _edge_bmid[ge](le, colmax, T.src, T.dst, T.loop, T.flips, T.kinv, T.QD, T.TW, Amv, Pc, Est, g, h,
-                   E, float(s0), float(s1), Yp, EVC, float(evs), NF=T.NF, PC=T.PC, B=B,
-                   HAS_EV=ev is not None, BP=triton.next_power_of_2(B), BLOCK=BLOCK)  # fmt: skip
+    _edge_bmid[ge](be, Sx, colmax, T.src, T.dst, T.loop, T.flips, T.kinv, T.QD, T.TW, Amv, Pc, Est, g,
+                   h, E, float(s0), float(s1), Yp, EVC, float(evs), NF=T.NF, PC=T.PC, B=B,
+                   HAS_S=has_s, HAS_EV=ev is not None, BP=triton.next_power_of_2(B),
+                   BLOCK=BLOCK)  # fmt: skip
     rl = real_next.to(torch.int32).contiguous()
     bn_new, m_ = torch.empty(K, B, device=dev), torch.empty(K, B, device=dev)
     _node_bnew[gk](ln, colmax, T.out, T.odeg, g, Est, T.QN, rl, bn_new, m_, K, ODEG=T.ODEG, B=B,

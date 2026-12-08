@@ -4438,3 +4438,28 @@ The matrix varies between training runs of the same recipe: it adds variance bet
 - *Next:* the main conditions, through the queue with the frozen-code check (`runner.ps1 -Frozen`),
   and every pair in the results ledger.
 
+**149. The first change after registration: speed-ups with identical results (8 December, night).**
+
+- *What:* four changes that move fewer bytes or redo less work, none changing any number
+  (pre-registration Section 6.4, "Code changes after registration"):
+  - the forward pass reads a change's previous message only where it is kept (columns with no
+    sentence at that step), not at every step of a full batch;
+  - the backward pass no longer writes a changes x episodes matrix of log values for the next kernel to
+    read back: that kernel makes them again from the backward messages by the same operations;
+  - a change's staying evidence is read from its source state only at loops, the only changes that
+    use it;
+  - the search keeps a near-tie's fit from scratch when its swap wins, so a pass whose move is that
+    swap starts the next pass from it rather than fitting the same reading again (affordable now that
+    a fit's graph-sized parts are shared, entry 147).
+- *Identical results,* checked against the registered code on the same inputs: the grid pair's fit
+  and refit (`481d63e5...`, `0ea16175...`), the state-vector pair's word-count and likelihood passes
+  (`eb3e5ca4...`, `9995ddd1...`), the CPU golden fingerprint test, and a whole main-size grid search
+  (the rehearsal world's grid pair): all 20 decisions, the selected reading, every finalist's score
+  and the decoded frames identical (`a4356241...` both). One unit test changed its expectation: a
+  near-tie's winning reading is now fitted once, not twice.
+- *Speed:* that search took 59.3 minutes against 63.1 (6.1% faster), but it ran beside PDF builds
+  and tests on the processor, which slow a main-size pass (entry 144), while the original ran alone:
+  a lower bound. The main pairs' own timings, in the results ledger, will show the gain run alone.
+- *Tagged* `prereg-v1.1`; the main conditions run from it (the queue's frozen-code check set to it).
+  Pairs run at `prereg-v1` and at `prereg-v1.1` give the same results, so either may be used.
+
