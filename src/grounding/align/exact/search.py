@@ -274,6 +274,11 @@ def search(
     # slower (log entries 137, 143). A fit dropped and needed later is fitted again, identically (a
     # cold fit is deterministic under exact EM), so what is kept changes only time, never results.
     cold, reuse = {}, {}
+    # (log entry 148) a near-tie's fit from scratch whose swap won, kept until the pass ends: if the
+    # pass's move is that swap, the next pass starts from it rather than fitting the same reading
+    # again (identically). Now that a fit's graph-sized parts are shared, keeping one costs little
+    # memory (log entry 147).
+    won = {}
 
     def free():
         """Return the memory of dropped fits to the GPU: PyTorch keeps freed blocks reserved, and a
@@ -285,12 +290,14 @@ def search(
     def start(m):
         """A pass's starting fit: the kept one if it is this reading's, else made fresh after
         every other fit is dropped."""
-        if m in reuse:
-            fit = reuse.pop(m)
+        if m in reuse or m in won:
+            fit = reuse.pop(m) if m in reuse else won.pop(m)
             reuse.clear()
+            won.clear()
             free()
             return fit
         reuse.clear()
+        won.clear()
         free()
         return fit_matching(P, m, log=log, **kw)
 
@@ -358,9 +365,13 @@ def search(
                 cand = swap(best, i, j)
                 tie = cold_score(cand) - cold_score(best, (f, dec, g))
                 win = tie > 0
-                # not kept: later swaps' refits would hold it beside the pass's own fit and theirs,
-                # three fits (the pass-end check's fit, made after every refit, is kept instead)
-                reuse.pop(cand, None)
+                # kept only if its swap won (the pass's move may be that swap): held beside the
+                # pass's own fit through later swaps' refits, which a fit's shared graph-sized parts
+                # now allow (log entries 147-148); a losing one is dropped at once
+                fit_c = reuse.pop(cand, None)
+                if win and fit_c is not None:
+                    won[cand] = fit_c
+                del fit_c
                 free()
                 verdict = "undecided: swapped" if win else "undecided: kept"
                 ties.setdefault(pair_key, []).append(tie)
@@ -407,6 +418,8 @@ def search(
                         break
             for k in [k for k in reuse if k != new]:
                 del reuse[k]  # only the next pass's starting fit is kept (GPU memory)
+            for k in [k for k in won if k != new]:
+                del won[k]
             free()
             # the swaps this pass applied (what the scoring stage's replay follows)
             decisions.append({"pass": p + 1, "verify": True, "applied": [list(s) for s in applied]})

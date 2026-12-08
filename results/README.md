@@ -1,7 +1,7 @@
 # Results ledger
 
 *Generated from `results/ledger.jsonl` by `python -m grounding.runs.ledger report`; don't edit by hand.*
-*Updated 2026-12-08T21:03:55+00:00.*
+*Updated 2026-12-08T21:22:15+00:00.*
 
 ## Progress
 
@@ -52,3 +52,4 @@ None yet.
 - 2026-12-08T16:23:00+00:00: state-vector rehearsal stopped: GPU memory spilled 3.5 GB; memory fix with identical results (grid fit+refit and state-vector decode hashes match b17ef4a) (log entry 147)
 - 2026-12-08T20:15:07+00:00: state-vector rehearsal finished with the memory fix: the true reading up to symmetry, 71.9%; search 2 h 32 min, no spill [rehearsal-b-state 0] (log entry 147)
 - 2026-12-08T21:03:54+00:00: pre-registration published on OSF: https://osf.io/39xfh/ (DOI 10.17605/OSF.IO/39XFH); registered documents at 12231db, frozen code prereg-v1 (1f60fc4); prereg/LOCK written (log entry 148)
+- 2026-12-08T21:22:15+00:00: speed-ups verified bit-identical (kernel traffic, kept near-tie fits): grid fit/refit and state-vector decode hashes, and a full main-size grid search (20 decisions, reading, finalists and decoded frames identical); 59.3 min against 63.1 under processor load; tagged prereg-v1.1 [rehearsal-b-grid 0] (log entry 149)
