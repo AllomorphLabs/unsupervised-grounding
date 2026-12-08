@@ -2,7 +2,7 @@
  "align": {
   "exact": {
    "finalist-0.npz": "5685f04c197c71e55deb23a2070f3dd5649f22158d33cea5d26dd0327399c12d",
-   "summary": "2b03d100824e6a26ca5437ab2606fcd9bed9a3fb801569a962a2d330798069d5"
+   "summary": "7ca2442ece673c8d41a076d65dd499c1e6e282a8b5b0f30dc78ecc9c4665e51b"
   }
  },
  "data": {
@@ -15,7 +15,7 @@
   "obs": "10be139cf2eb6d7bdd49b1b9e98294d2c709bbb8aa204a976c5dbd8268c255bc"
  },
  "scores": {
-  "measures-exact.json": "eb98df496e6db7c55e309b8ab5b2c041daad84389d7c5c68ae09dabc9503dece",
-  "score-exact.json": "f215e65bb75c438fe93b64c2fe7fb5963134a51b4f7a317383078b7ea9af7c24"
+  "measures-exact.json": "47f97140f6bb10031feea24ff9dd5bf61085fc0e67921a4ce686f2ebfba2ab74",
+  "score-exact.json": "d21355270ed70d7bb8a4d71db3e895553f0858e050ec525e794042c0da32ffe5"
  }
 }

@@ -13,7 +13,7 @@ FROZEN = {
     "tau": 0.001, "kappa": 0.2, "chunk": 4, "top": 32, "passes": 4, "margin_z": 3.0,
     "cancel_n": 100, "cancel_ctx": 32, "cancel_sent": 12, "cache": False, "sampler": "v2",
     "fused": True, "estep": "exact", "settled_z": 10.0, "torch_deterministic": True,
-    "verify": True,
+    "verify": True, "tie_tests": 2,
 }  # fmt: skip
 
 

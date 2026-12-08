@@ -25,6 +25,7 @@ exact:
   estep: exact        # exact EM: expected counts, not sampled histories (decision 59)
   torch_deterministic: true  # PyTorch's deterministic algorithms: a fit independent of what ran before it (log entry 138)
   verify: true        # a pass's combined move kept only if its fit from scratch scores higher (log entry 140)
+  tie_tests: 2        # a near-tie settled by fits from scratch at most twice per pair of names (log entry 143)
 
 # Which data a fit reads
 lang_model: lang      # each pair's models, as the pipeline names them (models/lang, models/obs)
@@ -35,7 +36,7 @@ score_episodes: 300   # held-out episodes scored against the truth
 batch: 64
 max_sentences: 100
 sentence_tokens: 0    # every word position (decision 55)
-sort_episodes: false
+sort_episodes: true   # fit and selection episodes batched by length: a fit 17% faster at the main size, accuracy unchanged (log entry 144)
 seed: 0
 
 # How the streams' structure is read (from each stream alone)

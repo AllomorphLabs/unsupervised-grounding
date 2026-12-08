@@ -12,10 +12,16 @@ after it. The operations follow the prototype (``decode_batch_recent`` and ``ffb
 
 from __future__ import annotations
 
+import os
+
 import torch
 
 from grounding.align.decipher import Gauss, _index_add
 from grounding.align.exact.graph import WorldGraph
+
+# (log entry 144) the paired products with the fact matrix made as one; GROUNDING_MERGE_FS=0 makes
+# them separately (for checking that the merged products give the same numbers, bit for bit)
+MERGE_FS = os.environ.get("GROUNDING_MERGE_FS", "1") != "0"
 
 
 class Decoder:
@@ -143,6 +149,15 @@ class Decoder:
             sl = slice(e0, min(Be, e0 + self.chunk))
             real = bt.real[:, sl]
             B = real.shape[1]
+            # (log entry 144) this chunk's own longest episode, from the batch's sentence ends on
+            # the computer's side: the steps past it hold padding only, whose messages stay as
+            # they are and whose sums are exact zeros, so they are skipped (they were 13-17% of
+            # all steps, each a full pass over the graph)
+            Tc = min(Tm, max(len(bt.ends[e]) for e in range(e0, e0 + B)))
+            if (
+                samples is not None
+            ):  # (sampled histories) unchanged: their draws run over every step
+                Tc = Tm
 
             # every sentence's word vectors at once (one call per chunk, not one per sentence)
             tk = bt.tok[:, sl]
@@ -185,8 +200,13 @@ class Decoder:
 
             def small_make(t):  # (fused) the node-sized parts of a sentence's evidence
                 Pst, Pmv = WV[0][t], WV[1][t]  # noqa: B023
-                Est = fs @ Pst[:, :U].T
-                Amv = fs @ Pmv[:, :U].T
+                if MERGE_FS:  # one product reads the fact matrix once (log entry 144)
+                    nb = Pst.shape[0]
+                    EA = fs @ torch.cat([Pst[:, :U], Pmv[:, :U]], 0).T
+                    Est, Amv = EA[:, :nb], EA[:, nb:]
+                else:
+                    Est = fs @ Pst[:, :U].T
+                    Amv = fs @ Pmv[:, :U].T
                 S, evt = None, None
                 if MA is not None:
                     ZA = bt.z[t, sl] @ g.A  # noqa: B023
@@ -217,7 +237,7 @@ class Decoder:
             stored = []
             lls, cnts = [], []  # (ll_out) read off the device once per chunk, added in order
             ecache = {} if self.cache else None
-            for t in range(Tm):
+            for t in range(Tc):
                 if fused and an is not None:
                     Est, Amv, Pc, S_, evt = small(t)
                     an, ae, ae16, iz, llc = fwd_step(
@@ -305,15 +325,21 @@ class Decoder:
             # each state's posterior is needed only for predictions, posterior sums or residuals
             need_gam = want or stats is not None or (self.resid is not None and g is not None)
             ev_W = torch.zeros(len(src), device=dev) if event_acc is not None else None
-            for t in range(Tm - 1, -1, -1):
+            if stats is not None and fused:
+                # the skipped steps' zero weights kept in their places, so the batch's one product
+                # has the same shape (and so the same order of additions) as before
+                for t in range(Tm - 1, Tc - 1, -1):
+                    st_w.append(torch.zeros(K, B, device=dev))
+                    st_z.append(bt.z[t, sl])
+            for t in range(Tc - 1, -1, -1):
                 if fused:
-                    if t < Tm - 1:
+                    if t < Tc - 1:
                         Est, Amv, Pc, S_, evt = small(t + 1)
                         bn, be = bwd_step(T, bn, be, Est, Amv, Pc, S_, s0, s1, real[t + 1], ev=evt)
                     if need_gam:
                         an_t, ae_t = stored[t]
                         gam = post_k(T, an_t, ae_t.contiguous(), bn, be)
-                elif t < Tm - 1:
+                elif t < Tc - 1:
                     Est, Emv, Esty, S = ecache[t + 1] if ecache is not None else emissions(t + 1)
                     lbn = torch.log(bn.clamp(min=1e-38))
                     lbe = torch.log(be.clamp(min=1e-38))
@@ -357,6 +383,8 @@ class Decoder:
                             WV,
                             tk,
                             real,
+                            s0,
+                            s1,
                         )
                     )
                 if event_acc is not None and t > 0 and fused and self.fused_sums:
@@ -513,6 +541,7 @@ class Decoder:
         random numbers): a moved history's previous state is drawn among the at most a few dozen
         changes into its source state, not across every change; the starts are drawn once per
         episode; and no step waits for the device."""
+        s0, s1 = (self.f.sig / self.f.sig.sum()).tolist()  # once, not at every sentence
         G, K, dev = self.G, self.K, self.dev
         src, dst, Tval, q, qn = G.src, G.dst, G.Tval, G.q, self.qn
         n_s = samples["n"]
@@ -552,7 +581,6 @@ class Decoder:
                 if len(ev) == 5:  # fused: (Est, Amv, Pc, S, event inputs)
                     Est, Amv, Pc, _, evt = ev
                     T = self._T
-                    s0, s1 = (self.f.sig / self.f.sig.sum()).tolist()
                     fl = T.flips[e_].long()
                     dcp = (T.kinv[e_, None] * Pc[bidx[:, None], fl.clamp(min=0)] * (fl >= 0)).sum(1)
                     emv = s0 * Amv[b_, bidx] + s1 * dcp
@@ -726,20 +754,27 @@ class Decoder:
                 T, an_p, ae_p, bn, be, Est, Amv, Pc, ic, s0, s1, evt
             )
         Z = Z.clamp(min=1e-300)
-        r_st = Pst[:, :U] * (fs.T @ w_state).T
-        r_mv_s = s0 * Pmv[:, :U] * (fs.T @ to_dst).T
+        if MERGE_FS:  # one product reads the fact matrix once (log entry 144)
+            nb = w_state.shape[1]
+            FR = fs.T @ torch.cat([w_state, to_dst], 1)
+            r_st = Pst[:, :U] * FR[:, :nb].T
+            r_mv_s = s0 * Pmv[:, :U] * FR[:, nb:].T
+        else:
+            r_st = Pst[:, :U] * (fs.T @ w_state).T
+            r_mv_s = s0 * Pmv[:, :U] * (fs.T @ to_dst).T
         r_mv_c = s1 * Pmv[:, U:] * dcg.T
         r_mv = torch.cat([r_mv_s, r_mv_c], 1) / Z[:, None]
         r = torch.cat([r_st, torch.zeros_like(r_mv_c)], 1) / Z[:, None] + r_mv
         return tk[t], r, r_mv, real[t]
 
-    def _table_sums(self, t, ev, stored, bn, be, WV, tk, real):
+    def _table_sums(self, t, ev, stored, bn, be, WV, tk, real, s0, s1):
         """(exact EM) Add sentence t's expected responsibilities to the word tables' sums (as
         estep.exact_counts, from this pass's own messages; their per-column scales cancel)."""
         G, U, K = self.G, self.U, self.K
         src, dst, q, Tval, dev = G.src, G.dst, G.q, G.Tval, self.dev
         qn, loop, fs = self.qn, self.self_loop, self.fs
-        s0, s1 = (self.f.sig / self.f.sig.sum()).tolist()
+        # s0, s1: the pass's own (``decode``), not read off the GPU again at every sentence, which
+        # made the computer wait for the GPU at each step (log entry 144)
         Pst, Pmv = WV[0][t], WV[1][t]
         c_ = torch.maximum(Pst.amax(1), Pmv.amax(1)).clamp(min=1e-300)  # per episode (cancels)
         Pst, Pmv = Pst / c_[:, None], Pmv / c_[:, None]

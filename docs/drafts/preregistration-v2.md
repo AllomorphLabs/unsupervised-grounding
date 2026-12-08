@@ -10,13 +10,12 @@ it names tagged `prereg-v1` in the project repository. The study's background is
 accompanying research proposal ([draft](proposal-v4.md)), but this document is meant to be read on
 its own.*
 
-*Items marked [TBD] are of three kinds. **Results still to come:** the development checks of
-Section 6.3, the confirmation and calibration checks of Section 6.4, the costs that depend on them,
-the configuration hashes and the commit. **A number fixed by a rule written here:** the H2 margin
-(Section 5.2) is set by a rule stated below, from development measurements made before
-registration. **One piece of work before the method is frozen:** recording a fingerprint at the main
-worlds' size (Section 7). Every rule is fixed now; only the measurements it reads are
-pending. Nothing about the main conditions is decided after any of their data exist.*
+*Items marked [TBD] are of two kinds. **Results still to come:** the cost of a pair with the final
+settings, the confirmation and calibration checks of Section 6.4 and the costs that depend on them,
+the configuration hashes and the commit. **One piece of work before the method is frozen:**
+recording a fingerprint at the main worlds' size (Section 7). Every rule is fixed now; only the
+measurements it reads are pending. Nothing about the main conditions is decided after any of their
+data exist.*
 
 ## In brief
 
@@ -330,8 +329,8 @@ English-distance filter on one entity's word rather than another's is itself ran
 | Rehearsal | grid video; state vectors | rehearsal world | 1 each | size and cost check before registration (Section 6.4) |
 
 **Totals.** The main conditions have 392 trained model pairs (132 state-vector, 260 grid-video),
-plus 10 grammar-only language models and 10 cipher pairs (language only). The 5 calibration and
-rehearsal pairs run before registration and are not part of any test.
+plus 10 grammar-only language models and 10 cipher pairs (language only). The 2 confirmation pairs
+and 5 calibration and rehearsal pairs run before registration and are not part of any test.
 
 The co-occurrence control runs on every pair of every condition in which H2 is tested. The
 scrambled-world control's alignment runs on its 10 grid-video pairs. The lookup-table control runs
@@ -410,7 +409,13 @@ if its true rate is 50%, and 0.81 for all three to pass if the three fall indepe
 entity's word is drawn independently, so they should). 100 pairs would give 0.81 for each but only
 0.53 for all three.
 
-**H2.** [TBD: recomputed from the current method's controls on the development pairs, Section 6.3.]
+**H2.** For the comparison with the co-occurrence control (the comparison with the scrambled-world
+control, with fewer pairs, has less power), simulated from the development leads (entry 142): 10
+pairs, an exact sign-flip permutation
+test of the leads over a 20-point margin, with the smallest lead so far (47.9 points) as the true mean.
+With a spread of 10 points between pairs, power is 1.00 even at Holm's strictest level (0.05/15); with
+15.8 points, the largest spread seen, 0.90 at the strictest and 1.00 at the loosest; with 25 points,
+0.46 at the strictest. The rehearsal pair's lead (62.6 points, entry 143) is larger, so these stand.
 The spread of accuracy between pairs was 15.8 points on state vectors (the standard deviation of 3
 pilot pairs' means over restarts, an earlier version) and about 2 points on grid video (2 fresh pairs, an earlier version; too few to
 rely on). With 10 pairs, the paired test's smallest attainable p-value is 1/1024.
@@ -474,8 +479,9 @@ stopped early or extended on the basis of its results.
 - **The objective diagnostic:** the true reading fitted from scratch by the identical procedure, and
   its selection score. It is run on every pair whose selected reading is not the true reading
   (where (d) needs it), and on the first 3 pairs of every condition whatever their result,
-  as a baseline. Fits from scratch are made again in the scoring stage by the search's own code
-  (Section 6.1); the selected reading's held-aside scores are taken from the search's record.
+  as a baseline. A reading the search itself fitted from scratch has its held-aside scores taken
+  from the search's record; any other is fitted from scratch in the scoring stage by the search's own
+  code (Section 6.1).
 - **Resolution measurements (Section 5.3, (a2)):** on 30 grid-video pairs in which the agent swap is
   exact (the first 2 pairs of each ladder, flow and object level, and the first 10 of overlap level
   1) and on the first 10 exact-symmetry (state-vector) pairs, the true reading's agent-swapped image
@@ -510,7 +516,7 @@ stopped early or extended on the basis of its results.
   exchanges two entities, *i* and *j*. For such an exchange, a pair's selected reading is:
   - *swapped* if it gives *i* the word of *j* and *j* the word of *i*;
   - *unswapped* if it gives each its own word;
-    - *not counted* otherwise (one of the two words names some other entity, or nothing, or the
+  - *not counted* otherwise (one of the two words names some other entity, or nothing, or the
     language has no word for one of the two).
 
   This is read from the reading itself, so there are no ties. Errors elsewhere in the reading do not
@@ -544,7 +550,10 @@ stopped early or extended on the basis of its results.
 
 All tests are at $\alpha = 0.05$, one-sided where a direction is registered. Every registered test is
 implemented in `grounding.analysis.registered` and checked on simulated data with known answers
-before registration.
+before registration. Permutation tests are exact when the number of rearrangements is at most
+2^20; otherwise they use 200,000 random rearrangements drawn from the fixed seed 20261206, and the
+p-value counts the observed arrangement among them. Permutation tests of Spearman's correlation use
+10,000 random permutations from the same seed.
 
 ### 5.1 H1
 
@@ -620,7 +629,8 @@ in a condition only if both comparisons pass.
 
 The Holm family is the 15 conditions in which H2 is tested: the exact-symmetry condition, the four
 ladder levels, the three flow levels, the three object levels, the three intervention levels and the
-noise-floor world. With 10 pairs the paired test's smallest attainable p-value, 1/1024, lies below
+noise-floor world. Each condition's p-value is the larger of its comparisons' p-values (both must
+pass), and Holm's procedure is applied to these 15. With 10 pairs the paired test's smallest attainable p-value, 1/1024, lies below
 the strictest Holm level (0.05/15).
 
 **The margin.** The margin is 20 points, unless the current method's lead over its co-occurrence
@@ -629,8 +639,10 @@ smaller than 40 points on any of them. In that case the margin is half the small
 down to a whole point, and never below 5 points. The rule asks that a method working as it has on
 its development pairs would pass by a clear distance, while a small, practically meaningless
 advantage would not. Earlier versions of the method led their co-occurrence controls by 43-80 points;
-the current method's controls are being measured. [TBD: the development leads, and the resulting
-margin.]
+the current method's leads, with the search as registered (entry 142), are 47.9 points on tuning pair 1
+(87.3% against 39.4%) and 52.3 on tuning pair 2 (92.3% against 40.0%); the control reads 10.7% on the
+rehearsal pair, where the method reads 73.3%: a lead of 62.6 points (entry 143). Every lead is over
+40 points, so **the margin is 20 points.**
 
 **Secondary: what the learned world model adds.** On the 10 ladder-level-1 pairs with the lookup-table
 control, accuracy with the learned world model is compared with accuracy with the lookup table by a
@@ -677,7 +689,7 @@ spread is the method's resolution in a single pair: how far apart in score two e
 readings fall. In development, fits from scratch of the two namings of an exact symmetry differed
 by 0.0016 on tuning pair 1 and 0.029 on tuning pair 2 (agents), and by 0.041-0.061 on the spent
 rehearsal pair (agents, coin and bell, and a place mirror), while every reading tested that is not
-a symmetric image (nine in all) trailed the truth by at least 0.29 (experiment log, entries 135-136). On the
+a symmetric image (eleven in all) trailed the truth by at least 0.29 (experiment log, entries 135-136). On the
 rehearsal pair a second diagnostic script gave 0.081 and 0.013 for two of the same exchanges: a fit's
 end point depended, by about 0.01 nats per sentence, on what had run before it in the process,
 because the GPU's ordinary additions vary in their last digits. The frozen method switches on
@@ -714,7 +726,7 @@ reported.
   the opposite direction, is significant for either measure after the same correction. The same tests
   are reported for each kind of breaking separately, untested.
 - *One curve (a falsification test).* A logistic regression of across-pair confusion on the log
-  violation rate is compared, by a likelihood-ratio test on 3 degrees of freedom, with one that adds
+  violation rate is compared, by a likelihood-ratio test on (the number of kinds of breaking - 1) degrees of freedom (3 when all four kinds are eligible), with one that adds
   a separate intercept for each kind of breaking (ladder, flow, objects, interventions). The one-curve
   prediction is contradicted if the intercepts improve the fit at $\alpha = 0.05$. The test's
   resolution is coarse (Section 3.3). Passing it rules out only large differences between kinds, and
@@ -782,8 +794,10 @@ relabellings occur.
 - *Search failures:* a pair's reading counts unless the objective diagnostic shows it scoring below
   the true reading, both fitted from scratch, by more than three standard errors of their paired
   difference (a bootstrap over the held-aside episodes): the method's own score preferred the truth,
-  and the search did not find it. Search failures are reported separately,
-  and are excluded in the same way when the noise floor is measured.
+  and the search did not find it. A reading that differs from the true reading only by an
+  automorphism of the world is never a search failure (it is correct). Excluded pairs leave both the
+  count of confused pairs and the number of pairs it is a share of. Search failures are reported
+  separately, and are excluded in the same way when the noise floor is measured.
 - *Noise floor:* in the noise-floor world, the observed confusion pooled over every ordered
   same-kind entity pair whose exchange has infinite symmetry cost (confused entity pairs over all such
   entity pairs, in all 10 pairs), the same class of exchange that (d) tests. Its three finite-cost
@@ -872,9 +886,10 @@ stronger cipher solver could do better), and is not itself a test.
   the results under the original design. If they fail again, the study reports H1's failure and the
   remaining results without it.
 
-  The larger model needs about eight times the computation per training step: about 4.1 GPU-hours to
-  train, against 31 minutes now, so about 3.6 more GPU-hours per pair (estimated, not measured), or
-  about 1,400 GPU-hours to rerun all 392 main pairs. That may exceed what is left of the budget.
+  The larger model needs about eight times the computation per training step: about 5.1 GPU-hours to
+  train, against about 38 minutes now, so about 4.4 more GPU-hours per pair (estimated, not
+  measured), or about 1,700 GPU-hours to rerun all 392 main pairs. [TBD: whether that fits what is
+  left of the budget, from the measured cost of the main conditions.]
   Reruns therefore go in a fixed order until the budget is spent: the H3 conditions (exact
   symmetries, ladder, flow, objects, interventions, noise floor), then the H2 controls, then the H4
   conditions. Conditions not rerun are reported under the original design only.
@@ -900,7 +915,7 @@ stronger cipher solver could do better), and is not itself a test.
   whether the swap direction follows the imbalances of the two streams. This tests whether the
   direction is set by sampling noise in the data.
 - **What decides an exact symmetry's naming.** Every source of randomness has its own seed and every
-  stage reproduces exactly on the same hardware and software , so they can be varied one at a time. On the first 4 exact-symmetry pairs
+  stage reproduces exactly on the same hardware and software, so they can be varied one at a time. On the first 4 exact-symmetry pairs
   by pair number, the pair is rerun twice with new training seeds (same corpora). The search has no
   random element, so given the trained models it makes the same choice every time. For each exact
   symmetry, we report how often retraining alone reverses the swap, compared with the 50% expected if
@@ -943,8 +958,9 @@ stronger cipher solver could do better), and is not itself a test.
   pair is scored. It computes the true reading in the method's terms, each reading's swap
   classification, within-pair naming, the screening record, graph coverage and, for the method's
   own run, the fits from scratch (the objective diagnostic and the resolution fits, on the pairs
-  Section 5.3 (a2) lists). Its fits reuse the search's world graph and cancellation matrix, saved
-  with each search. They reproduce the search's own fits exactly (identical held-aside scores,
+  Section 5.3 (a2) lists). It takes the held-aside scores of every reading the search fitted from
+  scratch from the search's record, and fits any other reading with the search's world graph and
+  cancellation matrix, saved with each search. They reproduce the search's own fits exactly (identical held-aside scores,
   episode by episode), at the main worlds' size as on a small test pair, since the method runs with
   PyTorch's deterministic algorithms (entry 138).
 - **Model training,** each for a fixed number of steps, in PyTorch's deterministic mode:
@@ -980,7 +996,8 @@ stronger cipher solver could do better), and is not itself a test.
    covering every relabelling within each kind, including readings in which one word names nothing
    observed or one observed thing has no word. They are ranked by how well raw word counts agree with
    the frames' statistics.
-4. **Fitting a reading.** A reading is fitted on 256 language episodes from the training split.
+4. **Fitting a reading.** A reading is fitted on 256 language episodes from the training split,
+   batched with episodes of similar length (which changes only the order of the computer's additions).
    Under the reading, the method works out exactly how likely each possible history of each episode
    is, given its sentences (the forward-backward algorithm over the graph).
    It then learns, by expectation-maximisation with exact expected counts, how each kind of fact
@@ -1002,8 +1019,10 @@ stronger cipher solver could do better), and is not itself a test.
    scratch and the one with the better selection score is kept. The swaps accepted in a pass were
    each tested alone, so they are applied together only if the combined reading, fitted from
    scratch, has a better selection score than the pass's starting reading; otherwise they are tried
-   one at a time, strongest first, and the first that improves the score is taken. The search stops
-   when a pass changes nothing, after at most four passes. A swap rejected by more than ten standard
+   one at a time, strongest first, and the first that improves the score is taken. A close call
+   between the same two slots holding the same two names is settled by fits from scratch at most
+   twice; later passes then leave it as settled. The search stops when a pass changes nothing,
+   after at most four passes. A swap rejected by more than ten standard
    errors is not tried again while its two names stay where they were.
 6. **Selection score.** A fit's log-likelihood of 128 language episodes set aside from fitting,
    averaged per sentence, in nats. They come from the training split, never from the held-out
@@ -1023,12 +1042,12 @@ held-out sentences up to symmetry (chance level) in each of three forms tried.
 
 **Where the method was developed.** On the pilot world (a path of four places, three objects) and
 worlds derived from it: pilot state-vector pairs 0-2, lured pair 0 (a variant with the place mirror
-strongly broken) and grid-video tuning pairs 1 and 2. The current method was also developed, for its
+strongly broken), grid-video pair 0 and grid-video tuning pairs 1 and 2. The current method was also developed, for its
 cost and its behaviour at the main worlds' size, on pair 0 of the earlier rehearsal world. That pair
 was declared used up when first used, and its sister pair 1 was never aligned and stays unused.
 
-**Choices made on the earlier rehearsal pair with its truth in view** (experiment log, entries
-126-135):
+**Choices made with the development pairs' truth in view**, mostly on the earlier rehearsal pair
+(experiment log, entries 126-144):
 
 - the fixes to the cold start and to kind tying were checked on it (83.5% under the true reading);
 - refitting the summary model from the words at the end of a fit was dropped: it helped the pilot
@@ -1042,11 +1061,18 @@ was declared used up when first used, and its sister pair 1 was never aligned an
   67.4% and 75.5% (the first two from language models trained for the registered 50,000 steps, the
   others for 24,000);
 - the prior was changed to count only endings the corpus shows directly after their onsets (entry
-  139; Section 6.3);
+  139; Section 6.2, step 4);
 - the score differences between the two namings of its exact symmetries were measured (Section 5.3,
   (a2));
-- the method's speed was profiled and improved at this size; speed changes that alter results were
-  checked for accuracy on the tuning pairs.
+- the search was changed to check each pass's combined move by fits from scratch, after the frozen
+  pipeline selected a wrong reading on tuning pair 1 whose true reading scored far higher (entry 140);
+- the method's speed was profiled and improved at this size (entries 143-144): changes that give the
+  same numbers, bit for bit, were checked against the previous code on the GPU; batching episodes by
+  length, which changes only the order of additions, was checked under the true reading on all three
+  development pairs (accuracy within 0.1 points, a main-size fit 17% faster); and near-ties settled
+  by fits from scratch at most twice (search 4.3 hours to 90 minutes on the rehearsal pair, the same
+  reading; a limit of one cost 1.2 points on the rehearsal pair, by
+  locking in the worse naming of an exact symmetry).
 
 **Earlier versions (superseded).** A particle-filter decipherment was frozen and confirmed on fresh
 grid pairs 3 and 4 (80.5% and 77.4% of held-out sentences correct up to symmetry), lured pair 1
@@ -1055,8 +1081,12 @@ left unmatched, 62.4% on the shared facts), grid tuning pair 1 (61.0%) and state
 (65.8%, agent-swapped). It passed its check on the earlier calibration world (pairs 0 and 1, 78.5%
 each). Its search could not be afforded at the main worlds' size, so the alignment was rebuilt.
 
-**The current method, on its development pairs** (no truth used inside the method; none of these is
-a held-out result):
+**The current method, on its development pairs.** With its final settings and freshly trained models
+it selects the true reading up to symmetry on all three grid-video development pairs: 87.3% and
+92.3% on tuning pairs 1 and 2 and 73.3% on the earlier rehearsal pair (entries 140, 143). Its first
+end-to-end runs, by development versions that predate the support rule, verified passes,
+deterministic algorithms and length batching (entries 138-144), were (no truth used inside the
+method; none of these is a held-out result):
 
 | Pair | Format | Reading selected | Accuracy up to symmetry | Search |
 |---|---|---|---|---|
@@ -1074,13 +1104,15 @@ registration:
   2 (entry 140): pair 2 selected the true reading (92.3%); pair 1 selected a wrong reading (6.0%),
   although its true reading, fitted from scratch, scored far higher (87.3%). The search had applied
   swaps tested one by one all together, and never checked its last move. Each pass's move is now
-  checked by a fit from scratch (Section 6.1, step 5); with that, both pairs select the true reading
+  checked by a fit from scratch (Section 6.2, step 5); with that, both pairs select the true reading
   (87.3% and 92.3%), each faster than before;
 - the co-occurrence and lookup-table controls on tuning pairs 1 and 2, and the co-occurrence control
   on the earlier rehearsal pair, which set the H2 margin (Section 5.2): co-occurrence 3.5%, 40.0% and
-  12.0%, lookup table 5.8% and 80.8% (entry 140; run with the search before the check was added, and
-  being repeated with it [TBD]);
-- the frozen pipeline at the main worlds' size on the earlier rehearsal pair [TBD];
+  12.0%, lookup table 5.8% and 80.8% (entry 140, with the search before the check was added); the
+  co-occurrence controls repeated with the registered search: 39.4%, 40.0% and 10.7% (entry 142);
+- the frozen pipeline at the main worlds' size on the earlier rehearsal pair (entry 143): the true
+  reading up to symmetry, 73.3%; training 42 minutes, search 4.3 hours, scoring 7.5 minutes, before
+  the speed changes of entry 143 [TBD: the cost with them];
 - the score differences between equally right readings (Section 5.3, (a2); experiment log,
   entries 135-136): 0.0016 on tuning pair 1, 0.029 on tuning pair 2 and 0.041-0.061 on the spent
   rehearsal pair, against at least 0.29 for every wrong reading tested (on the rehearsal pair a
@@ -1103,11 +1135,11 @@ never contain. The method now counts an ending only if the corpus shows it direc
 reading, rise from 79.2% to 82.3% and from 88.9% to 92.8%. Two softer changes were tested first and
 rejected by a rule set before the runs. The two models also came from two versions of the training
 recipe, which compute the same loss and differ only in how the summary's targets are laid out.
-Two further models separated recipe from seed (entry 141): the
-earlier recipe gave 82.5% and 82.7% with two seeds, the later 72.8% and 74.2%, with equal losses on
-both parts of their training objective. No defect was found, but at the main worlds' size the earlier
-recipe read better with both seeds, so it is registered (`configs/lang-v4.yaml`). Validation loss
-does not predict which model the method reads well. The variance adds noise, not bias, since each pair trains its
+Further models showed the gap is not the recipe's (entries 141, 143): the earlier recipe gave 82.5%,
+82.7% and 73.3% with three seeds, the later 72.8% and 74.2% with two, all with equal losses on both
+parts of their training objective. Models of either recipe read anywhere from about 73% to 83% under
+the true reading. The earlier recipe is registered (`configs/lang-v4.yaml`; it costs no measurable
+time). Validation loss does not predict which model the method reads well. The variance adds noise, not bias, since each pair trains its
 own model; the design absorbs it by using the pair as the unit. The power analyses of Section 3.3 did
 not model it.
 

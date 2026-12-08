@@ -68,8 +68,8 @@ def test_without_settled_z_every_swap_is_tested_again(monkeypatch):
 
 def test_an_undecided_swap_is_settled_by_equal_footing_fits(monkeypatch):
     """A near-tie is settled by the evidence: both namings fitted from cold, the higher held-out
-    score kept (proposal §4.3); a later pass asks the same question and gets the same answer, and
-    the winner's cold fit starts the next pass."""
+    score kept (proposal §4.3); a later pass asks the same question and gets the same answer (its
+    score cached), and the winner, fitted again, starts the next pass."""
     start = GridMatching((10, 11, 12), (20, 21))
     nxt = S.swap(start, 0, 1)
     pairs = [(i, j) for i in range(5) for j in range(i + 1, 5)]
@@ -112,4 +112,53 @@ def test_an_undecided_swap_is_settled_by_equal_footing_fits(monkeypatch):
         v = [d for d in dec if tuple(d["swap"]) == (0, 1)]
         assert v[0]["cold_tie"] == (1.0 if better == nxt else -1.0)
         assert all(x["verdict"] == "undecided: kept" for x in v[1:])  # later passes agree
-        assert fitted.count(nxt) == 1  # the candidate fitted once, its fit reused as the next base
+        # the candidate fitted once for the tie; its fit is not kept (GPU memory, log entry 143), so
+        # if it wins it is fitted again, identically, to start the next pass
+        assert fitted.count(nxt) == (2 if better == nxt else 1)
+
+
+def test_a_near_tie_is_tested_at_most_tie_tests_times(monkeypatch):
+    """With ``tie_tests=2`` a near-tie is fitted from scratch in two passes, then settled (log entry
+    143); with 0 it is tested in every pass."""
+    start = GridMatching((10, 11, 12), (20, 21))
+    pairs = [(i, j) for i in range(5) for j in range(i + 1, 5)]
+    ms = list(dict.fromkeys([start] + [S.swap(start, i, j) for i, j in pairs]))
+    ms += [S.swap(m, i, j) for m in list(ms) for i, j in pairs if S.swap(m, i, j) not in ms]
+    D = types.SimpleNamespace(matchings=lambda: ms, count_mismatch=lambda m: 0 if m == start else 1)
+    P = types.SimpleNamespace(D=D, select=None)
+
+    class LL(tuple):
+        def sum(self):
+            return 0.0
+
+    class N(int):
+        def sum(self):
+            return 1.0
+
+    def margin(a, c, n, z=3.0):
+        m0, m1 = a
+        v0, v1 = list(m0.things) + list(m0.places), list(m1.things) + list(m1.places)
+        diff = [k for k in range(5) if v0[k] != v1[k]]
+        if m0 == m1 or diff == [0, 1]:
+            return 0.0, 0.01, False  # 0<->1 a near-tie
+        if diff == [3, 4]:  # 3<->4 wins in every pass, so every pass moves
+            return 1.0, 0.01, True
+        return -0.5, 0.01, False
+
+    def held(dec, g, b):
+        return 0.0  # the tie always keeps the current naming
+
+    for limit, want in ((2, 2), (0, 4)):
+        monkeypatch.setattr(
+            S, "fit_matching", lambda P_, m, log=print, **kw: (object(), object(), m)
+        )
+        monkeypatch.setattr(
+            S, "refit", lambda P_, f, m0, m1, rt=(), rp=(), log=print, **kw: (LL((m0, m1)), N(1))
+        )
+        monkeypatch.setattr(S, "margin_test", margin)
+        monkeypatch.setattr(S, "held_out", held)
+        _, _, _, _, dec = S.search(P, top=10_000, passes=4, tie_tests=limit, log=lambda s: None)
+        tested = [
+            d for d in dec if tuple(d.get("swap", ())) == (0, 1) and d["verdict"] != "settled"
+        ]
+        assert len(tested) == min(want, max(d["pass"] for d in dec)), (limit, dec)

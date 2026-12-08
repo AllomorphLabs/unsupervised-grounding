@@ -158,6 +158,26 @@ def refit(P: Pair, base, m0, m1, reset_things=(), reset_places=(), stages=REFIT,
     return held_out_episodes(dec, g, P.select)
 
 
+def held_out_both(dec, g, batches):
+    """``held_out`` and ``held_out_episodes`` from one decoding pass: the decoder's total and its
+    per-episode sums are independent additions, so each is the same, bit for bit, as when computed
+    alone (log entry 143)."""
+    keep = dec.kappa_vec
+    dec.kappa_vec = None
+    dec.set_summary(g)
+    acc = [0.0, 0]
+    lls, ns = [], []
+    try:
+        for bt in batches:
+            ll = torch.zeros(bt.real.shape[1], dtype=torch.float64, device=bt.real.device)
+            dec.decode(bt, ll_out=acc, ll_eps=ll)
+            lls.append(ll.cpu())
+            ns.append(bt.real.sum(0).cpu())
+    finally:
+        dec.kappa_vec = keep
+    return acc[0] / acc[1], torch.cat(lls).numpy(), torch.cat(ns).double().numpy()
+
+
 def held_out_episodes(dec, g, batches):
     """Each held-out episode's joint log-likelihood and sentence count (as ``held_out``)."""
     keep = dec.kappa_vec
@@ -202,6 +222,8 @@ def search(
     log=print,
     settled_z: float | None = None,
     verify: bool = False,
+    tie_tests: int = 0,
+    episode_scores: dict | None = None,
     **kw,
 ):
     """The matching search; returns (matching, its fit, decoder, summary model, a log of
@@ -217,7 +239,19 @@ def search(
     tried one at a time, strongest first, and the first whose fit from scratch scores higher is
     taken; if none does, the search stops. Without it, swaps that each help alone could conflict
     when applied together, and the last pass's move was never checked (log entry 140). The fit that
-    wins starts the next pass, so a check that succeeds costs nothing extra."""
+    wins starts the next pass, so a check that succeeds costs nothing extra.
+
+    ``tie_tests``: a near-tie (the same two slots holding the same two names, in either order) is
+    settled by fits from scratch at most this many times; after that a later pass doesn't try it
+    again (as ``settled_z`` does for a swap rejected by a wide margin). 0: no limit. Each later pass
+    had refitted every near-tie from scratch, most of a main-size search's time; settled after one
+    test, a tie can't be revisited once the reading around it has changed, which cost 1.2 points on
+    the rehearsal pair (a worse naming of an exact symmetry), so it is settled after two (log entry
+    143).
+
+    ``episode_scores``: if given, filled with each reading fitted from scratch and its held-aside
+    episodes' log-likelihoods, for the scoring stage to reuse rather than fit again (the same fits,
+    deterministic; log entry 143)."""
     D = P.D
     ranked = sorted(D.matchings(), key=D.count_mismatch)
     best, pool = ranked[0], set(ranked[:top])
@@ -225,16 +259,46 @@ def search(
     n_slots = n_th + len(best.places)
     decisions = []
     settled = {}  # (i, j, name at i, name at j) -> rejected by this many standard errors
-    # (near-ties) each matching's cold fit's held-out score; cold fits of a near-tie's winner kept
-    # to start the next pass from (a cold fit is deterministic under exact EM)
+    ties = {}  # (i, j, the two names) -> the cold fits' differences that settled the near-tie
+    # (near-ties) each matching's cold fit's held-out score; the latest cold fit kept, beside the
+    # pass's own, to start the next pass from if it becomes the best (only the pass-end check's: a
+    # near-tie's is dropped at once). At most one is kept: at the
+    # main worlds' size three fits overflow the GPU's memory into shared memory, about 20 times
+    # slower (log entries 137, 143). A fit dropped and needed later is fitted again, identically (a
+    # cold fit is deterministic under exact EM), so what is kept changes only time, never results.
     cold, reuse = {}, {}
+
+    def free():
+        """Return the memory of dropped fits to the GPU: PyTorch keeps freed blocks reserved, and a
+        new fit that doesn't fit among them overflowed into shared memory (log entry 143). Timing
+        only: no result depends on it."""
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
+    def start(m):
+        """A pass's starting fit: the kept one if it is this reading's, else made fresh after
+        every other fit is dropped."""
+        if m in reuse:
+            fit = reuse.pop(m)
+            reuse.clear()
+            free()
+            return fit
+        reuse.clear()
+        free()
+        return fit_matching(P, m, log=log, **kw)
 
     def cold_score(m, fit=None):
         if m not in cold:
-            fm, dm, gm = fit if fit is not None else fit_matching(P, m, log=log, **kw)
-            cold[m] = held_out(dm, gm, P.select)
             if fit is None:
-                reuse[m] = (fm, dm, gm)
+                reuse.clear()  # freed before the new fit is made, not after
+                free()
+                fit = fit_matching(P, m, log=log, **kw)
+                reuse[m] = fit
+            fm, dm, gm = fit
+            if episode_scores is not None:
+                cold[m], episode_scores[m], _ = held_out_both(dm, gm, P.select)
+            else:
+                cold[m] = held_out(dm, gm, P.select)
         return cold[m]
 
     f = dec = g = None
@@ -242,8 +306,8 @@ def search(
         swaps = [
             (i, j) for i, j in itertools.combinations(range(n_slots), 2) if swap(best, i, j) in pool
         ]
-        f, dec, g = reuse.pop(best) if best in reuse else fit_matching(P, best, log=log, **kw)
-        reuse.clear()
+        f = dec = g = None  # the last pass's fit dropped before this pass's is made
+        f, dec, g = start(best)
         if not swaps:
             break
         kept, controls = [], {}
@@ -258,6 +322,13 @@ def search(
                     f"pass {p + 1} swap {i}<->{j}: settled (rejected earlier by "
                     f"{settled[key]:.0f} SE; both slots unchanged)"
                 )
+                continue
+            pair_key = (i, j, frozenset((names[i], names[j])))
+            if tie_tests and len(ties.get(pair_key, ())) >= tie_tests:
+                decisions.append(
+                    {"pass": p + 1, "swap": (i, j), "verdict": "settled", "tie": ties[pair_key][-1]}
+                )
+                log(f"pass {p + 1} swap {i}<->{j}: settled (a near-tie, fitted from scratch)")
                 continue
             rt = tuple(s for s in (i, j) if s < n_th)
             rp = tuple(s - n_th for s in (i, j) if s >= n_th)
@@ -280,7 +351,12 @@ def search(
                 cand = swap(best, i, j)
                 tie = cold_score(cand) - cold_score(best, (f, dec, g))
                 win = tie > 0
+                # not kept: later swaps' refits would hold it beside the pass's own fit and theirs,
+                # three fits (the pass-end check's fit, made after every refit, is kept instead)
+                reuse.pop(cand, None)
+                free()
                 verdict = "undecided: swapped" if win else "undecided: kept"
+                ties.setdefault(pair_key, []).append(tie)
             decisions.append(
                 {
                     "pass": p + 1,
@@ -324,11 +400,13 @@ def search(
                         break
             for k in [k for k in reuse if k != new]:
                 del reuse[k]  # only the next pass's starting fit is kept (GPU memory)
+            free()
             # the swaps this pass applied (what the scoring stage's replay follows)
             decisions.append({"pass": p + 1, "verify": True, "applied": [list(s) for s in applied]})
         if new == best:
             break
         best = new
     else:
-        f, dec, g = reuse.pop(best) if best in reuse else fit_matching(P, best, log=log, **kw)
+        f = dec = g = None
+        f, dec, g = start(best)
     return best, f, dec, g, decisions

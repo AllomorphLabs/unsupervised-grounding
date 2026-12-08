@@ -112,8 +112,9 @@ def run_pair(
         frame_model=COUNTS if control in ("lookup", "cooccurrence") else FRAME_NAME,
     )
     name = "exact" if control is None else f"exact-{control}"
+    kept: dict = {}  # the search's prepared pieces, handed to the scoring stage (log entry 143)
     _step(times, "align", pair / "align" / name / "summary.json",
-          lambda: run_exact(pair, dcfg, name, settings, device,
+          lambda: run_exact(pair, dcfg, name, settings, device, keep=kept,
                             log=lambda s: say(f"[{pair.name}] {s}")))  # fmt: skip
     report = score_decipher(pair, name)
     result = report["result"]
@@ -121,6 +122,7 @@ def run_pair(
     # reading is fixed; the fits from scratch for the method's own run, not for the controls
     _step(times, "measures", pair / "analysis" / f"measures-{name}.json",
           lambda: measure_pair(pair, name, fits=control is None, device=device, k=k,
+                               prepared=kept.get("P"),
                                log=lambda s: say(f"[{pair.name}] {s}")))  # fmt: skip
     out = {"pair": str(pair), "control": control, "times": times,
            "modulo_symmetry": result["modulo_symmetry"], "exact": result["exact"]}  # fmt: skip

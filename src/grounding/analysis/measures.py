@@ -461,6 +461,7 @@ def measure_pair(
     device: str = "cuda",
     k: int | None = None,
     log=print,
+    prepared=None,
 ) -> dict:
     """Every scoring-stage measure of ``align/<name>``, written to
     ``analysis/measures-<name>.json``.
@@ -480,7 +481,9 @@ def measure_pair(
         torch.use_deterministic_algorithms(True, warn_only=True)
         torch.utils.deterministic.fill_uninitialized_memory = False
     cfg = _decipher_config(folder)
-    D = GridDecipherer(pair, cfg, device)
+    # ``prepared``: the search's own prepared pieces, from the same process (the same graph, batches
+    # and prior as rebuilt below; log entry 143)
+    D = prepared.D if prepared is not None else GridDecipherer(pair, cfg, device)
     lang_world, obs_world = _lang_world(pair), _obs_world(pair)
     truth, things, places = true_reading(D, pair)
     selected = GridMatching(
@@ -533,7 +536,7 @@ def measure_pair(
     from grounding.data.load import load_obs
 
     support, cancel = folder / "support.pt", folder / "cancel.pt"
-    P = prepare(
+    P = prepared or prepare(
         D,
         tau=exact["tau"],
         support_cache=support if support.exists() else None,
@@ -555,6 +558,15 @@ def measure_pair(
         else:
             ll_sel, n = episode_scores(P, selected, exact)
         cache = {selected: ll_sel}
+        cold_file = folder / "cold.npz"
+        if cold_file.exists():  # the search's own fits from scratch (the same fits; entry 143)
+            with np.load(cold_file) as z:
+                for key in z.files:
+                    th, pl = key.split(";")
+                    mk = GridMatching(
+                        tuple(int(x) for x in th.split(",")), tuple(int(x) for x in pl.split(","))
+                    )
+                    cache.setdefault(mk, z[key])
 
         def scores(m):
             if m not in cache:

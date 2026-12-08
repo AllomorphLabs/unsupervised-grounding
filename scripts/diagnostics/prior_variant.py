@@ -35,7 +35,11 @@ cfg = replace(
     inverse_graph=opt.get("graph", "1" if cfg.inverse_graph else "0") == "1",
     inverse_compat=opt.get("compat", "1" if cfg.inverse_compat else "0") == "1",
     inverse_support=opt.get("support", "1" if cfg.inverse_support else "0") == "1",
+    sort_episodes=opt.get("sort", "1" if cfg.sort_episodes else "0") == "1",
 )
+if opt.get("det", "0") == "1":  # PyTorch's deterministic algorithms, as the method (entry 138)
+    torch.use_deterministic_algorithms(True, warn_only=True)
+    torch.utils.deterministic.fill_uninitialized_memory = False
 th, pl = match.split(";")
 truth = GridMatching(tuple(int(x) for x in th.split(",")), tuple(int(x) for x in pl.split(",")))
 t0 = time.time()
@@ -67,6 +71,7 @@ variant = {
     "graph": cfg.inverse_graph,
     "compat": cfg.inverse_compat,
     "support": cfg.inverse_support,
+    "sort": cfg.sort_episodes,
 }
 summary = {
     "matching": m,
@@ -77,5 +82,5 @@ summary = {
 }
 (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 print(f"VARIANT {name} lang={cfg.lang_model} tau={cfg.inverse_tau} graph={cfg.inverse_graph} "
-      f"compat={cfg.inverse_compat} support={cfg.inverse_support}: "
+      f"compat={cfg.inverse_compat} support={cfg.inverse_support} sort={cfg.sort_episodes}: "
       f"held-out {sel:.4f} ({time.time() - t0:.0f}s)", flush=True)  # fmt: skip

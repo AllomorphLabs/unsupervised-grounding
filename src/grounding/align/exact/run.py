@@ -24,7 +24,7 @@ import numpy as np
 import torch
 
 from grounding.align.decipher import DecipherConfig, GridDecipherer
-from grounding.align.exact.search import held_out, held_out_episodes, prepare, search
+from grounding.align.exact.search import held_out_both, prepare, search
 from grounding.runs.record import make_record, read_record, write_record
 
 
@@ -53,6 +53,9 @@ class ExactSettings:
     # a pass's combined move is kept only if its fit from scratch scores higher than the pass's
     # starting reading (otherwise its swaps one at a time, strongest first); log entry 140
     verify: bool = False
+    # a near-tie is settled by fits from scratch at most this many times while its two slots hold
+    # the same two names; later passes don't refit it (0: no limit; log entry 143)
+    tie_tests: int = 0
 
     @classmethod
     def from_yaml(cls, path: Path) -> ExactSettings:
@@ -97,6 +100,7 @@ def run_exact(
     log=print,
     support_cache=None,
     cancel=None,
+    keep: dict | None = None,
 ) -> dict:
     pair = Path(pair)
     out = pair / "align" / name
@@ -111,13 +115,16 @@ def run_exact(
     )
     log(f"prepared: {P.G.K} states, {len(P.G.src)} changes ({time.time() - t0:.0f}s)")
     save_prepared(P, out)
+    eps: dict = {}
     m, f, dec, g, decisions = search(
         P,
+        episode_scores=eps,
         top=settings.top,
         passes=settings.passes,
         margin_z=settings.margin_z,
         settled_z=settings.settled_z,
         verify=settings.verify,
+        tie_tests=settings.tie_tests,
         seed=root,
         log=log,
         kappa=settings.kappa,
@@ -127,9 +134,17 @@ def run_exact(
         fused=settings.fused,
         estep=settings.estep,
     )
-    sel = held_out(dec, g, P.select)
-    ll, n = held_out_episodes(dec, g, P.select)
+    sel, ll, n = held_out_both(dec, g, P.select)
     np.savez_compressed(out / "select.npz", ll=ll, n=n)
+    # every reading the search fitted from scratch, with its held-aside episodes' scores (the
+    # scoring stage reuses them: the same deterministic fits)
+    np.savez_compressed(
+        out / "cold.npz",
+        **{
+            ",".join(map(str, k.things)) + ";" + ",".join(map(str, k.places)): v
+            for k, v in eps.items()
+        },
+    )
     dec.set_summary(g)
     frames, positions = [], []
     for bt in P.score:
@@ -156,6 +171,8 @@ def run_exact(
         "seconds": round(time.time() - t0),
     }
     (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    if keep is not None:  # the prepared pieces, for the scoring stage in the same process
+        keep["P"] = P
     log(f"done: matching {m.things} {m.places}, held-out {sel:.4f} ({time.time() - t0:.0f}s)")
     return summary
 
@@ -180,6 +197,7 @@ def main(argv=None):
     )
     ap.add_argument("--passes", type=int, default=None, help="search passes (at most)")
     ap.add_argument("--verify", action="store_true", default=None, help="check each pass's move")
+    ap.add_argument("--tie-tests", type=int, default=None, help="tests per near-tie (0: no limit)")
     ap.add_argument("--lang-model", default=None, help="the pair's language model (models/<name>)")
     ap.add_argument("--frame-model", default=None, help="the pair's frame model (models/<name>)")
     a = ap.parse_args(argv)
@@ -194,7 +212,7 @@ def main(argv=None):
         settings = ExactSettings()
     given = {"top": a.top, "sampler": a.sampler, "fused": a.fused, "estep": a.estep,
              "settled_z": a.settled, "cache": False if a.no_cache else None,
-             "passes": a.passes, "verify": a.verify}  # fmt: skip
+             "passes": a.passes, "verify": a.verify, "tie_tests": a.tie_tests}  # fmt: skip
     settings = replace(settings, **{k: v for k, v in given.items() if v is not None})
     cancel = torch.load(a.cancel, weights_only=False) if a.cancel else None
     cfg = DecipherConfig.from_yaml(a.config)

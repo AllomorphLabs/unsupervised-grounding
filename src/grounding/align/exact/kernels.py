@@ -44,7 +44,7 @@ BLOCK = 256
 
 @triton.jit
 def _node_fwd(
-    an, ae, inc, Est, S, QN, iz, mass, ln, colmax, K, DEG: tl.constexpr, B: tl.constexpr,
+    an, ae, inc, ideg, Est, S, QN, iz, mass, ln, colmax, K, DEG: tl.constexpr, B: tl.constexpr,
     BP: tl.constexpr, HAS_S: tl.constexpr, BLOCK: tl.constexpr,
 ):  # fmt: skip
     # (each state's columns together: an incoming change's index read once, not once a column)
@@ -58,7 +58,7 @@ def _node_fwd(
     izb = tl.load(iz + bb, mask=okb, other=0.0)[None, :]
     a = tl.load(an + kb, mask=m2, other=0.0) * izb
     m = a
-    for j in tl.static_range(DEG):
+    for j in range(0, tl.max(tl.load(ideg + k, mask=ok, other=0), 0)):  # the block's largest
         e = tl.load(inc + k * DEG + j, mask=ok, other=-1)
         on = ok & (e >= 0)
         x = tl.load(ae + e[:, None] * B + bb[None, :], mask=on[:, None] & okb[None, :], other=0.0)
@@ -150,7 +150,8 @@ class EdgeTables:
         self.K, self.E, self.U = K, E, U
         self.src = G.src.to(torch.int32).contiguous()
         self.dst = G.dst.to(torch.int32).contiguous()
-        self.loop = (G.src == G.dst).to(torch.int32).contiguous()
+        # (log entry 144) 8-bit: a 0/1 flag, read by every change-sized kernel at every step
+        self.loop = (G.src == G.dst).to(torch.int8).contiguous()
         raw = torch.cat(
             [dc_raw_on, dc_raw_off, ((dc_raw_on.sum(1) + dc_raw_off.sum(1)) == 0).float()[:, None]],
             1,
@@ -161,7 +162,8 @@ class EdgeTables:
         self.NF = int(nz.sum(1).max())
         order = torch.argsort((~nz).to(torch.int8), dim=1, stable=True)[:, : self.NF]
         fl = torch.where(nz.gather(1, order), order, torch.full_like(order, -1))
-        self.flips = fl.to(torch.int32).contiguous()
+        # 8-bit where the columns fit (2U + 1 <= 127; the same values, a quarter of the reads)
+        self.flips = fl.to(torch.int8 if 2 * U + 1 <= 127 else torch.int32).contiguous()
         self.PC = 2 * U + 1
         self.QD = qn[G.dst].float().contiguous()
         self.TW = ((1 - G.q) * G.Tval).float().contiguous()
@@ -173,6 +175,9 @@ class EdgeTables:
         first = torch.cumsum(deg, 0) - deg
         slot = torch.arange(E, device=dev) - first[d]
         self.DEG = int(deg.max())
+        # each state's number of incoming changes: a block's loop stops at its own largest, not the
+        # graph's (the padded slots add exact zeros; log entry 144)
+        self.ideg = deg.to(torch.int32).contiguous()
         inc = torch.full((K, self.DEG), -1, dtype=torch.int32, device=dev)
         inc[d, slot] = e[order].to(torch.int32)
         self.inc = inc.contiguous()
@@ -184,6 +189,7 @@ class EdgeTables:
         first = torch.cumsum(deg, 0) - deg
         slot = torch.arange(E, device=dev) - first[a]
         self.ODEG = int(deg.max())
+        self.odeg = deg.to(torch.int32).contiguous()
         out = torch.full((K, self.ODEG), -1, dtype=torch.int32, device=dev)
         out[a, slot] = e[order].to(torch.int32)
         self.out = out.contiguous()
@@ -228,7 +234,7 @@ def forward_step(
     has_s = S is not None
     Sx = S.contiguous() if has_s else Est
     gk, ge = (triton.cdiv(K, BLOCK),), (triton.cdiv(E, BLOCK),)
-    _node_fwd[gk](an, ae, T.inc, Est, Sx, T.QN, iz, mass, ln, colmax, K, DEG=T.DEG, B=B,
+    _node_fwd[gk](an, ae, T.inc, T.ideg, Est, Sx, T.QN, iz, mass, ln, colmax, K, DEG=T.DEG, B=B,
                   BP=triton.next_power_of_2(B), HAS_S=has_s, BLOCK=BLOCK)  # fmt: skip
     Yp, EVC, evs = ev if ev is not None else (Pc, T.kinv, 1.0)
     _edge_fwd[ge](ae, T.src, T.dst, T.loop, T.flips, T.kinv, T.QD, T.TW, Amv, Pc, Est, mass, Sx, iz,
@@ -326,7 +332,8 @@ def _edge_bmid(le, colmax, src, dst, loop, flips, kinv, QD, TW, Amv, Pc, Est, g,
 
 
 @triton.jit
-def _node_bnew(ln, colmax, out, g, Est, QN, real, bn, m_, K, ODEG: tl.constexpr, B: tl.constexpr,
+def _node_bnew(ln, colmax, out, odeg, g, Est, QN, real, bn, m_, K, ODEG: tl.constexpr,
+               B: tl.constexpr,
                BP: tl.constexpr, BLOCK: tl.constexpr):  # fmt: skip
     k = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     ok = k < K
@@ -336,7 +343,7 @@ def _node_bnew(ln, colmax, out, g, Est, QN, real, bn, m_, K, ODEG: tl.constexpr,
     kb = k[:, None] * B + bb[None, :]
     qn = tl.load(QN + k, mask=ok, other=0.0)
     m = tl.zeros([BLOCK, BP], dtype=tl.float32)
-    for j in tl.static_range(ODEG):
+    for j in range(0, tl.max(tl.load(odeg + k, mask=ok, other=0), 0)):
         e = tl.load(out + k * ODEG + j, mask=ok, other=-1)
         on = ok & (e >= 0)
         x = tl.load(g + e[:, None] * B + bb[None, :], mask=on[:, None] & okb[None, :], other=0.0)
@@ -366,7 +373,7 @@ def _edge_bnew(h, m_, dst, real, be, E, B: tl.constexpr, BP: tl.constexpr, BLOCK
 
 
 @triton.jit
-def _node_post(an, ae16, bn, be, inc, gam, K, DEG: tl.constexpr, B: tl.constexpr,
+def _node_post(an, ae16, bn, be, inc, ideg, gam, K, DEG: tl.constexpr, B: tl.constexpr,
                BP: tl.constexpr, BLOCK: tl.constexpr):  # fmt: skip
     k = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     ok = k < K
@@ -375,7 +382,7 @@ def _node_post(an, ae16, bn, be, inc, gam, K, DEG: tl.constexpr, B: tl.constexpr
     m2 = ok[:, None] & okb[None, :]
     kb = k[:, None] * B + bb[None, :]
     v = tl.load(an + kb, mask=m2, other=0.0) * tl.load(bn + kb, mask=m2, other=0.0)
-    for j in tl.static_range(DEG):
+    for j in range(0, tl.max(tl.load(ideg + k, mask=ok, other=0), 0)):  # the block's largest
         e = tl.load(inc + k * DEG + j, mask=ok, other=-1)
         on = (ok & (e >= 0))[:, None] & okb[None, :]
         eb = e[:, None] * B + bb[None, :]
@@ -408,7 +415,7 @@ def backward_step(T: EdgeTables, bn, be, Est, Amv, Pc, S, s0, s1, real_next, ev=
                    HAS_EV=ev is not None, BP=triton.next_power_of_2(B), BLOCK=BLOCK)  # fmt: skip
     rl = real_next.to(torch.int32).contiguous()
     bn_new, m_ = torch.empty(K, B, device=dev), torch.empty(K, B, device=dev)
-    _node_bnew[gk](ln, colmax, T.out, g, Est, T.QN, rl, bn_new, m_, K, ODEG=T.ODEG, B=B,
+    _node_bnew[gk](ln, colmax, T.out, T.odeg, g, Est, T.QN, rl, bn_new, m_, K, ODEG=T.ODEG, B=B,
                    BP=triton.next_power_of_2(B),
                    BLOCK=BLOCK)  # fmt: skip
     be_new = torch.empty(E, B, device=dev)
@@ -422,7 +429,7 @@ def posterior(T: EdgeTables, an, ae16, bn, be):
     messages, plus every change into it (read from the incoming table, in a fixed order)."""
     K, B = T.K, an.shape[1]
     gam = torch.empty(K, B, device=an.device)
-    _node_post[(triton.cdiv(K, BLOCK),)](an, ae16, bn, be, T.inc, gam, K, DEG=T.DEG, B=B,
+    _node_post[(triton.cdiv(K, BLOCK),)](an, ae16, bn, be, T.inc, T.ideg, gam, K, DEG=T.DEG, B=B,
                                          BP=triton.next_power_of_2(B),
                                          BLOCK=BLOCK)  # fmt: skip
     return gam
@@ -451,7 +458,7 @@ def col_lists(T: EdgeTables):
 
 
 @triton.jit
-def _node_mass(an, ae16, inc, mass, K, DEG: tl.constexpr, B: tl.constexpr, BP: tl.constexpr,
+def _node_mass(an, ae16, inc, ideg, mass, K, DEG: tl.constexpr, B: tl.constexpr, BP: tl.constexpr,
                BLOCK: tl.constexpr):  # fmt: skip
     """Each state's forward mass: its own message plus every change into it."""
     k = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
@@ -461,7 +468,7 @@ def _node_mass(an, ae16, inc, mass, K, DEG: tl.constexpr, B: tl.constexpr, BP: t
     m2 = ok[:, None] & okb[None, :]
     kb = k[:, None] * B + bb[None, :]
     v = tl.load(an + kb, mask=m2, other=0.0)
-    for j in tl.static_range(DEG):
+    for j in range(0, tl.max(tl.load(ideg + k, mask=ok, other=0), 0)):  # the block's largest
         e = tl.load(inc + k * DEG + j, mask=ok, other=-1)
         on = (ok & (e >= 0))[:, None] & okb[None, :]
         x = tl.load(ae16 + e[:, None] * B + bb[None, :], mask=on, other=0.0).to(tl.float32)
@@ -472,9 +479,12 @@ def _node_mass(an, ae16, inc, mass, K, DEG: tl.constexpr, B: tl.constexpr, BP: t
 @triton.jit
 def _cnt_edge(mass, ae16, be, src, dst, loop, flips, kinv, QD, TW, Amv, Pc, Est, ic, gm, ls, psum,
               E, s0, s1, Yp, EVC, evs, NF: tl.constexpr, PC: tl.constexpr, B: tl.constexpr,
-              BP: tl.constexpr, HAS_EV: tl.constexpr, BLOCK: tl.constexpr):  # fmt: skip
+              BP: tl.constexpr, HAS_EV: tl.constexpr, ONE_LOOP: tl.constexpr,
+              BLOCK: tl.constexpr):  # fmt: skip
     """Per change: the weight of moving by it (gm; staying on a change that moves the frame counts
-    as moving) and of staying on a loop (ls); the evidence's block sums (psum)."""
+    as moving) and of staying on a loop (ls); the evidence's block sums (psum). With ``ONE_LOOP``
+    (at most one loop per state) ``ls`` is per state (K x B), written only at each state's loop: the
+    only entries ever read (log entry 144)."""
     pid = tl.program_id(0)
     e = pid * BLOCK + tl.arange(0, BLOCK)
     ok = e < E
@@ -497,12 +507,16 @@ def _cnt_edge(mass, ae16, be, src, dst, loop, flips, kinv, QD, TW, Amv, Pc, Est,
     z = st * (esty * icb) + mv * (emv * icb)
     lpb = (lp != 0)[:, None]
     tl.store(gm + eb, mv + tl.where(lpb, 0.0, st), mask=m2)
-    tl.store(ls + eb, tl.where(lpb, st, 0.0), mask=m2)
+    if ONE_LOOP:
+        tl.store(ls + a_[:, None] * B + bb[None, :], st, mask=m2 & lpb)
+    else:
+        tl.store(ls + eb, tl.where(lpb, st, 0.0), mask=m2)
     tl.store(psum + pid * B + bb, tl.sum(tl.where(m2, z, 0.0), 0), mask=okb)
 
 
 @triton.jit
-def _cnt_node(an, bn, Est, QN, ls, gm, out, lloop, inc, ic, ws, td, psum, K, ODEG: tl.constexpr,
+def _cnt_node(an, bn, Est, QN, ls, gm, out, odeg, lloop, inc, ideg, ic, ws, td, psum, K,
+              ODEG: tl.constexpr,
               DEG: tl.constexpr, B: tl.constexpr, BP: tl.constexpr, ONE_LOOP: tl.constexpr,
               BLOCK: tl.constexpr):  # fmt: skip
     """Per state: its weight when staying (its own, plus staying on its loops: ws), the moves into
@@ -523,15 +537,15 @@ def _cnt_node(an, bn, Est, QN, ls, gm, out, lloop, inc, ic, ws, td, psum, K, ODE
     if ONE_LOOP:  # only the state's own staying change can add here (the others' weights are 0)
         e = tl.load(lloop + k, mask=ok, other=-1)
         on = (ok & (e >= 0))[:, None] & okb[None, :]
-        w += tl.where(on, tl.load(ls + e[:, None] * B + bb[None, :], mask=on, other=0.0), 0.0)
+        w += tl.where(on, tl.load(ls + kb, mask=on, other=0.0), 0.0)  # (ls per state)
     else:
-        for j in tl.static_range(ODEG):
+        for j in range(0, tl.max(tl.load(odeg + k, mask=ok, other=0), 0)):
             e = tl.load(out + k * ODEG + j, mask=ok, other=-1)
             on = (ok & (e >= 0))[:, None] & okb[None, :]
             w += tl.where(on, tl.load(ls + e[:, None] * B + bb[None, :], mask=on, other=0.0), 0.0)
     tl.store(ws + kb, w, mask=m2)
     m = tl.zeros([BLOCK, BP], dtype=tl.float32)
-    for j in tl.static_range(DEG):
+    for j in range(0, tl.max(tl.load(ideg + k, mask=ok, other=0), 0)):  # the block's largest
         e = tl.load(inc + k * DEG + j, mask=ok, other=-1)
         on = (ok & (e >= 0))[:, None] & okb[None, :]
         m += tl.where(on, tl.load(gm + e[:, None] * B + bb[None, :], mask=on, other=0.0), 0.0)
@@ -592,17 +606,28 @@ def table_sums(T: EdgeTables, an_p, ae16_p, bn, be, Est, Amv, Pc, ic, s0, s1, ev
     ae16_p = ae16_p.contiguous()
     mass = torch.empty(K, B, device=dev)
     _node_mass[(gk,)](
-        an_p, ae16_p, T.inc, mass, K, DEG=T.DEG, B=B, BP=triton.next_power_of_2(B), BLOCK=BLOCK
+        an_p,
+        ae16_p,
+        T.inc,
+        T.ideg,
+        mass,
+        K,
+        DEG=T.DEG,
+        B=B,
+        BP=triton.next_power_of_2(B),
+        BLOCK=BLOCK,
     )
-    gm, ls = torch.empty(E, B, device=dev), torch.empty(E, B, device=dev)
+    gm = torch.empty(E, B, device=dev)
+    ls = torch.empty(K if T.one_loop else E, B, device=dev)  # per state with one loop each
     pe = torch.empty(ge, B, device=dev)
     Yp, EVC, evs = ev if ev is not None else (Pc, T.kinv, 1.0)
     _cnt_edge[(ge,)](mass, ae16_p, be, T.src, T.dst, T.loop, T.flips, T.kinv, T.QD, T.TW, Amv, Pc, Est,
                      ic, gm, ls, pe, E, float(s0), float(s1), Yp, EVC, float(evs), NF=T.NF, PC=T.PC,
-                     B=B, HAS_EV=ev is not None, BP=triton.next_power_of_2(B), BLOCK=BLOCK)  # fmt: skip
+                     B=B, HAS_EV=ev is not None, BP=triton.next_power_of_2(B), ONE_LOOP=T.one_loop,
+                     BLOCK=BLOCK)  # fmt: skip
     ws, td = torch.empty(K, B, device=dev), torch.empty(K, B, device=dev)
     pn = torch.empty(gk, B, device=dev)
-    _cnt_node[(gk,)](an_p, bn, Est, T.QN, ls, gm, T.out, T.lloop, T.inc, ic, ws, td, pn, K, ODEG=T.ODEG,
+    _cnt_node[(gk,)](an_p, bn, Est, T.QN, ls, gm, T.out, T.odeg, T.lloop, T.inc, T.ideg, ic, ws, td, pn, K, ODEG=T.ODEG,
                      BP=triton.next_power_of_2(B),
                      DEG=T.DEG, B=B, ONE_LOOP=T.one_loop, BLOCK=BLOCK)  # fmt: skip
     dcg = col_sums(T, gm, True)
@@ -677,7 +702,16 @@ def arrivals(T: EdgeTables, an_p, ae16_p, bn, be, Est, Amv, Pc, S, ic, s0, s1, e
     ae16_p = ae16_p.contiguous()
     mass = torch.empty(K, B, device=dev)
     _node_mass[(gk,)](
-        an_p, ae16_p, T.inc, mass, K, DEG=T.DEG, B=B, BP=triton.next_power_of_2(B), BLOCK=BLOCK
+        an_p,
+        ae16_p,
+        T.inc,
+        T.ideg,
+        mass,
+        K,
+        DEG=T.DEG,
+        B=B,
+        BP=triton.next_power_of_2(B),
+        BLOCK=BLOCK,
     )
     has_s = S is not None
     Sx = S.contiguous() if has_s else Est

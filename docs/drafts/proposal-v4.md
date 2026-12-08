@@ -23,8 +23,10 @@ with no translated examples, and score every answer against the simulator's grou
 
 In pilot work, earlier versions of the decoder recovered 63-81% of new sentences exactly (counting
 interchangeable entities as alike), on data held back from their development. The current version was rebuilt so it can handle worlds of the
-size the main experiment uses. On the grid-video data it was developed on it recovers 85-87%, counted the same way. It has not yet
-been tested on data held back from its development; that test comes before the study is registered.
+size the main experiment uses. With its final settings and freshly trained models, on the grid-video data it was
+developed on, it recovers 87-92% in the small pilot-derived worlds and 73% in a world of the main
+experiment's size, counted the same way. It has not yet been tested on data held back from its
+development; that test comes before the study is registered.
 
 The question now is threefold. Are the decoder's remaining errors the ones the world's symmetries
 force? Are things that are only nearly interchangeable confused more often the more nearly
@@ -65,10 +67,11 @@ lacks, a case left open by the theory of unsupervised translation (Goldwasser et
 
 Pilot work suggests the approach is feasible. On fresh pairs of models, earlier frozen versions of
 the method decoded 63-70% of held-out sentences into exactly the right world state, up to the world's
-symmetries, from state-vector observations, and 77-81% from grid video. The same method without the trained models decoded under
-1%. The current method, rebuilt to infer exactly over the world's possible histories, has so far
-been run only on the data it was developed on (84.9-86.6% on grid video); its check on newly built
-worlds precedes registration.
+symmetries, from state-vector observations, and 77-81% from grid video; without the trained models
+they decoded under 1%. The current method, rebuilt to infer exactly over the world's possible
+histories, has so far been run only on the data it was developed on: 73-92% on grid video with its
+final settings, against 11-40% for the same method on raw word and frame statistics alone. Its check
+on newly built worlds precedes registration.
 
 **Keywords:** unsupervised grounding, identifiability, symmetry, decipherment, world models,
 representational convergence, pre-registration
@@ -419,8 +422,8 @@ before its prediction is registered.
 
 Each pair draws two corpora from independently generated episodes, with independent random seeds
 and lengths drawn uniformly from 20 to 60 steps. Nothing about episode boundaries, lengths or timing
-lines up between the streams. Each corpus has 50,000 episodes, and 10% of episodes are held out for
-scoring.
+lines up between the streams. Each corpus has 50,000 episodes; 10% are held out, and 300 of the
+held-out language episodes are decoded and scored per pair.
 
 **Language.** Each episode opens with sentences saying where everything starts. Then each event, and
 each change it causes (an object breaking, an agent becoming hungry), is rendered as a sentence in an
@@ -497,8 +500,10 @@ read as a code for a hidden plain text. No labels or paired examples are used. T
    rejected if the difference exceeds three standard errors. Otherwise both readings are fitted from
    scratch, and the one with the better selection score is kept. Swaps accepted in the same pass are
    applied together only if the combined reading, fitted from scratch, scores better than the pass's
-   starting point; otherwise they are tried one at a time. The search stops when a pass changes
-   nothing, after at most four passes.
+   starting point; otherwise they are tried one at a time. A swap rejected by more than ten standard
+   errors is not tested again while its two slots hold the same names. A close call between the same two names
+   is settled by fits from scratch at most twice; later passes then leave it as settled. The
+   search stops when a pass changes nothing, after at most four passes.
 5. **Selection score.** Each fit is scored by how well it predicts 128 language episodes set aside
    from fitting, in nats per sentence. These come from the training split, never from the held-out
    episodes used for scoring. The reading the search ends with is the pair's answer. It is scored
@@ -518,8 +523,8 @@ each trained network contributes.
 
 ### 5.5 Scoring and diagnosis
 
-Each held-out sentence is decoded to a world state, and counts as correct only if every fact is
-right. Accuracy is reported raw and up to the symmetry group: a sentence also counts as correct if
+Each sentence of the scored episodes is decoded to a world state, and counts as correct only if
+every fact is right. Accuracy is reported raw and up to the symmetry group: a sentence also counts as correct if
 the decoded state matches any image of the true state under an automorphism. Full per-fact confusion
 matrices are reported.
 
@@ -583,8 +588,9 @@ the object ladder. The other conditions use the 10-pair floor, with tests chosen
 significance at that size.
 
 In all, the main conditions have 392 trained model pairs (132 state-vector, 260 grid-video), plus 10
-grammar-only language models and 10 cipher pairs. The calibration and rehearsal pairs (5) are run
-before registration and are not part of any test.
+grammar-only language models and 10 cipher pairs. Two fresh confirmation pairs of the pilot-derived
+world and the calibration and rehearsal pairs (5) are run before registration and are not part of
+any test.
 
 ### 6.2 Controls
 
@@ -629,8 +635,8 @@ runs, following the pre-registration workshops at NeurIPS (2020 and 2021). In ou
   probes are compared with the grammar-only control, and every fact must pass. Consequences and the
   continuation test are compared with the scrambled-world control.
 - **H2:** accuracy up to symmetry against each control separately, with a minimum effect fixed before
-  registration (20 points, to be confirmed against the current method's co-occurrence control on its
-  development pairs), Holm-corrected across the 15 conditions in which it is tested. A secondary test
+  registration (20 points: the rule fixes it from the method's development leads over its
+  co-occurrence control, 48-63 points, all over 40), Holm-corrected across the 15 conditions in which it is tested. A secondary test
   asks whether the learned world model beats the lookup table.
 - **H3, exact symmetries:** each swap rate is tested for equivalence to 50% (bounds 35-65%), a check
   that nothing leaks a preference, and within each pair the confusion must be all or nothing. The
@@ -717,8 +723,11 @@ worlds' size, so the alignment was rebuilt.
 ### 8.3 The current method (development data only)
 
 The rebuilt method, described in Section 5.4, infers exactly over the world's graph of possible
-changes. It has been run end to end, with no truth used inside the method, on the pairs it was
-developed on:
+changes. With its final settings and freshly trained models, run end to end with no truth used
+inside the method, it selects the true reading up to the world's symmetries on all three grid-video
+development pairs: tuning pairs 1 and 2 at 87.3% and 92.3%, and the earlier rehearsal world (main
+size) at 73.3% (entries 140, 143). Its first end-to-end runs, with development versions of the tie
+rule and settings, were:
 
 | Pair | Format | Reading selected | Accuracy up to symmetry | Search time |
 |---|---|---|---|---|
@@ -727,9 +736,11 @@ developed on:
 | Earlier rehearsal world, pair 0 (main size) | grid video | true | 84.9% (every fact read correctly at least 96% of the time) | 53 min |
 | Lured pair 0 (pilot-derived world) | state vectors | true | 69.7% | 43 min |
 
-These are development results, not held-out ones. The grid runs used a development version of the
-tie rule (a seeded coin) and per-pair settings; they are being repeated with the frozen settings and
-the current tie rule before registration [TBD]. The state-vector run used the current tie rule.
+These are development results, not held-out ones; the search times are those of the development
+versions (the final search took 4.3 hours on the main-size pair before the speed changes of entries
+143-144). The state-vector run used the current tie rule but predates the language model's support
+rule and verified passes; state vectors are run again with the final method before registration
+(the rehearsal world, Section 5.6).
 
 Three further observations from development shaped the design:
 
@@ -756,21 +767,20 @@ Three further observations from development shaped the design:
   the corpus shows it directly after the onset at least once. With that, the two models give 82.5%
   and 74.2%, and the tuning pairs rise from 79.2% to 82.3% and from 88.9% to 92.8% (entry 139).
   The two models had also been trained by two versions of the recipe, which differ only in how the
-  summary's training targets are laid out in memory and compute the same loss. Two more models
-  separated recipe from seed (entry 141): the earlier recipe gave 82.5% and 82.7% with two seeds, the
-  later one 72.8% and 74.2%, though all four have equal losses on both parts of what they are trained
-  on. No defect was found and the cause is not known, but at the main worlds' size the earlier recipe
-  read better with both seeds, so it is the one registered (about 5 minutes more training a pair).
-  Validation loss does not predict which model the method reads well. The variance that remains
+  summary's training targets are laid out in memory and compute the same loss. Further models showed
+  the gap is not the recipe's (entries 141, 143): the earlier recipe gave 82.5%, 82.7% and 73.3%, the
+  later one 72.8% and 74.2%, all with equal losses on both parts of what they are trained on. Models
+  of either recipe read anywhere from about 73% to 83% under the true reading; the earlier recipe is
+  the one registered. Validation loss does not predict which model the method reads well. The variance that remains
   between models adds noise, not bias, since each pair trains its own model, and the design absorbs
   it by using the pair as the unit; the fresh pairs checked before registration train their own
   models.
 
-Every figure in this section is recorded in the project's experiment log (entries 134-141).
+Every figure in this section is recorded in the project's experiment log (entries 134-143).
 
-On the development pairs the current method's co-occurrence control reached 3.5%, 40.0% and 12.0%,
-and its lookup-table control 5.8% and 80.8% on the two tuning pairs (entry 140). Run end to end with
-freshly trained models, the frozen pipeline selected the true reading on tuning pair 2 (92.3%) but a
+On the development pairs the current method's co-occurrence control reached 39.4%, 40.0% and 10.7%
+with the search as registered (entry 142), and its lookup-table control 5.8% and 80.8% on the two
+tuning pairs (entry 140, with the earlier search). Run end to end with freshly trained models, the frozen pipeline selected the true reading on tuning pair 2 (92.3%) but a
 wrong one on pair 1 (6.0%), though the true reading scored far higher when fitted from scratch: the
 search applied swaps that had each been tested alone all at once, and never checked its final move.
 Each pass's move is now checked by a fit from scratch, and both pairs select the true reading (87.3%
@@ -900,23 +910,25 @@ met.
 | 5. Sweeps, analysis and publication | — | Planned |
 
 **Model pairs.** 392 in the registered conditions (132 state-vector, 260 grid-video), plus 10
-grammar-only language models, 10 cipher pairs, and 5 calibration and rehearsal pairs run before
-registration. Later sweeps over corpus size and model size are not registered, and run only as the
+grammar-only language models, 10 cipher pairs, and 2 confirmation and 5 calibration and rehearsal
+pairs run before registration. Later sweeps over corpus size and model size are not registered, and run only as the
 remaining budget allows.
 
 **Compute.** On a single GPU (an NVIDIA RTX 3070 Ti laptop GPU), measured end to end on the earlier
-rehearsal world with a development version of the method:
+rehearsal world (main size) with the frozen method, running alone on the machine (a busy processor
+slowed a fit by about a third):
 
-- grid-video pair: about 1.5 GPU-hours (training the two models about 35 minutes; building the graph
-  and the language model's prior under 2 minutes; search about 53 minutes, plus about 7 minutes for
-  each close call settled by full fits);
-- the registered grid-video pairs: about 400 GPU-hours;
-- state-vector pairs, and the co-occurrence control's search on every pair: [TBD, measured on the
-  new rehearsal world and the tuning pairs before registration].
+- grid-video pair: training the two models about 42 minutes; the search [TBD: measured with the
+  frozen settings]; the scoring stage about 7.5 minutes before the speed changes of entries 143-144
+  [TBD: after them];
+- the registered grid-video pairs: [TBD];
+- state-vector pairs: [TBD, from the main-size state-vector check before registration];
+- the co-occurrence control's search: 6-42 minutes a pair on the development pairs.
 
-The budget is 2,000-3,000 GPU-hours. It leaves room for reruns, and for part of the registered
-fallback if H1 fails: a larger language model, which would add about 3.6 GPU-hours per pair (about
-1,400 GPU-hours if every main pair were rerun). The pre-registration fixes the order in which
+The budget is 2,000-3,000 GPU-hours. It leaves room for reruns, and for the registered fallback if
+H1 fails: a larger language model, which would add about 4.4 GPU-hours per pair (about 1,700
+GPU-hours if every main pair were rerun) [TBD: confirmed against the measured cost of the main
+conditions]. The pre-registration fixes the order in which
 conditions would be rerun if the budget runs out.
 
 **People.** One researcher full-time [TBD: whether others contribute, and how they are credited].

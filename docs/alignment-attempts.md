@@ -20,7 +20,7 @@ taught us.
 
 ## Where we are now
 
-*(Updated as the work moves on. Last updated after experiment 141.)*
+*(Updated as the work moves on. Last updated after experiment 144.)*
 
 **The exact engine, end to end (entries 126-135).** A decipherer that infers exactly over a graph of
 the world's states built from the frame model, chooses the matching by count mismatch, tests the few
@@ -4129,3 +4129,107 @@ The matrix varies between training runs of the same recipe: it adds variance bet
   recipe registered.
 - *A lesson:* validation loss does not predict which model the method reads well (the lowest loss
   here, 0.8961, gave the lowest accuracy).
+
+**142. The co-occurrence controls with the verified search, and H2's power (7 December).**
+- *Why:* the controls of entry 140 ran with the search before entry 140's check; the control uses the
+  same search, and its results set H2's margin (pre-registration §5.2).
+- *Result* (`grounding.align.exact.run` with `--lang-model none --frame-model counts`, the method config):
+
+  | Development pair | Control before (unverified) | Control verified | Method | Lead |
+  |---|---|---|---|---|
+  | Tuning pair 1 | 3.5%, a wrong matching | **39.4%**, the true matching, 27 min | 87.3% | 47.9 |
+  | Tuning pair 2 | 40.0%, the true matching | **40.0%**, the true matching, 6 min | 92.3% | 52.3 |
+  | Spent rehearsal pair | 12.0%, a wrong matching | **10.7%**, a wrong matching (two things exchanged), 42 min | [TBD: the frozen pipeline with v4] | [TBD] |
+
+  The check helps the control too: on pair 1 it now finds the true matching, though without a language
+  model it decodes about 40% of frames on either tuning pair. At the main size it does not find the
+  truth. Each lead measured so far is over 40 points, so the margin is 20 if the rehearsal pair's is too.
+- *H2's power* (simulation: 10 pairs, an exact sign-flip permutation test of the leads over the margin
+  of 20, the smallest lead so far, 47.9, as the true mean lead): with a spread of 10 points between
+  pairs, power 1.00 at Holm's strictest level (0.05/15) and at its loosest; with 15.8 (the largest spread
+  seen, on state vectors), 0.90 at the strictest and 1.00 at the loosest; with 25, 0.46 at the strictest.
+  At a mean lead of 40 and a spread of 15.8, 0.60 at the strictest.
+
+**143. The main-size rehearsal pipeline; a third v4 model reads like the v5 ones; GPU memory; exact speed-ups; settled ties (7 December, evening).**
+- *The frozen pipeline at the main size* (the spent rehearsal pair, v4 recipe, the verified search):
+  the true reading up to the world's exact symmetries (mill and bridge named the other way), **73.3%**.
+  Its lead over the co-occurrence control (10.7%) is 62.6 points; with the tuning pairs' 47.9 and
+  52.3, every development lead is over 40, so **H2's margin is 20 points** (pre-registration §5.2).
+  Cost: training 42 minutes, search 4.3 hours, scoring 7.5 minutes.
+- *Entry 141 revised:* this third v4 model, freshly trained, reads 73.3%, like the two v5 models
+  (72.8%, 74.2%) and unlike the first two v4 models (82.5%, 82.7%). The recipe gap was most likely
+  chance: models of either recipe land anywhere from about 73% to 83% under the true reading. v4 stays
+  registered (it costs nothing measurable: 37.8 against 37.7 minutes of training).
+- *A memory spill:* the first attempt at this run kept 7.4 GB on the GPU and overflowed 1.7 GB into
+  shared memory, about 20 times slower (entry 137): the search kept every near-tie's fit from scratch.
+  Stopped and restarted from the trained models. Fixed, exactly (no result can change; the golden
+  fingerprint unchanged): at most one kept fit beside the pass's own, near-tie fits dropped at once,
+  each fit made only after older ones are freed, and the allocator's cache released when a fit is
+  dropped. The restarted run (old code, before the cache release) still held 0.37 GB in shared memory.
+- *Memory measured on the new code at the main size* (`scripts/diagnostics/fit_memory.py`): after
+  preparing, 0.09 GB held (peak 1.70, the language model's summaries); one fit from scratch holds 1.27 GB
+  when done but peaks at 4.93 GB while running (5.98 reserved); with a brief refit beside it, 5.76 GB at
+  peak, 6.71 reserved, of 8 (the CUDA context and the display take about 0.7-0.9 more). The working
+  memory of a running fit, not the fits kept, sets the limit.
+- *Exact speed-ups* (each checked bit for bit: the golden fingerprint, and `tests/runs/test_cold_reuse.py`):
+  the scoring stage reuses the search's own fits from scratch (`cold.npz`), each fit's total and
+  per-episode scores come from one decoding pass, and in the pipeline the scoring stage is handed the
+  search's prepared pieces rather than rebuilding them.
+- *Settled ties* (`settle_ties`): a near-tie settled by fits from scratch is not refitted in a later
+  pass while its two slots hold the same two names (as `settled_z` does for wide rejections). On this
+  run each pass had refitted every near-tie: 9 fits from scratch across 3 passes. Rule fixed before the
+  runs: adopt if each tuning pair ends at least as accurate up to symmetry as the verified search and no
+  slower, and the rehearsal pair at least as accurate and faster.
+  - Tuning pair 1: **87.6%** (the agents named the other way) in 22 minutes, against 87.3% in 29.
+  - Tuning pair 2: 92.3%, the same reading, decisions and score, in 13.0 minutes against 12.7: the
+    change had nothing to settle (one near-tie, one pass), so the 0.3 minutes is timing noise and the
+    rule's "no slower" is read as met.
+  - Rehearsal pair (main size): the search took **67 minutes against 4.3 hours** and ended on the true
+    reading up to symmetry, but with the coin and bell (an exact symmetry) named the other way:
+    **72.1% against 73.3%**. The rule fails on its letter. The old search had re-tested that tie in
+    pass 2, after the places moved, and switched to the naming that then scored higher (+0.026); a tie
+    settled once can't be revisited when the reading around it changes. Not adopted (Shane's choice of
+    three options).
+- *Two tests per tie* (`tie_tests: 2`, replacing it): a near-tie is fitted from scratch at most twice
+  per pair of names, so it is revisited once after the reading changes, then settled. Rule fixed before
+  the runs: tuning pair 1 and the rehearsal pair end on the same reading as the verified search, and the
+  rehearsal search is faster. Tuning pair 1: **the same reading, score and 87.3%** (30.8 against 29
+  minutes, beside the smoke test). Rehearsal pair (alone on the machine): **the same reading as the
+  verified search, the same held-out score (17.0880), in 89 minutes against 4.3 hours**; passes 1 and 2
+  made the verified search's decisions exactly, and pass 3 found every swap settled. **Adopted:**
+  `tie_tests: 2` in both method configs (and the golden pipeline).
+
+**144. Where a main-size fit's time goes, exact speed-ups, length batching, and a busy processor (7 December, night).**
+- *Exact changes* (each bit-identical to the previous code on the GPU: `scripts/diagnostics/repro_fit.py`,
+  the same score and per-episode and graph hashes; the code at a4c8b60 in a separate worktree as the
+  reference): the per-sentence reads of two constants off the GPU removed from the word-count pass;
+  the state kernels' loops over each state's changes stopped at their block's own largest degree, not
+  the graph's (31, against an average of 12); each pair of products with the fact matrix made as one;
+  each batch of 4 episodes run only to its own longest episode, not its batch of 64's (13-17% of all
+  sentence steps were padding: their messages stay as they are and their sums are exact zeros; the
+  summary sums keep their zero columns in place so their single product keeps its shape); loop
+  weights written only at each state's own loop (22 MB of a 24.5 MB write per step was never read);
+  and the change tables' loop flags and flipped facts stored in 8 bits. Pilot fit 373 s to 279 s (254 s
+  without the merged products), main-size fit 425 s to 385 s, both with another job on the processor;
+  [TBD: the final block, uncontended, with every exact change and the merge decided at the main size].
+- *Length batching* (`sort_episodes`, a rounding-level change; tested with the particle method in
+  entry 117, when it changed random paths, and now without randomness): under the true reading with
+  each pair's own models, tuning pair 1 87.3% to 87.4%, tuning pair 2 92.25% to 92.24%, the rehearsal
+  pair 70.5% to 70.5% (every fact the same to three decimals); a main-size fit 450 s to 372 s.
+  Adopted (rule fixed before the runs: within 0.5 points everywhere and faster at the main size).
+- *Where a fit's time goes* (`scripts/diagnostics/fit_profile.py`, one main-size fit): 96% in the
+  forward-backward passes (word-count passes 57%, summary passes 39%); kind tying 1%, the language
+  model's prior 0.3%, applying counts nothing. Per pass (`scripts/diagnostics/pass_profile.py`, kernels
+  by GPU time): no kernel dominates (the eight change- and state-sized kernels 7-11% each; matrix
+  products 6-9%). The change-sized kernels run at about 250-375 GB/s against a peak of about 450:
+  near the memory limit, with the graph's own tables read once per 4 episodes.
+- *A busy processor:* a test suite running on the processor at the same time (the condition smoke
+  test) slowed a pilot fit about twofold (131 s alone, 254-279 s beside it) and a main-size pass about
+  a third (a word-count batch 2.47 s alone, about 3.9 s beside it). Alone, the GPU is busy 84% of a
+  word-count pass and 97% of a summary pass at the main size: the main size is limited by the GPU,
+  the pilot size by the processor. Every speed comparison here ran its two sides under the same
+  conditions; the absolute times reported earlier tonight were measured beside the smoke test.
+  Searches are run alone from now on.
+- *Considered and not done:* capturing each sentence step as a CUDA graph (at most about 10% at the
+  main size, alone); column sums made per block of changes (no deterministic version faster than the
+  current kernel); the state masses computed once in the forward pass (the same reads, moved).

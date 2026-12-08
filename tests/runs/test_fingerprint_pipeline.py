@@ -33,11 +33,16 @@ QUICK = TrainConfig(
 LANG = ModelsConfig(ModelConfig(layers=1, width=16, heads=2, future=6, summary=8), QUICK)
 FRAMES = ModelsConfig(ModelConfig(layers=1, width=16, heads=2, joint=True, joint_hidden=64), QUICK)
 SEARCH = replace(
-    TINY, recent_change=True, update_wait_moves=True, deterministic=True, inverse_support=True
+    TINY,
+    recent_change=True,
+    update_wait_moves=True,
+    deterministic=True,
+    inverse_support=True,
+    sort_episodes=True,
 )
 SETTINGS = ExactSettings(
     top=4, passes=4, chunk=8, cancel_n=12, cancel_ctx=6, cancel_sent=3, cache=False,
-    sampler="v2", fused=False, estep="exact", settled_z=10.0, verify=True,
+    sampler="v2", fused=False, estep="exact", settled_z=10.0, verify=True, tie_tests=2,
 )  # fmt: skip
 GOLDEN = Path(__file__).resolve().parents[1] / "golden" / "pipeline-cpu.json"
 
