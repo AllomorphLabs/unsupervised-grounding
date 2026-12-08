@@ -84,7 +84,7 @@ def prepare(
     if cancel is not None and cfg.inverse_support and "follows" not in cancel:
         cancel = {**cancel, "follows": follows(D.lang, cancel["cands"])}
     G = build_graph(D, load_obs(data), tau=tau, support_cache=support_cache, log=log)
-    return Pair(
+    P = Pair(
         D,
         G,
         fitb,
@@ -93,6 +93,13 @@ def prepare(
         InversePrior(cancel, G, dev) if cancel is not None else None,
         torch.triu_indices(D.U, D.U, 1, device=dev),
     )
+    # (log entry 147) building the graph and the prior leaves several GB of freed blocks held by
+    # PyTorch's allocator, cut to their sizes; the fits need others, so the reserve grew past the
+    # GPU's memory (9.7 GB reserved for a 6 GB peak at the main state-vector size) and spilled.
+    # Handing them back changes no number.
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    return P
 
 
 def new_fit(

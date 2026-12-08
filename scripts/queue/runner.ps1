@@ -9,7 +9,13 @@
 # need no GPU (data generation, facts, scoring, the cipher), so the GPU never waits for them:
 #   powershell -File scripts/queue/runner.ps1 -Jobs cpu-jobs.txt -Name cpu-runner -Cpu
 # With -Cpu the GPU is hidden from every job and each job gets two CPU threads.
-param([int]$IdleMinutes = 600, [string]$Jobs = "jobs.txt", [string]$Name = "runner", [switch]$Cpu)
+#
+# -Frozen <tag> (for the registered main conditions): before each job, src/ and configs/ must match
+# the tag exactly, with nothing uncommitted or untracked there; otherwise the runner stops before
+# starting the job, which stays queued. A later code change can't reach a registered run unnoticed.
+#   powershell -File scripts/queue/runner.ps1 -Frozen prereg-v1
+param([int]$IdleMinutes = 600, [string]$Jobs = "jobs.txt", [string]$Name = "runner", [switch]$Cpu,
+      [string]$Frozen = "")
 $root = "C:\Sites\allomorphlabs\unsupervised-grounding"
 $q = Join-Path $root "runs\queue"
 Set-Location $root
@@ -32,6 +38,15 @@ while ($true) {
         Start-Sleep -Seconds 20; continue
     }
     $jn, $cmd = $next
+    if ($Frozen) {
+        git diff --quiet $Frozen -- src configs 2>$null
+        $same = ($LASTEXITCODE -eq 0)
+        $loose = git status --porcelain --untracked-files=all -- src configs
+        if (-not $same -or $loose) {
+            Add-Content $runlog "$(Get-Date -Format o) REFUSED $jn : src/ or configs/ differ from $Frozen; runner stopped"
+            break
+        }
+    }
     $log = Join-Path $q "$jn.log"
     Set-Content (Join-Path $q "$jn.running") (Get-Date -Format o)
     Add-Content $runlog "$(Get-Date -Format o) start $jn : $cmd"

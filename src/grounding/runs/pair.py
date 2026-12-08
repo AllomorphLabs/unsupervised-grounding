@@ -75,12 +75,27 @@ def run_pair(
 ) -> dict:
     """Pair ``k`` of ``corpus_config`` (a file, or a ``CorpusConfig`` with ``condition`` named)
     end to end; returns the step times and the score. ``method``, ``lang`` and ``frames``: files
-    or built configs (the defaults are the method's)."""
-    cfg = _load(corpus_config, CorpusConfig)
+    or built configs (the defaults are the method's). The pair's line in the results ledger
+    (``grounding.runs.ledger``) is written when it ends, finished or failed."""
+    from grounding.runs.ledger import append, ledger_path, pair_entry
+
     condition = condition or Path(corpus_config).stem
-    fmt = "grid" if cfg.observation == "grid" else "state"
     pair = Path(runs) / condition / f"pair-{k:03d}"
     times: dict = {}
+    try:
+        out = _run_pair(corpus_config, k, runs, control, device, method, lang, frames, settings,
+                        condition, say, pair, times)  # fmt: skip
+    except BaseException as e:
+        append(pair_entry(pair, condition, k, control, times, "failed", repr(e)), ledger_path(runs))
+        raise
+    append(pair_entry(pair, condition, k, control, times), ledger_path(runs))
+    return out
+
+
+def _run_pair(corpus_config, k, runs, control, device, method, lang, frames, settings, condition,
+              say, pair, times) -> dict:  # fmt: skip
+    cfg = _load(corpus_config, CorpusConfig)
+    fmt = "grid" if cfg.observation == "grid" else "state"
 
     def data():
         if fmt == "grid":
