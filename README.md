@@ -14,18 +14,18 @@ There's an interactive explanation on the website: <https://allomorphlabs.com/re
 
 ## Status
 
-**Phase 3 of 5: the method is frozen and the pre-registration is about to be published.**
+**Phase 4 of 5: the study is pre-registered, and the main experiments are next.**
 
-- **The method works on data it was not developed on.** Frozen before being run, it decodes 77-81% of held-out sentences into exactly the right world state on two fresh grid-video pairs, and 63-70% on fresh state-vector pairs, against under 1% for the same method with no trained models.
-- **It has been confirmed with pass rules fixed in advance**, including on a pair whose two worlds differ (it leaves the word for the missing object unmatched), and is being checked once on a separately built calibration world, used for nothing else. Calibration pair 0 has passed; pairs 1 and 2 are running.
-- **Every control is built:** co-occurrence and lookup-table baselines, a scrambled world, grammar only, a world with no symmetries, a cipher of a language stream, and a zero-pair geometric baseline (at chance on the development pairs).
+- **Registered on 8 December 2026** on the Open Science Framework: [osf.io/39xfh](https://osf.io/39xfh/) (DOI [10.17605/OSF.IO/39XFH](https://doi.org/10.17605/OSF.IO/39XFH)). The [pre-registration](docs/preregistration.md) fixes every world, condition, sample size and test; the method is frozen at the tag `prereg-v1`.
+- **The frozen method passed its checks on newly generated data,** with pass rules fixed before any of it existed: two fresh pairs of the world it was developed on (87.0% and 80.3% of held-out sentences decoded to the right world state, up to the world's symmetries) and all three pairs of a separately built calibration world (88.6%, 85.2%, 81.7%). On a world of the main experiments' size it reads 68.2% (grid video) and 71.9% (state vectors).
+- **Every control is built:** co-occurrence and lookup-table baselines, a scrambled world, grammar only, a world with no symmetries, a cipher of a language stream, and a zero-pair geometric baseline.
 
-The main experiments start once the [pre-registration](docs/preregistration.md) is published on OSF. Every attempt, including the ones that failed, is recorded in the [experiment log](docs/alignment-attempts.md).
+Next: the 392 registered pairs of the main conditions, about 1,400 GPU-hours on one GPU. Every attempt, including the ones that failed, is recorded in the [experiment log](docs/alignment-attempts.md), and every run in the [results ledger](results/README.md).
 
 ## Documents
 
 - **[Pre-registration](docs/preregistration.md)**: the hypotheses, worlds, conditions, sample sizes, the frozen method and every test, fixed before the main experiments run.
-- **[Research proposal](docs/proposal.md)**: the question, background, design and preliminary results. Also as a Word document: [predicting-the-limits-of-unsupervised-grounding.docx](https://allomorphlabs.com/proposals/predicting-the-limits-of-unsupervised-grounding.docx).
+- **[Research proposal](docs/proposal.md)**: the question, background, design and preliminary results. Also as a PDF: [predicting-the-limits-of-unsupervised-grounding.pdf](https://allomorphlabs.com/proposals/predicting-the-limits-of-unsupervised-grounding.pdf).
 - **[Experiment log](docs/alignment-attempts.md)**: every alignment attempt, in plain language: why it was tried, what was done, what happened and what it means.
 - **[Technical decisions](docs/technical-decisions.md)**: the engineering choices behind the code, and the reasons for each.
 - **[Literature review](docs/literature-review.md)**: the novelty check, with every source, how much of it was read and what it means for the design.

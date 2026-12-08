@@ -22,6 +22,13 @@ def test_main_conditions_wait_for_the_lock(monkeypatch, tmp_path):
     check_can_analyse("main-test", lock)
 
 
-def test_no_lock_has_been_written_yet():
-    # Pre-registration comes first: nothing main may be analysed before it is published.
-    assert not conditions.LOCK.exists()
+def test_the_lock_records_the_registration():
+    # Pre-registration came first: the lock was written only once it was published (8 December
+    # 2026), and names the registered documents' commit, the frozen code and the registration.
+    fields = dict(
+        line.split(" ", 1) for line in conditions.LOCK.read_text().splitlines() if " " in line
+    )
+    assert fields["commit"] == "12231db6ff2b6f18ef94f9a288cbd88cbc16a28b"
+    assert fields["code"].startswith("prereg-v1 ")
+    assert fields["registration"] == "https://osf.io/39xfh/"
+    assert fields["doi"] == "10.17605/OSF.IO/39XFH"

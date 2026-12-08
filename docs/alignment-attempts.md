@@ -4418,3 +4418,23 @@ The matrix varies between training runs of the same recipe: it adds variance bet
   Run records now count as changed code only changes under `src/` and `configs/`, so the ledger and
   the docs changing don't mark runs dirty.
 
+**148. Registered (8 December, evening).**
+
+- *What:* the pre-registration and the research proposal, finalised at commit 12231db (every cost filled
+  from the main-size rehearsal pairs, no placeholders left), were registered on the Open Science
+  Framework as an open-ended registration with both documents attached as PDFs, public with no
+  embargo: [osf.io/39xfh](https://osf.io/39xfh/), DOI 10.17605/OSF.IO/39XFH. The frozen method is the
+  code tagged `prereg-v1` (1f60fc4): b17ef4a's method, checked before registration (entries 145-146),
+  with the memory fix of entry 147 (identical results).
+- *The PDFs:* built from the Markdown by the website's `scripts/build-pdf.py` (Cambria, the title
+  and byline centred); the pre-registration's link to the proposal is pinned to commit 12231db, so
+  the registered document links only to fixed sources.
+- *Foreknowledge of data:* none. No registered pair's data has been generated. Before registration
+  the main conditions' worlds were run only on separate seed namespaces: the end-to-end smoke test
+  (`smoke:<condition>`, 800 episodes) and four real-size data-preparation checks
+  (`diag-realsize:<condition>`, entry 145); no method result was scored on either.
+- *The lock:* `prereg/LOCK` records the registered documents' commit, the frozen code, the
+  registration's link and its DOI; with it, the scoring code allows main conditions to be analysed.
+- *Next:* the main conditions, through the queue with the frozen-code check (`runner.ps1 -Frozen`),
+  and every pair in the results ledger.
+

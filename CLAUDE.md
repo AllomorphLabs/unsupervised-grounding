@@ -4,7 +4,7 @@ Code for Allomorph's first project, **Predicting the Limits of Unsupervised Grou
 
 The full proposal is in [`docs/proposal.md`](docs/proposal.md). Read it before making design decisions. If anything here conflicts with the proposal, the proposal wins; flag the conflict rather than silently picking one.
 
-The same proposal is also published as a Word document on the website, at `public/proposals/predicting-the-limits-of-unsupervised-grounding.docx` in the `allomorphlabs.com` repo. The two must stay in step: if `docs/proposal.md` changes, say so, so the Word version can be updated too.
+The proposal and the pre-registration are also published as PDFs on the website, in `public/proposals/` of the `allomorphlabs.com` repo (built by its `scripts/build-pdf.py`). They must stay in step: if `docs/proposal.md` or `docs/preregistration.md` changes, say so, so the PDFs can be rebuilt too.
 
 ## The question in one paragraph
 
